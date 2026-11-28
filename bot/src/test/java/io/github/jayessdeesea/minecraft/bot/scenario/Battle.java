@@ -428,7 +428,7 @@ public final class Battle implements WorldView {
     }
 
     /** Whether nothing solid lies between the two at chest height - a skeleton shoots only what it sees. */
-    private boolean canSee(Position from, Position to) {
+    boolean canSee(Position from, Position to) {
         double dx = to.x() - from.x();
         double dy = to.y() - from.y();
         double dz = to.z() - from.z();

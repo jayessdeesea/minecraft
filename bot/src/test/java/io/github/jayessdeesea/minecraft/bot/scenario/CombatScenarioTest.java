@@ -263,6 +263,58 @@ class CombatScenarioTest {
         System.out.println(table);
     }
 
+    /**
+     * A stone sword on a lip 5 over a skeleton 6 off, a wall straight away from it and the ledge open at 90 degrees
+     * (operator, 2026-11-28: back off the lip): it ends out of the skeleton's sight, alive.
+     */
+    @Test
+    void offALipOverASkeleton() {
+        SyntheticWorld world = new SyntheticWorld(Scenario.BASE_GROUND);
+        int ledge = Scenario.BASE_GROUND + 5;
+        for (int x = -12; x <= 0; x++) {
+            for (int z = -12; z <= 12; z++) {
+                world.setGround(x, z, ledge);
+            }
+        }
+        for (int z = -1; z <= 1; z++) {
+            for (int y = ledge + 1; y <= ledge + 4; y++) {
+                world.solid(-1, y, z);
+            }
+        }
+        Battle battle = new Battle(world, 1);
+        Battle.Hostile skeleton = battle.spawnHolding(Battle.Archetype.SKELETON, 6.5, 0.5);
+        DeterministicSoldier soldier = new DeterministicSoldier("Alice", new Position(0.5, ledge + 1, 0.5));
+        Body body = new Body(20, 20, 5, Armour.NONE);
+        soldier.reportHealth(20, 20);
+        soldier.reportKit(new Kit(Optional.of("stone_sword"), 0, 0, 0, 0, 0, Body.RATIONS, false));
+        List<String> said = new ArrayList<>();
+        Position now = soldier.status().position();
+        for (int tick = 0; tick < 600; tick++) {
+            soldier.tick(battle);
+            now = soldier.status().position();
+            String response = soldier.contactResponse();
+            if (response != null && (said.isEmpty() || !said.getLast().equals(response))) {
+                said.add(response);
+            }
+            double damage = body.hit(battle.step(now, OptionalDouble.empty()));
+            boolean healed = body.tick(Body.free(soldier, battle));
+            if (damage > 0 || healed) {
+                soldier.reportHealth(Math.max(0, body.health()), body.food());
+            }
+            if (body.health() <= 0) {
+                fail("shot dead on the lip at tick " + tick + ", at " + now + ": " + said);
+            }
+        }
+        Position archer = new Position(skeleton.x, world.ground((int) Math.floor(skeleton.x), (int) Math.floor(skeleton.z)) + 1, skeleton.z);
+        if (battle.canSee(archer, now)) {
+            fail("still in the skeleton's sight at " + now + ", " + body.health() + " health: " + said);
+        }
+        if (!said.contains("backs off the lip: boxed in, an archer more than 4.0 below")) {
+            fail("out of sight without backing off the lip: " + said);
+        }
+        System.out.println("Off a lip over a skeleton: at " + now + ", " + body.health() + " health: " + said);
+    }
+
     static Fight fight(Battle.Archetype archetype, long seed, Optional<String> weapon, Terrain terrain, Armour armour, boolean shield,
                        boolean moat) {
         return fight(archetype, seed, weapon, terrain, armour, shield, moat, 20);

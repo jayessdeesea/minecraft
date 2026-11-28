@@ -145,8 +145,8 @@ SAME: today's answer stands. CHANGE: the numbered change under "The changes" fli
 | The same, armed | fights, reckoned a zombie | Engage as forced, by its profile (40 health, 7 a blow): hurt rows move | CHANGE 3 |
 | The same, a bow alone | shoots | Backs off: arrows miss it | CHANGE 10 |
 | An archer, no melee weapon | takes cover, flees past 20 | Break contact | SAME |
-| An archer within 4 and a walk to it or in reach, the soldier boxed in (hurt where it stood a second, no step taken) | fights, armed or bare-handed (`Contact.NEAR_AMBUSH`) | Assault through: the near ambush | BUILT 2026-11-25 |
-| An archer more than 4 below, the soldier boxed in | takes cover where it stands, at any health: `NEAR_AMBUSH`'s assault can't hold, since an archer more than 4 below is more than 4 away | Backs off the lip, away from it, till out of its sight (operator, 2026-11-28) | CHANGE 12 |
+| An archer within 4 and a walk to it or in reach, the soldier boxed in (hurt where it stood a second, no ground gained) | fights, armed or bare-handed (`Contact.NEAR_AMBUSH`) | Assault through: the near ambush | BUILT 2026-11-25 |
+| An archer more than 4 below, the soldier boxed in | armed, backs off the lip at any health (`Contact.OFF_THE_LIP`): straight away at a sprint, then a walk to cover, then held with an `[Alert]`; boxed in is now a second with under half a block gained from a mark (`bot.Headway`), set-backs counting as none - sooner than a tick-to-tick stall, for every archer it takes cover from | Break contact (operator, 2026-11-28) | BUILT 2026-11-28 |
 | An archer no walk reaches, no hurt from it nor arrow seen in 30 s | no contact, at any range (`Contact.QUIET_SECONDS`) | Ineffective fire: carry on | BUILT 2026-11-25 |
 | An archer, armed, the exchange won | fights, closing at a sprint | Engage | SAME |
 | An archer, armed, the exchange lost, not begun | takes cover | Break contact | SAME |
@@ -200,25 +200,21 @@ answers where one is recorded, then by reach.
     enderman at hand: shot", "a phantom overhead, a bow in hand".
 11. **An unknown kit is one thing.** Bare-handed in the rules as in the exchange. Flips: the three "kit not reported"
     rows.
-12. **Cover that holds nothing, and the edge at 4 below.** `Contact.withoutTheBow` reads an archer as below on a strict
-    `y < at.y - ARCHER_BELOW` with no hysteresis, so a soldier bobbing a block on a lip flips between "takes cover" and
-    "fights" every few ticks (the "a skeleton 4 below" row pins the edge: at exactly 4 it fights, though the response
-    says "4.0 or more below"). And once boxed in (hurt where it stood, no step taken) nothing changes the answer: the
-    near ambush's assault needs a range (3D) within `NEAR_AMBUSH` (4), which no archer more than 4 below can be, so the
-    soldier stands in cover that isn't one until it dies. Live: field750, 2026-11-27 19:25:58-19:26:28Z, Fran (stone
-    sword, armour 4) on a cliff lip, three pillagers below; held at (47.31, 63.02, 69.76) for 30 s, the nearest 5.7 off
-    and 4.0 below, 20 health to dead (`death.attack.arrow`); her ground kept as
-    `garrison-state/worlds/Fran-1795807588233.json`. Rows: "a pillager 5.4 off, 3.8 below" (a bob, fights), "a
-    pillager 5.7 off, 4.02 below" and "the same, hurt where it stood, boxed in" (cover), pinned with today's answers.
-    Why she didn't move: the server refused every step - "Fran moved wrongly!" 297 times, 10 a second, and put her back
-    at the same mid-hop point each time (backlog/correction-loop.md); her floor (y 61) is solid in the model's kept
-    ground, and the server's blocks there were not probed. The rule (operator, 2026-11-28: "Back off the lip"): drawn
-    as `Contact.OFF_THE_LIP` - armed, boxed in, an archer more than 4 below: straight away from it, at a sprint, till
-    out of its sight; a step the server refuses is handled as backlog/correction-loop.md says. Boxed in is measured
-    over a second against a mark, a correction tick counting as no ground gained, so a step the server puts back reads
-    as none - today the stall is compared inside one tick, and a correction tick never reaches it. The operator's to
-    decide: what the soldier does once all its tries are refused (hold and alert, dig in, or take the drop), and
-    whether the edge at 4 below gets hysteresis.
+12. **The edge at 4 below.** `Contact.withoutTheBow` reads an archer as below on a strict `y < at.y - ARCHER_BELOW`
+    with no hysteresis, so a soldier bobbing a block on a lip flips between "takes cover" and "fights" every few ticks
+    (the "a skeleton 4 below" row pins the edge: at exactly 4 it fights, though the response says "4.0 or more below";
+    boxed in, the same edge is between backing off the lip and fighting). The operator's to decide: whether the edge
+    gets hysteresis. On her lip (field750, 2026-11-27) the server refused every step of Fran's - "Fran moved wrongly!"
+    297 times, 10 a second - and put her back at the same mid-hop point each time; the server's refusals are
+    [correction-loop.md](correction-loop.md)'s.
+    Open in backing off the lip (`Contact.OFF_THE_LIP`):
+    - A loop across contacts. In a band a few tenths of a block wide at the lip's edge the soldier no longer sees the
+      archer's chest while the archer still sees its eye: the contact drops, the soldier walks back to its order, meets
+      the archer as a new contact, and its tries start again at 1 - so the alert after three tries never fires.
+    - Its cost in the matrices: boxed in measured over a second (`bot.Headway`) moved "Combat by condition", skeleton
+      on hills, five cells 100% -> 92% and one 92% -> 100% (about four fights lost net); not dug into.
+    - Two cases of `Headway` not decided: a set-back on a tick of the contact that isn't a cover tick counts as no
+      ground toward cover; and one healed between its mark and the stall is boxed in later, or not at all.
 
 ## Done when
 - Every row group above is SAME, each change's rows flipped in its own commit.

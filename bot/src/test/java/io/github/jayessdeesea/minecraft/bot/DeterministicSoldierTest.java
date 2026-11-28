@@ -837,4 +837,58 @@ class DeterministicSoldierTest {
         double rate = (double) trip.get().ticks() / trip.get().planned();
         assertTrue(Math.abs(rate - Trip.FLAT_TICKS_A_STEP) <= 0.1 * Trip.FLAT_TICKS_A_STEP, rate + " ticks a step, the baseline " + Trip.FLAT_TICKS_A_STEP);
     }
+
+    /**
+     * Boxed in on a lip over a skeleton 5 below, the server putting it back to one point each second tick (operator,
+     * 2026-11-28): straight away, then a walk to cover, then held with an alert that counts the set-backs - each try
+     * said once, none tried again, inside about three seconds.
+     */
+    @Test
+    void putBackOnALipItTriesTwoWaysOffThenHoldsAndAlerts() {
+        Position skeleton = new Position(6.5, GROUND - 5, 0.5);
+        WorldView lip = new WorldView() {
+            @Override
+            public boolean isSolid(int x, int y, int z) {
+                return y < (x < 1 ? GROUND : GROUND - 5);
+            }
+
+            @Override
+            public boolean isHazard(int x, int y, int z) {
+                return false;
+            }
+
+            @Override
+            public List<TrackedEntity> nearbyHostiles(Position center, double radius) {
+                return center.distanceTo(skeleton) <= radius
+                        ? List.of(new TrackedEntity(1, HostileMobRegistry.typeIdOf("skeleton"), skeleton)) : List.of();
+            }
+        };
+        Position stand = new Position(0.5, GROUND, 0.5);
+        DeterministicSoldier fran = new DeterministicSoldier("Fran", stand);
+        fran.reportKit(new Kit(Optional.of("stone_sword"), 0, 0));
+        double health = 20;
+        fran.reportHealth(health, 20);
+        int tick = 0;
+        for (; tick < 100 && fran.offTheLipSaid().size() < 4; tick++) {
+            if (tick % 2 == 1) {
+                fran.correctPosition(stand); // the server's ground the model doesn't show
+            }
+            if (tick % 10 == 0) {
+                fran.reportHealth(health -= 0.5, 20); // shot at where it stands
+            }
+            fran.tick(lip);
+        }
+
+        List<String> said = fran.offTheLipSaid();
+        assertEquals(4, said.size(), "after " + tick + " ticks: " + said);
+        assertTrue(said.get(0).startsWith("[Contact] Fran off the lip: try 1, "), said.get(0));
+        assertTrue(said.get(1).startsWith("[Contact] Fran off the lip: try 2, "), said.get(1));
+        assertTrue(said.get(2).startsWith("[Contact] Fran off the lip: try 3, "), said.get(2));
+        assertTrue(said.get(3).matches("\\[Alert] Fran no way off the lip after 3 tries, put back by the server [1-9][0-9]* times in this contact"), said.get(3));
+        assertTrue(tick <= 80, "said in " + tick + " ticks");
+        for (int i = 0; i < 40; i++) {
+            fran.tick(lip);
+        }
+        assertEquals(said, fran.offTheLipSaid(), "held: nothing tried again");
+    }
 }

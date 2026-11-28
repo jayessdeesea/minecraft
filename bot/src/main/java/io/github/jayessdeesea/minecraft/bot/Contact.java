@@ -61,6 +61,8 @@ public final class Contact {
         COVER_BELOW("takes cover: an archer " + ARCHER_BELOW + " or more below"),
         /** No walk reaches within a blow of the archer. */
         COVER_NO_ROUTE("takes cover: an archer with no route to strike it from"),
+        /** Boxed in under an archer too far down to assault: straight away from it, at a sprint, out of its sight. */
+        OFF_THE_LIP("backs off the lip: boxed in, an archer more than " + ARCHER_BELOW + " below"),
         /** Closes to arm's length and strikes as its weapon recharges. */
         FIGHTS("fights hand to hand"),
         /** As {@link #FIGHTS}, with its fists. */
@@ -214,6 +216,8 @@ public final class Contact {
      *     it's out of contact, not shooting, the soldier unhurt and no way to close on it;
      *     covered from with no melee weapon, the exchange lost ({@link Engagement#archer}), it well below, or no walk
      *     to it; else closed on and fought. Boxed in within {@link #NEAR_AMBUSH} of it: fought, with what it has.
+     *     Boxed in, armed, it more than {@link ContactThresholds#ARCHER_BELOW} below: backed off the lip
+     *     (operator, 2026-11-28).
      * </ol>
      */
     public static Choice respond(Situation s, Ground ground) {
@@ -266,6 +270,11 @@ public final class Contact {
         // Not one out of a blow's reach that no walk gets to: there is nothing to assault by.
         if (s.boxedIn() && range <= NEAR_AMBUSH && (range <= ATTACK_REACH || !ground.pinned(threat))) {
             return armed ? Response.FIGHTS : Response.FIGHTS_BARE;
+        }
+        // Boxed in where cover can't be reached and the archer too far down to assault, the soldier breaks contact
+        // (ATP 3-21.8): it backs off the lip, the one way that leaves it over no drop.
+        if (armed && s.boxedIn() && below) {
+            return Response.OFF_THE_LIP;
         }
         boolean lost = range > ATTACK_REACH && Engagement.archer(s.health(), s.kit(), range, s.begun(),
                 pace(s.boxedIn(), s.wet(), sprints), s.closing()) != Engagement.Kind.ENGAGE;

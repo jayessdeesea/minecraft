@@ -46,6 +46,11 @@ final class Body {
      * solid between its eyes and the soldier's - if there's one.
      */
     static Optional<Position> coverFrom(WorldView world, Position at, Position shooter) {
+        return coverFrom(world, at, shooter, false);
+    }
+
+    /** As above; {@code pastAStep}, none of the cells within a step of the one it stands in - the ones it's put back from. */
+    static Optional<Position> coverFrom(WorldView world, Position at, Position shooter, boolean pastAStep) {
         Position shooterEye = new Position(shooter.x(), shooter.y() + EYE_HEIGHT, shooter.z());
         BlockPos here = BlockPos.containing(at.x(), at.y() + EPSILON, at.z());
         Position best = null;
@@ -54,7 +59,7 @@ final class Body {
             for (int dz = -COVER_RADIUS; dz <= COVER_RADIUS; dz++) {
                 for (int dy = -1; dy <= 1; dy++) {
                     BlockPos cell = here.offset(dx, dy, dz);
-                    if (!Pathfinder.standable(world, cell)) {
+                    if (pastAStep && Math.abs(dx) <= 1 && Math.abs(dz) <= 1 || !Pathfinder.standable(world, cell)) {
                         continue;
                     }
                     Position spot = new Position(cell.x() + 0.5, cell.y(), cell.z() + 0.5);

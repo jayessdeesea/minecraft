@@ -633,11 +633,23 @@ doubles its damage (`WorldView.isStalagmite`; live, two soldiers dropped 13 and 
   blast (past `ContactThresholds.CREEPER_CLEAR`); one at arm's length is still got away from. Live, six
   soldiers were killed by creepers in melee in a few nights.
 - **Boxed in within 4 blocks of an archer, it assaults** (`Contact.NEAR_AMBUSH`; ATP 3-21.8, react to a near
-  ambush: in the kill zone with no cover to get to, assault through): hurt where it has stood a second with no step
-  taken toward cover or away, there is no getting clear of that one, and it is fought with what the soldier has - a
+  ambush: in the kill zone with no cover to get to, assault through): hurt where it has stood a second with no ground
+  gained toward cover or away, there is no getting clear of that one, and it is fought with what the soldier has - a
   sword, or its hands - unless it is out of a blow's reach with no walk to it. Past 4 blocks the exchange says, as for
   any soldier that can't get away: armed it closes, unarmed it keeps to what cover it has. Live, a soldier shut in down a mine with a bow and no arrows "took cover" where it stood for 37 seconds and
   was shot dead, and one in a pit at 3 health went between fighting and cover with the archer's range and did neither.
+- **Boxed in under an archer more than 4 below, it backs off the lip** (`Contact.OFF_THE_LIP`; operator, 2026-11-28;
+  ATP 3-21.8, break contact): armed, hurt where it has stood a second with no ground gained, the archer too far down
+  to assault, it goes straight away from the archer - the heading that gains ground and leaves it over no drop - at a
+  sprint, till out of the archer's sight, and holds there. A step that gains nothing is not tried again: after a
+  second with no ground gained it walks a planned route to the nearest cell out of the archer's sight; after another,
+  it says so - `[Alert]` with the server's set-backs in the contact counted - and holds (`bot.OffTheLip`). A tick out
+  of the archer's sight - its eye seeing neither the soldier's eye nor its body - spends no try. Ground gained is half
+  a block from a mark over a second, a tick the server puts it back counting as none (`bot.Headway`); measured so for
+  every archer it takes cover from, a soldier jittering along a wall or put back as it goes is boxed in a second after
+  it is hurt there. Where the two sights differ - a band a few tenths of a block wide at a lip's edge, the soldier no
+  longer seeing the archer's chest while the archer still sees its eye - the contact's own sight (the soldier's of the
+  archer) is what ends it, and no hold left from taking cover keeps it standing there.
 - **An archer with no shot is no contact** (`Contact.QUIET_SECONDS`): one no walk reaches, that hasn't hurt the soldier
   nor had an arrow in the air near it in 30 seconds, is let be at any range by a soldier at 10 health or more, and the
   soldier's work - and its squad's - goes on; an arrow, and it is contact again. Hurt, it keeps its cover. Live, a soldier down a gallery was held 32 minutes by a skeleton through the rock:

@@ -206,6 +206,7 @@ public final class DeterministicSoldier extends Mover implements Soldier {
     public DeterministicSoldier(String name, Position startingPosition) {
         super(name, startingPosition);
         contactLog = new ContactLog(name);
+        lip = new OffTheLip(name);
     }
 
     /** Its contacts said as they go, for evals of them (ContactLog); and the response to the one under way, null out of contact. */
@@ -394,6 +395,8 @@ public final class DeterministicSoldier extends Mover implements Soldier {
                     && Math.hypot(correction.x() - gait.position.x(), correction.z() - gait.position.z()) > 0.05) {
                 stuckShortOf(route.get(routeIndex));
             }
+            coverHeadway.putBack(); // put back is no ground gained, toward cover or off the lip
+            lip.putBack();
             gait.position = correction;
             gait.verticalVelocity = 0;
             gait.onGround = false; // unknown until gravity settles it - and no route is planned mid-air
@@ -465,7 +468,8 @@ public final class DeterministicSoldier extends Mover implements Soldier {
             noWalk = false;
             noWalkCheckIn = 0;
             boxedIn = false;
-            coverStalledTicks = 0;
+            coverHeadway.reset();
+            lip.reset();
             stalledTicks = 0;
             quietTicks = 0;
         }
@@ -548,6 +552,8 @@ public final class DeterministicSoldier extends Mover implements Soldier {
                 stepGuarded(world, 2 * gait.position.x() - threat.x(), 2 * gait.position.z() - threat.z(), sprinting ? SPRINT_STEP : STEP);
             } else if (chosen == Contact.Response.PAST_ARCHER) {
                 navigate(world);
+            } else if (chosen == Contact.Response.OFF_THE_LIP) {
+                offTheLip(world, threat);
             } else if (chosen.takesCover()) {
                 // An archer out-fights a bare hand from any range, and a sword it can't be closed on:
                 // get out of its sight, and stay out.
@@ -557,7 +563,6 @@ public final class DeterministicSoldier extends Mover implements Soldier {
                 // more times in 12.
                 sprinting = canSprint();
                 double pace = sprinting ? SPRINT_STEP : STEP;
-                Position stoodAt = gait.position;
                 if (!armedForMelee()) {
                     fleeingFrom = nearest.entityId();
                 } else if (archerExchange(range) != Engagement.Kind.ENGAGE) {
@@ -568,13 +573,12 @@ public final class DeterministicSoldier extends Mover implements Soldier {
                 } else {
                     stepGuarded(world, 2 * gait.position.x() - threat.x(), 2 * gait.position.z() - threat.z(), pace);
                 }
-                // Hurt where it has stood a second with no step toward cover or away taken: that is no cover, and there
+                // Hurt where it has stood a second with no ground gained toward cover or away: that is no cover, and there
                 // is no getting clear of this one (Contact). In cover that holds it stands as still, and isn't hurt.
-                coverStalledTicks = gait.position.equals(stoodAt) ? coverStalledTicks + 1 : 0;
-                if (coverStalledTicks <= 1) {
+                if (coverHeadway.tick(gait.position)) {
                     coverStalledHealth = lastReportedHealth;
                 }
-                boxedIn |= coverStalledTicks > BEGUN_TICKS && lastReportedHealth < coverStalledHealth;
+                boxedIn |= coverHeadway.stalled() > BEGUN_TICKS && lastReportedHealth < coverStalledHealth;
                 holdCoverTicks = UNDER_FIRE_TICKS;
                 eatsInCover = threats.stream().noneMatch(t -> !t.shoots() && gait.position.distanceTo(t.position()) <= ATTACK_REACH + 1) && !lineOfSight(world, new Position(threat.x(), threat.y() + EYE_HEIGHT, threat.z()), new Position(gait.position.x(), gait.position.y() + TARGET_HEIGHT, gait.position.z()));
             } else {
@@ -697,9 +701,65 @@ public final class DeterministicSoldier extends Mover implements Soldier {
     private double withdrawLine;
     /** Whether, withdrawing from the hostile in contact now, it can't get clear of it: it's fought, as one that can't be got away from. */
     private boolean boxedIn;
-    /** Ticks in a row with no step taken toward cover or away from the archer, and its health when they began. */
-    private int coverStalledTicks;
+    /** Ground gained toward cover or away from the archer, and its health at the mark. */
+    private final Headway coverHeadway = new Headway();
     private double coverStalledHealth;
+    /** Its backing off the lip in this contact. */
+    private final OffTheLip lip;
+
+    /** What it has said backing off the lip in this contact. */
+    List<String> offTheLipSaid() {
+        return lip.said();
+    }
+
+    /**
+     * Backs off the lip from the archer at {@code threat} (Contact.OFF_THE_LIP): straight away at a sprint, the heading that
+     * gains ground over no drop; a second with none gained, a walk to the nearest cover past a step; another, held, said.
+     * Out of the archer's sight - its eye seeing neither the soldier's eye nor its body - it holds there, and eats; that
+     * tick adds nothing to a try's second with no ground gained, nor clears it.
+     */
+    private void offTheLip(WorldView world, Position threat) {
+        if (outOfSight(world, threat)) {
+            lip.hidden();
+            holdCoverTicks = UNDER_FIRE_TICKS;
+            eatsInCover = true;
+            return;
+        }
+        int tryNo = lip.tick(gait.position, BEGUN_TICKS);
+        if (tryNo == 1) {
+            if (lip.fresh()) {
+                holdCoverTicks = 0; // a hold left from taking cover is no hold here: the lip's own begins out of sight
+                lip.say("straight away from the archer, at a sprint");
+            }
+            evade(world, threat);
+        } else if (tryNo == 2) {
+            if (lip.fresh()) {
+                Optional<Position> cover = coverFrom(world, gait.position, threat, true);
+                Pathfinder.Result walk = cover.map(c -> Pathfinder.find(world, standingCell(world, gait.position),
+                        new Goal(c.x(), c.y(), c.z(), 0.5, 0.5), PLAN_BUDGET, FallAllowance.NONE, 0, false)).orElse(null);
+                lip.walk(walk != null && walk.reachesGoal() ? walk.path() : List.of());
+                lip.say(walk == null ? "no cover past a step" : walk.reachesGoal()
+                        ? String.format(java.util.Locale.ROOT, "a walk of %d steps to cover at (%.1f, %.1f, %.1f)", walk.path().size(),
+                        cover.get().x(), cover.get().y(), cover.get().z()) : "no walk to cover past a step");
+            }
+            sprinting = canSprint();
+            lip.next(gait.position).ifPresent(c -> stepGuarded(world, c.x() + 0.5, c.z() + 0.5, sprinting ? SPRINT_STEP : STEP));
+        } else if (lip.fresh()) {
+            lip.say("holds");
+        }
+        boolean hidden = outOfSight(world, threat);
+        if (hidden) {
+            holdCoverTicks = UNDER_FIRE_TICKS;
+        }
+        eatsInCover = hidden || tryNo == OffTheLip.TRIES;
+    }
+
+    /** Whether the archer at {@code threat} sees neither the soldier's eye nor its body. */
+    private boolean outOfSight(WorldView world, Position threat) {
+        Position eye = new Position(threat.x(), threat.y() + EYE_HEIGHT, threat.z());
+        return !lineOfSight(world, eye, new Position(gait.position.x(), gait.position.y() + EYE_HEIGHT, gait.position.z()))
+                && !lineOfSight(world, eye, new Position(gait.position.x(), gait.position.y() + 0.5, gait.position.z()));
+    }
     /** Ticks closing on the hostile in contact with no ground gained: past {@link #BEGUN_TICKS}, it isn't closing, and strikes nothing. */
     private int stalledTicks;
     /** Ticks of this contact since the soldier was last hurt or saw an arrow come (Contact.QUIET_SECONDS). */
