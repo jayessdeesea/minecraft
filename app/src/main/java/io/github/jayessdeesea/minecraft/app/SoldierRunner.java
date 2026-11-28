@@ -6191,7 +6191,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             // Under threat, routines pause - they pick up where they left off once it's gone; not for one the soldier lets be (field652).
             // A hostile it can see: live, two zombies in the dark of the camp's mine shaft, 8 blocks off
             // and out of sight below, held every mason's hands a whole day.
-            Position eyes = new Position(status.position().x(), status.position().y() + 1.62, status.position().z());
+            Position eyes = new Position(status.position().x(), status.position().y() + io.github.jayessdeesea.minecraft.bot.BodyMeasures.EYE_HEIGHT, status.position().z());
             boolean threatened = inContact || !soldier.lettingBe() && world.nearbyHostiles(status.position(), REARM_CLEAR_RADIUS).stream()
                     .anyMatch(h -> DeterministicSoldier.lineOfSight(world, eyes,
                             new Position(h.position().x(), h.position().y() + 1, h.position().z())));
@@ -7094,7 +7094,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                 badPositionLogged.remove(name);
                 // Never an enderman's eyes met: its facing turned down off them (operator, 2026-11-17: do not provoke).
                 float pitch = io.github.jayessdeesea.minecraft.bot.EndermanGaze.pitch(
-                        new Position(current.x(), current.y() + 1.62, current.z()), soldier.yaw(), soldier.pitch(),
+                        new Position(current.x(), current.y() + io.github.jayessdeesea.minecraft.bot.BodyMeasures.EYE_HEIGHT, current.z()), soldier.yaw(), soldier.pitch(),
                         entityTracker.endermenWithin(current, 64));
                 session.reportPosition(current.x(), current.y(), current.z(), soldier.yaw(), pitch, soldier.onGround());
             }

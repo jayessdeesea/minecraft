@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import static io.github.jayessdeesea.minecraft.bot.BodyMeasures.EYE_HEIGHT;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.nav.Pathfinder;
 import io.github.jayessdeesea.minecraft.bot.script.Script;
@@ -41,9 +42,6 @@ public final class WaterCarrier {
     static final int SOURCE_RISE = 8;
     static final int WALK_TICKS = 600;
     static final int ANSWER_TICKS = 40;
-    /** A soldier's eyes over its feet. */
-    private static final double EYES = 1.62;
-
     /** How a run stands: under way, the cell watered, or why it can't be. */
     public sealed interface Progress {
         record Working() implements Progress {
@@ -181,7 +179,7 @@ public final class WaterCarrier {
 
     /** The yaw and pitch, in the server's degrees, that a soldier standing at {@code feet} looks at {@code point} with. */
     public static float[] look(Position feet, Position point) {
-        double dx = point.x() - feet.x(), dz = point.z() - feet.z(), dy = point.y() - (feet.y() + EYES);
+        double dx = point.x() - feet.x(), dz = point.z() - feet.z(), dy = point.y() - (feet.y() + EYE_HEIGHT);
         return new float[]{(float) (Math.toDegrees(Math.atan2(dz, dx)) - 90), (float) -Math.toDegrees(Math.atan2(dy, Math.hypot(dx, dz)))};
     }
 

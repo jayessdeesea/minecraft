@@ -21,7 +21,7 @@ Paths: `app/`, `bot/`, `command/` are each module's `src/main/java/io/github/jay
 2. **A2 - a CANTCO's reason compared as text**: nine behaviours hang on prefixes of log sentences.
 3. **B1 with A11 - a ground per mission**: `FlattenWork` by name; the blocker backlog/named-work.md names.
 4. **A6, A7, A8 - one `Chunk` value and one `Template` interface**: abstraction (2); a new template costs nine switches.
-5. **A3, A4, A5 - one `Body`**: standable, reach, eyes, box.
+5. **A3, A4, A5 - one `Body`**: standable, reach, the box in a cell.
 
 ## A. One fact in several places
 
@@ -46,10 +46,13 @@ Paths: `app/`, `bot/`, `command/` are each module's `src/main/java/io/github/jay
   `bot/supply/Digger.java:705` (solid below, hazard at the feet only, no fence rule). Home: `Pathfinder.standable`.
 - **A4 A body's reach to a block: 3.5 to 5.0 by routine.** `Crafter:89` 4.5 from the eyes, `Miner:828` 4.5,
   `Clearing:33` 5.0, `Builder:44` 4.0 less a margin, `GateHabit:32` 4.0, `Farmer:464` 4.0, `ChestWindow:25` 3.5 from the
-  feet. Home: `bot.Body` - reach, eyes, width, height, one `withinReach(eyes, cell, margin)`; a routine keeps its margin.
-- **A5 "A body in a cell".** `Builder:392` (the feet's cell and the one over) against `SiteGeometry:230` (1.8 high): they
-  differ mid-jump. Eye 1.62, half-width 0.3 and height 1.8 are each a constant in four to six classes and a literal in
-  more (`DeterministicSoldier:184` and `:394` name the height twice). Home: `Body`.
+  feet. Home: `bot.Body` - reach, and one `withinReach(eyes, cell, margin)` over `BodyMeasures`; a routine keeps its margin.
+- **A5 "A body in a cell".** `Builder.overlaps` (the feet's cell and the one over) against `SiteGeometry.overlaps`
+  and `Builder.occupied` (1.8 high): they differ mid-jump, when the feet are more than 0.2 above a cell's floor.
+  `Builder.occupied` also gives every body near it - mobs among them (`EntityTracker.nearbyBodies`) - a player's box.
+  The player's measures themselves have one home, `bot.BodyMeasures`; the simulator's and the fakes' copies
+  (`SimServer`, `SimBuckets`, `Battle`, `SoldierScenarioTest`) are the server's, kept apart on purpose
+  (backlog/simulator-fidelity.md item 7). Home for the overlap: `Body`.
 - **A11 The flatten a mine site stays clear of.** `app/ChainOfCommand.java:343,365` read the field, `:354` the
   accessor - a mission's chunk while its flatten is under way. Goes with B1.
 - **A12 The world's floor and top.** Top is 318 (`command/Flatten.java:50`), 319 (`command/Keep.java:44` SKY_TOP, read

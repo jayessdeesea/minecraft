@@ -1,5 +1,7 @@
 package io.github.jayessdeesea.minecraft.app;
 
+import static io.github.jayessdeesea.minecraft.bot.BodyMeasures.BODY_HEIGHT;
+import static io.github.jayessdeesea.minecraft.bot.BodyMeasures.HALF_WIDTH;
 import io.github.jayessdeesea.minecraft.bot.engineer.Clearing;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.command.Box;
@@ -221,10 +223,9 @@ final class SiteGeometry {
 
     /** Whether a player's body - 0.6 across, 1.8 high, feet at {@code feet} - is in {@code cell}. */
     static boolean overlaps(Position feet, BlockPos cell) {
-        double half = 0.3;
-        return feet.x() + half > cell.x() && feet.x() - half < cell.x() + 1
-                && feet.z() + half > cell.z() && feet.z() - half < cell.z() + 1
-                && feet.y() + 1.8 > cell.y() && feet.y() < cell.y() + 1;
+        return feet.x() + HALF_WIDTH > cell.x() && feet.x() - HALF_WIDTH < cell.x() + 1
+                && feet.z() + HALF_WIDTH > cell.z() && feet.z() - HALF_WIDTH < cell.z() + 1
+                && feet.y() + BODY_HEIGHT > cell.y() && feet.y() < cell.y() + 1;
     }
     static boolean overlaps(Box a, Box b) {
         return a.minX() <= b.maxX() && b.minX() <= a.maxX() && a.minZ() <= b.maxZ() && b.minZ() <= a.maxZ();

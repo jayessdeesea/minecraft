@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.engineer;
 
+import static io.github.jayessdeesea.minecraft.bot.BodyMeasures.EYE_HEIGHT;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.nav.Pathfinder;
 import io.github.jayessdeesea.minecraft.bot.world.Hardness;
@@ -31,7 +32,6 @@ public final class Clearing {
      * 4.5-block reach plus one, and this keeps a margin under that.
      */
     static final double REACH = 5.0;
-    static final double EYES = 1.62;
     /** How far across from the block a stand is looked for. */
     static final int STAND_ACROSS = 3;
     /** A block one higher counts as this many blocks' walk further: the lowest goes first. */
@@ -481,7 +481,7 @@ public final class Clearing {
         double bestDistance = Double.MAX_VALUE;
         for (int dx = -STAND_ACROSS; dx <= STAND_ACROSS; dx++) {
             for (int dz = -STAND_ACROSS; dz <= STAND_ACROSS; dz++) {
-                for (int dy = -(int) Math.ceil(REACH + EYES); dy <= 1; dy++) {
+                for (int dy = -(int) Math.ceil(REACH + EYE_HEIGHT); dy <= 1; dy++) {
                     BlockPos stand = block.offset(dx, dy, dz);
                     // On the ground, not on the tree: never on the log being cut, nor up in a canopy.
                     if (kept.holds(stand.x(), stand.y(), stand.z()) || !Pathfinder.standable(world, stand) || !reach.test(stand) || !safeFrom(world, stand, block)
@@ -523,7 +523,7 @@ public final class Clearing {
 
     /** From the eyes of a soldier standing in {@code stand} to the nearest point of {@code block}. */
     static double reach(BlockPos stand, BlockPos block) {
-        double ex = stand.x() + 0.5, ey = stand.y() + EYES, ez = stand.z() + 0.5;
+        double ex = stand.x() + 0.5, ey = stand.y() + EYE_HEIGHT, ez = stand.z() + 0.5;
         double dx = ex - Math.clamp(ex, block.x(), block.x() + 1);
         double dy = ey - Math.clamp(ey, block.y(), block.y() + 1);
         double dz = ez - Math.clamp(ez, block.z(), block.z() + 1);

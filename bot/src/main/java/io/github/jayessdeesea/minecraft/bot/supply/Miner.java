@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import static io.github.jayessdeesea.minecraft.bot.BodyMeasures.EYE_HEIGHT;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.world.Hardness;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
@@ -712,7 +713,7 @@ public final class Miner {
 
     /** Whether {@code cell} is in reach of the eyes of one standing on {@code from}. */
     private static boolean reach(BlockPos from, BlockPos cell) {
-        return Math.sqrt(Math.pow(cell.x() + 0.5 - (from.x() + 0.5), 2) + Math.pow(cell.y() + 0.5 - (from.y() + EYES), 2)
+        return Math.sqrt(Math.pow(cell.x() + 0.5 - (from.x() + 0.5), 2) + Math.pow(cell.y() + 0.5 - (from.y() + EYE_HEIGHT), 2)
                 + Math.pow(cell.z() + 0.5 - (from.z() + 0.5), 2)) <= ORE_REACH;
     }
 
@@ -833,9 +834,6 @@ public final class Miner {
     static final double ORE_REACH = 4.5;
     /** How far out across from the stand ore is followed: its drop near enough to be picked up. */
     static final int ORE_ACROSS = 2;
-    /** Eye height over the feet. */
-    private static final double EYES = 1.62;
-
     /**
      * Ore beside the body standing on {@code from}, or beside the cut's cells - and any other ore in
      * reach of it with a face open, nearest first: the next block of a vein whose first block was
@@ -877,7 +875,7 @@ public final class Miner {
                 }
             }
         }
-        double ex = from.x() + 0.5, ey = from.y() + EYES, ez = from.z() + 0.5;
+        double ex = from.x() + 0.5, ey = from.y() + EYE_HEIGHT, ez = from.z() + 0.5;
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
         for (int dx = -ORE_ACROSS; dx <= ORE_ACROSS; dx++) {

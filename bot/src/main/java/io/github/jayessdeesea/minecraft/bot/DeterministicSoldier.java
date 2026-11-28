@@ -182,8 +182,6 @@ public final class DeterministicSoldier extends Mover implements Soldier {
     /** Ticks left with the shield up; 0 when it's down. */
     private int shieldTicks;
 
-    static final double HALF_WIDTH = 0.3; // a player's box is 0.6 x 1.8 x 0.6
-
     /** Feet this far up a solid cell are on its top: farmland and paths are 15/16 high. */
     static final double PARTIAL_BLOCK_TOP = Pathfinder.PARTIAL_BLOCK_TOP;
 
@@ -336,7 +334,7 @@ public final class DeterministicSoldier extends Mover implements Soldier {
      * mob's, a spider's. Boxes, not circles: live (field498-507), five soldiers were cut down by squadmates, one stood
      * a block and a half out on each axis from a zombie - 2.1 across from it, read clear, and swept.
      */
-    static final double SWEEP_REACH = 1.0 + 0.3 + 0.7;
+    static final double SWEEP_REACH = 1.0 + HALF_WIDTH + 0.7;
 
     /**
      * Whether a swing now would sweep a squadmate: a sword in hand, and another player within

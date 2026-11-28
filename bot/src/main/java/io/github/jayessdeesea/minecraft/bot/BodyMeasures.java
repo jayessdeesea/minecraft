@@ -8,7 +8,10 @@ public final class BodyMeasures {
     }
 
     /** A player's box, feet to crown: what a body occupies above its feet, and what a shot at it is checked against. */
-    static final double BODY_HEIGHT = 1.8;
+    public static final double BODY_HEIGHT = 1.8;
+
+    /** Half a player's width: its box is 0.6 by 0.6. */
+    public static final double HALF_WIDTH = 0.3;
 
     /** Eye height of a standing player. */
     public static final double EYE_HEIGHT = 1.62;

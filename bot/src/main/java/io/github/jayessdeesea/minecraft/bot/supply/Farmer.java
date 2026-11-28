@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import static io.github.jayessdeesea.minecraft.bot.BodyMeasures.EYE_HEIGHT;
 import io.github.jayessdeesea.minecraft.bot.craft.Recipe;
 import io.github.jayessdeesea.minecraft.bot.farm.ChunkFarm;
 import io.github.jayessdeesea.minecraft.bot.farm.FarmPlan;
@@ -481,7 +482,7 @@ public final class Farmer {
         if (ticks % PASSING_TICKS != 0) {
             return;
         }
-        double ex = soldier.x(), ey = soldier.y() + 1.62, ez = soldier.z();
+        double ex = soldier.x(), ey = soldier.y() + EYE_HEIGHT, ez = soldier.z();
         farm.plot().stream().map(c -> c.offset(0, 1, 0))
                 .filter(crop -> world.wheatAge(crop.x(), crop.y(), crop.z()).orElse(-1) == Digger.RIPE && !claims.contains(crop))
                 .filter(crop -> Math.pow(crop.x() + 0.5 - ex, 2) + Math.pow(crop.y() + 0.5 - ey, 2) + Math.pow(crop.z() + 0.5 - ez, 2)

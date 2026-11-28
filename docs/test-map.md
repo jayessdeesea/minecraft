@@ -13,7 +13,7 @@ reached through a dot (`Digger.Progress`) is the outer type's. A main class no r
 name in `AREAS` that names no class as stale.
 
 <!-- generated:totals -->
-319 test files: 293 test classes and 26 support classes; 52899 lines of tests against 64644 of main code, 444 main classes in 13 layers once each cycle is taken as one.
+319 test files: 293 test classes and 26 support classes; 52899 lines of tests against 64642 of main code, 444 main classes in 13 layers once each cycle is taken as one.
 <!-- /generated:totals -->
 
 ## The hierarchy
@@ -44,18 +44,18 @@ tiers above it, not on those below, except within a cycle and along the edges "T
 | Foundations | wire | 96 | 4812 | 31 | 2215 | 114 |
 | Foundations | world-model | 11 | 2381 | 7 | 761 | 146 |
 | Getting about | navigation | 14 | 2506 | 11 | 3413 | 118 |
-| Getting about | movement | 8 | 1454 | 3 | 368 | 64 |
+| Getting about | movement | 8 | 1457 | 3 | 368 | 105 |
 | Fighting | combat | 11 | 1277 | 14 | 1880 | 176 |
-| Trades | dig-build | 14 | 4955 | 13 | 4783 | 62 |
-| Trades | craft | 8 | 1974 | 6 | 1045 | 56 |
+| Trades | dig-build | 14 | 4954 | 13 | 4783 | 62 |
+| Trades | craft | 8 | 1972 | 6 | 1045 | 56 |
 | Trades | stores-supply | 14 | 3575 | 10 | 1317 | 51 |
-| Trades | food-farm | 17 | 3593 | 21 | 5039 | 114 |
+| Trades | food-farm | 17 | 3592 | 21 | 5039 | 114 |
 | Trades | wood | 4 | 776 | 5 | 661 | 117 |
-| The soldier | soldier | 4 | 1097 | 13 | 3080 | 58 |
+| The soldier | soldier | 4 | 1095 | 13 | 3080 | 58 |
 | Command | squad | 18 | 2446 | 20 | 3846 | 127 |
 | Command | platoon | 28 | 3241 | 21 | 4262 | 126 |
 | Command | model | 13 | 1736 | 5 | 976 | 43 |
-| Garrison shell | garrison-shell | 94 | 21088 | 68 | 7587 | 91 |
+| Garrison shell | garrison-shell | 94 | 21089 | 68 | 7587 | 91 |
 | Landing queue | landing | 59 | 5688 | 30 | 5786 | 29 |
 | Test harness | simulator | 0 | 0 | 4 | 196 | 0 |
 | Test harness | suite | 0 | 0 | 1 | 321 | 0 |

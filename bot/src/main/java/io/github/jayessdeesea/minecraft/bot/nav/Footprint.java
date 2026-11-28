@@ -1,5 +1,7 @@
 package io.github.jayessdeesea.minecraft.bot.nav;
 
+import static io.github.jayessdeesea.minecraft.bot.BodyMeasures.HALF_WIDTH;
+
 /**
  * The block columns a body's box overlaps - where a position, a double as the server's is, becomes cells, in one place.
  * A body up against a column's face on its high side, or over it by no more than {@link #EDGE}, isn't in that column;
@@ -13,8 +15,6 @@ package io.github.jayessdeesea.minecraft.bot.nav;
  */
 public record Footprint(int minX, int maxX, int minZ, int maxZ) {
 
-    /** Half a player's width: its box is 0.6 by 0.6. */
-    public static final double HALF_WIDTH = 0.3;
     /** How far over a column's face a box may reach and not be in the column. */
     public static final double EDGE = 1e-9;
 

@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.craft;
 
+import static io.github.jayessdeesea.minecraft.bot.BodyMeasures.EYE_HEIGHT;
 import io.github.jayessdeesea.minecraft.bot.craft.CraftPlan.Batch;
 import io.github.jayessdeesea.minecraft.bot.craft.CraftPlan.Session;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
@@ -87,9 +88,6 @@ public final class Crafter {
     private static final int MAX_STACK = 64;
     /** How far a player can use a block from, eye to block centre (the player's block_interaction_range, 4.5). */
     static final double REACH = 4.5;
-    private static final double EYE_HEIGHT = 1.62;
-    /** A player's body is 0.6 wide: the server won't place a block where it overlaps. */
-    private static final double HALF_WIDTH = 0.3;
 
     /** How a tick left things. */
     public enum Outcome { IDLE, WORKING, MADE, FAILED, INTERRUPTED }

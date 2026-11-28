@@ -1,5 +1,8 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import static io.github.jayessdeesea.minecraft.bot.BodyMeasures.BODY_HEIGHT;
+import static io.github.jayessdeesea.minecraft.bot.BodyMeasures.EYE_HEIGHT;
+import static io.github.jayessdeesea.minecraft.bot.BodyMeasures.HALF_WIDTH;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.script.Script;
 import io.github.jayessdeesea.minecraft.bot.script.Script.Expect;
@@ -42,8 +45,6 @@ public final class Builder {
     static final List<ItemClass> MATERIALS = List.of(ItemClass.COBBLESTONE, ItemClass.DIRT, ItemClass.PLANKS, ItemClass.LOG);
     /** Eyes to the centre of the cell: inside the server's 4.5-block interaction range. */
     static final double REACH = 4.0;
-    static final double EYE_HEIGHT = 1.62;
-    static final double HALF_WIDTH = 0.3;
     /** For the server to resend the inventory after a swap. */
     static final int ANSWER_TICKS = 40;
     /**
@@ -243,7 +244,7 @@ public final class Builder {
                 .filter(b -> Math.abs(b.x() - soldier.x()) > 1e-6 || Math.abs(b.y() - soldier.y()) > 1e-6 || Math.abs(b.z() - soldier.z()) > 1e-6)
                 .anyMatch(b -> b.x() + HALF_WIDTH > cell.x() && b.x() - HALF_WIDTH < cell.x() + 1
                         && b.z() + HALF_WIDTH > cell.z() && b.z() - HALF_WIDTH < cell.z() + 1
-                        && b.y() < cell.y() + 1 && b.y() + 1.8 > cell.y());
+                        && b.y() < cell.y() + 1 && b.y() + BODY_HEIGHT > cell.y());
     }
 
     private static final String MATERIAL_IN_HAND = "a block in hand";
