@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.landing;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 
@@ -53,10 +54,20 @@ public sealed interface JournalRecord {
         }
     }
 
-    /** Step 7: the candidate verified on {@code parent} - the one commit the integrator may push for the entry. */
-    record Verified(RunToken run, Instant at, EntryId id, Sha candidate, Sha parent) implements JournalRecord {
+    /**
+     * Step 7: the candidate verified on {@code parent} - the one commit the integrator may push for the entry. With
+     * {@code exempt}, the suite was not run: every path the candidate changes is outside what runs ({@link Exemption}),
+     * and {@code exempt} says so; without it - null, and no field on the line - the suite ran and passed.
+     */
+    record Verified(RunToken run, Instant at, EntryId id, Sha candidate, Sha parent,
+                    @JsonInclude(JsonInclude.Include.NON_NULL) String exempt) implements JournalRecord {
         public Verified {
             present("Verified", run, at, id, candidate, parent);
+        }
+
+        /** Verified by the suite. */
+        public Verified(RunToken run, Instant at, EntryId id, Sha candidate, Sha parent) {
+            this(run, at, id, candidate, parent, null);
         }
 
         @Override

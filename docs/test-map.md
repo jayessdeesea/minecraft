@@ -13,7 +13,7 @@ reached through a dot (`Digger.Progress`) is the outer type's. A main class no r
 name in `AREAS` that names no class as stale.
 
 <!-- generated:totals -->
-321 test files: 294 test classes and 27 support classes; 53122 lines of tests against 64885 of main code, 446 main classes in 13 layers once each cycle is taken as one.
+322 test files: 295 test classes and 27 support classes; 53235 lines of tests against 64969 of main code, 447 main classes in 13 layers once each cycle is taken as one.
 <!-- /generated:totals -->
 
 ## The hierarchy
@@ -56,7 +56,7 @@ tiers above it, not on those below, except within a cycle and along the edges "T
 | Command | platoon | 28 | 3241 | 21 | 4262 | 126 |
 | Command | model | 13 | 1736 | 5 | 976 | 43 |
 | Garrison shell | garrison-shell | 94 | 21089 | 68 | 7581 | 91 |
-| Landing queue | landing | 59 | 5688 | 30 | 5786 | 29 |
+| Landing queue | landing | 60 | 5772 | 31 | 5899 | 30 |
 | Test harness | simulator | 0 | 0 | 4 | 196 | 0 |
 | Test harness | suite | 0 | 0 | 1 | 321 | 0 |
 <!-- /generated:tiers -->
@@ -162,7 +162,7 @@ it is a level reading one above its own.
 | The soldier | 11 | 1 | - | - | - | 1 | - | 3136 |
 | Command | 35 | - | 2 | 7 | - | 2 | - | 9084 |
 | Garrison shell | 63 | - | 1 | - | 1 | 3 | - | 7581 |
-| Landing queue | 30 | - | - | - | - | - | - | 5786 |
+| Landing queue | 31 | - | - | - | - | - | - | 5899 |
 | Test harness | 1 | - | 3 | - | - | - | 1 | 517 |
 | Unplaced | 1 | - | - | - | - | - | - | 69 |
 <!-- /generated:kinds -->
@@ -536,7 +536,7 @@ the server's rule its own way.
 
 ### Landing queue
 
-#### landing (30)
+#### landing (31)
 
 | Test | Kind | Lines | Tests | Slow | Subject |
 |---|---|---|---|---|---|
@@ -545,20 +545,21 @@ the server's rule its own way.
 | [AuditTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/AuditTest.java) | unit/table | 343 | 14 |  | Audit |
 | [CrashTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/CrashTest.java) | unit/table | 62 | 1 | slow | - |
 | [EntriesTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/EntriesTest.java) | unit/table | 132 | 3 |  | Entries |
+| [ExemptionTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/ExemptionTest.java) | unit/table | 64 | 4 |  | Exemption |
 | [ExitCodeTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/ExitCodeTest.java) | unit/table | 87 | 4 |  | ExitCode |
 | [FaultClassTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/FaultClassTest.java) | unit/table | 149 | 5 | slow | - |
 | [InstallerTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/InstallerTest.java) | unit/table | 241 | 11 |  | Installer |
 | [IntegratorTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/IntegratorTest.java) | unit/table | 363 | 6 |  | Integrator |
 | [InterleavingTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/InterleavingTest.java) | unit/table | 117 | 1 | slow | - |
 | [JobTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/JobTest.java) | unit/table | 104 | 4 |  | Job |
-| [JournalCodecTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/JournalCodecTest.java) | unit/table | 141 | 3 |  | JournalCodec |
+| [JournalCodecTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/JournalCodecTest.java) | unit/table | 149 | 3 |  | JournalCodec |
 | [MainReadsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/MainReadsTest.java) | unit/table | 53 | 4 |  | MainReads |
 | [MainRefReadsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/MainRefReadsTest.java) | unit/table | 70 | 2 |  | - |
 | [MavenProgressTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/MavenProgressTest.java) | unit/table | 120 | 9 |  | MavenProgress |
 | [MergeOutcomeTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/MergeOutcomeTest.java) | unit/table | 63 | 1 |  | MergeOutcome |
 | [ProgramsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/ProgramsTest.java) | unit/table | 48 | 4 |  | Programs |
 | [PushOutcomeTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/PushOutcomeTest.java) | unit/table | 86 | 2 |  | PushOutcome |
-| [QueueTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/QueueTest.java) | unit/table | 595 | 25 | slow | - |
+| [QueueTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/QueueTest.java) | unit/table | 636 | 28 | slow | - |
 | [ReviewRowsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/ReviewRowsTest.java) | unit/table | 302 | 14 | slow | - |
 | [ScriptsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/ScriptsTest.java) | unit/table | 394 | 18 |  | - |
 | [ShellPartsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/ShellPartsTest.java) | unit/table | 521 | 26 |  | - |

@@ -3,6 +3,7 @@ package io.github.jayessdeesea.minecraft.landing.shell;
 import io.github.jayessdeesea.minecraft.landing.Bounce;
 import io.github.jayessdeesea.minecraft.landing.Commit;
 import io.github.jayessdeesea.minecraft.landing.EntryId;
+import io.github.jayessdeesea.minecraft.landing.Exemption;
 import io.github.jayessdeesea.minecraft.landing.EntryState;
 import io.github.jayessdeesea.minecraft.landing.ExitCode;
 import io.github.jayessdeesea.minecraft.landing.FailReason;
@@ -38,7 +39,8 @@ import java.util.stream.Collectors;
  * {@code landing integrate}: whoever holds the lock integrates, until the queue is empty, a back-off or a halt.
  * Each pass: 1 fetch; 2 the core's next step; for an attempt, 3 the request and stale checks, 4
  * merge-tree and commit-tree into a candidate held as a value, 5 the Attempt journaled, 6 the candidate checked out in
- * the landing worktree and verified, 7 the Verified journaled, 8 the push, 9 a fetch and the push classified by what it
+ * the landing worktree and verified - or, every path it changes outside what runs ({@link Exemption}), neither - 7 the
+ * Verified journaled, 8 the push, 9 a fetch and the push classified by what it
  * found, 10 the request's refs deleted. A crash anywhere is the next run's to reconcile. Audited at the start and the
  * end.
  */
@@ -331,11 +333,18 @@ public final class IntegratorRun {
             fault(run, FaultKind.CANDIDATE, id, "git commit-tree made no candidate on " + mainTip);
             return;
         }
+        Optional<String> exempt = Exemption.of(changed(mainTip, candidate.get()));
         steps.reached(4);
         journal.append(new JournalRecord.Attempt(run, clock.instant(), id, candidate.get(), mainTip));
         steps.reached(5);
         step[0] = FaultKind.VERIFY_TAMPERED;
-        verifyAndPush(run, id, candidate.get(), mainTip, step, attempting);
+        verifyAndPush(run, id, candidate.get(), mainTip, step, attempting, exempt);
+    }
+
+    /** The paths the candidate changes on main, a move as its deletion and its addition. */
+    private List<String> changed(Sha mainTip, Sha candidate) {
+        return java.util.Arrays.stream(repo.ok("diff", "--name-only", "--no-renames", "-z", mainTip.value(), candidate.value())
+                .split("\u0000")).filter(p -> !p.isEmpty()).toList();
     }
 
     /** The candidate: main's tip as its one parent, the merged tree, the request's message and author. */
@@ -388,11 +397,25 @@ public final class IntegratorRun {
                 VerifyPass.of(lines, clock.instant(), candidate, watched.took())).forEach(out::println), out);
     }
 
-    private void verifyAndPush(RunToken run, EntryId id, Sha candidate, Sha mainTip, FaultKind[] step, Attempting attempting) {
+    private void verifyAndPush(RunToken run, EntryId id, Sha candidate, Sha mainTip, FaultKind[] step, Attempting attempting,
+                               Optional<String> exempt) {
+        if (exempt.isPresent()) {
+            // nothing the suite builds or tests: pushed as it is, and kept out of the history the verifies are measured by
+            steps.reached(6);
+            journal.append(new JournalRecord.Verified(run, clock.instant(), id, candidate, mainTip, exempt.get()));
+            out.println(id + " " + exempt.get());
+        } else if (!verified(run, id, candidate, mainTip, step, attempting)) {
+            return;
+        }
+        push(run, id, candidate, mainTip, step);
+    }
+
+    /** Steps 6 and 7: the suite on the candidate; whether it passed and its Verified is journaled. */
+    private boolean verified(RunToken run, EntryId id, Sha candidate, Sha mainTip, FaultKind[] step, Attempting attempting) {
         if (!tree.run(List.of("checkout", "-q", "-f", "--detach", candidate.value())).ok()
                 || !tree.run(List.of("clean", "-q", "-fd")).ok()) {
             fault(run, FaultKind.VERIFY_TAMPERED, id, "the landing worktree could not be put on " + candidate);
-            return;
+            return false;
         }
         Sha before = tree.resolve("HEAD").orElseThrow();
         boolean cleanBefore = clean();
@@ -404,7 +427,7 @@ public final class IntegratorRun {
             // ran says its time as any
             e.watched().ifPresent(w -> ended(attempting, candidate, w, List.of()));
             fault(run, FaultKind.VERIFY_NO_RESULT, id, e.getMessage());
-            return;
+            return false;
         } catch (Verifier.NotGone e) {
             // journaled as the kind that ended it: the entry's either way
             ended(attempting, candidate, e.watched(), List.of());
@@ -423,11 +446,11 @@ public final class IntegratorRun {
                 step[0] = FaultKind.REPO;
                 deleteRefs(id);
                 out.println(id + " failed its verify");
-                return;
+                return false;
             }
             case Faulted f -> {
                 fault(run, f.kind(), id, f.detail());
-                return;
+                return false;
             }
             case VerifyOutcome.Verified v -> {
                 journal.append(new JournalRecord.Verified(run, clock.instant(), id, candidate, mainTip));
@@ -436,6 +459,11 @@ public final class IntegratorRun {
                         .ifPresent(watch::addPass), out);
             }
         }
+        return true;
+    }
+
+    /** Steps 8 to 10: the push, a fetch, and what main says happened. */
+    private void push(RunToken run, EntryId id, Sha candidate, Sha mainTip, FaultKind[] step) {
         steps.reached(7);
         step[0] = FaultKind.FETCH_FAILED;
         Git.Result push;

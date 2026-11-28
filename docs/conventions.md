@@ -141,7 +141,7 @@ with another:
 So the suite takes about as long as its slowest tests, not the sum of them. A test class that takes
 ten seconds or more is tagged `@Tag("slow")`: the simulations, the stuck evals, the combat matrices.
 While working on a change, run its own tests (`-Dtest=...`) and the quick tier - everything not
-tagged slow, `tools/ops/quick.sh`; the whole suite gates every landing ([Landing a change](#landing-a-change)).
+tagged slow, `tools/ops/quick.sh`; the whole suite gates every landing of what runs ([Landing a change](#landing-a-change)).
 
 ## Landing a change
 
@@ -159,6 +159,14 @@ no session's child - builds that change on main as main then is, verifies the re
 branch is moved to the landed commit. A worktree has one landing in flight: `land` run again while it is unsettled
 waits on it again, and what was changed meanwhile is the next landing's. After a landing a branch is brought up by
 rebase only, never a merge.
+
+A change to nothing built, run or tested lands without the suite (operator, 2026-11-28): when every path the candidate
+changes on main - a move counted as its deletion and its addition - is under `docs/`, `backlog/` or `.claude/`, or is a
+root `*.md` or `LICENSE`, the integrator journals its `Verified` with `exempt` saying so and pushes it; nothing is
+added to the verify history. Any other path is the whole suite. The list is `landing.Exemption`'s and names only what
+is exempt, so a new tree is verified until it is named there; a test that comes to read an exempt tree takes it off. A
+journal with an exempt `Verified` in it is unreadable to a jar from before the exemption (exit 6, nothing written), so the
+install is not rolled back past it.
 
 The verify is watched. Fifteen minutes with nothing new in its log ends it (`VERIFY_STALLED`); its cap ends it however busy
 (`VERIFY_TIMEOUT`) - the larger of ninety minutes and twice the expected total, held to what is left of the run budget
@@ -200,7 +208,7 @@ the integrator deletes it); attempts, verifies, failures, bounces, faults and ha
 carries `Landing-Id: <id>` - and nothing is recorded after the push. An entry's state is computed from those
 (`landing.Entries.state`), never stored; a trailer on main wins. The running verify's progress is
 `verify-progress.json`, written by the lock's holder, there only while a verify runs; the last five verifies that passed
-are `verify-history.json`, written by the lock's holder after each `Verified`. Both are witnesses: one that cannot be read
+are `verify-history.json`, written by the lock's holder after each `Verified` the suite gave. Both are witnesses: one that cannot be read
 is said once and the queue goes on without it.
 
 The invariants, K the commit of the journal's last `Cutover` (with none, the audit notes that I1 to I3 and I8's hook

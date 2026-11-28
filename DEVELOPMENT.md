@@ -288,7 +288,8 @@ remember across a restart - each camp wall's layout - is kept under `minecraft.s
   verify's log is `verify.log`; one the watchdog ended, `verify.killed.log`.
 - `commit.sh <message file> [--timeout <minutes>]` lands this worktree's change through the landing queue: it commits
   the tracked changes (`git add` new files first), squashes the branch into one commit under that message, and waits
-  while the queue verifies it on main with the whole suite (`verify.sh`) in the queue's own worktree and pushes it. The
+  while the queue verifies it on main with the whole suite (`verify.sh`) in the queue's own worktree, and pushes it; a
+  change only to docs, backlog or assistant config gets no suite ([docs/conventions.md, "Landing a change"](docs/conventions.md#landing-a-change)). The
   tree is free to work in meanwhile; what changes during the wait is the next landing's. A change that fails stays
   as committed: fix it and land again. Its exit says how it ended
   (docs/conventions.md, "Landing a change"): 0 is landed, and it then prints the commit count, whether that makes a

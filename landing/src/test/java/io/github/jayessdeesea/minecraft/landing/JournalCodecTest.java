@@ -28,6 +28,7 @@ class JournalCodecTest {
         return Stream.of(
                 Arguments.of(new JournalRecord.Attempt(RUN, T0, id(1), sha(7), sha(6))),
                 Arguments.of(new JournalRecord.Verified(RUN, late, id(1), sha(7), sha(6))),
+                Arguments.of(new JournalRecord.Verified(RUN, late, id(1), sha(7), sha(6), "no verify: 2 paths")),
                 Arguments.of(new JournalRecord.Failed(RUN, T0, id(1), FailReason.TIMED_OUT, "45 min, twice")),
                 Arguments.of(new JournalRecord.Failed(RUN, T0, id(1), FailReason.STALLED, "quiet 10m, twice")),
                 Arguments.of(new JournalRecord.Fault(RUN, T0, FaultKind.VERIFY_STALLED, id(1), "wrote nothing for 10m")),
@@ -62,6 +63,13 @@ class JournalCodecTest {
         assertEquals("{\"type\":\"Fault\",\"run\":\"00000000000000a1\",\"at\":\"2026-11-26T12:00:00Z\",\"kind\":\"AUDIT\","
                         + "\"id\":null,\"detail\":\"I5\"}",
                 codec.write(new JournalRecord.Fault(RUN, T0, FaultKind.AUDIT, null, "I5")));
+        String verified = "{\"type\":\"Verified\",\"run\":\"00000000000000a1\",\"at\":\"2026-11-26T12:00:00Z\","
+                + "\"id\":\"20261126T120001Z-00000001\",\"candidate\":\"" + sha(7).value() + "\",\"parent\":\""
+                + sha(6).value() + "\"";
+        // verified by the suite: the line as it was before an exemption could be said, so every journal reads on
+        assertEquals(verified + "}", codec.write(new JournalRecord.Verified(RUN, T0, id(1), sha(7), sha(6))));
+        assertEquals(verified + ",\"exempt\":\"no verify\"}",
+                codec.write(new JournalRecord.Verified(RUN, T0, id(1), sha(7), sha(6), "no verify")));
     }
 
     /**

@@ -9,7 +9,8 @@ import java.util.Optional;
 
 /**
  * The verifies that passed, the last {@link #KEPT} (operator's decision 9), oldest first: what a running verify is
- * measured against. Its file ({@code verify-history.json}) is written by the lock's holder after each Verified.
+ * measured against. Its file ({@code verify-history.json}) is written by the lock's holder after each Verified the
+ * suite gave; an exempt one adds nothing.
  */
 public record VerifyHistory(List<VerifyPass> passes) {
 

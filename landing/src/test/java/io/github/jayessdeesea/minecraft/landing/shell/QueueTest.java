@@ -102,6 +102,47 @@ class QueueTest {
         assertEquals(0, s.audit(), s.printed());
     }
 
+    /** A change to nothing built, run or tested lands without the suite - here one that would fail - and says so. */
+    @Test
+    void aDocsOnlyChangeLandsWithoutTheSuite() {
+        ScratchRepo s = new ScratchRepo(dir, 51);
+        s.verify = "echo '[INFO] BUILD FAILURE' > \"$VERIFY_LOG\"; exit 1";
+        s.write(s.a.resolve("docs/a.md"), "a\n");
+        s.write(s.a.resolve("AGENTS.md"), "rules\n");
+        s.git(s.a).ok("add", "docs/a.md", "AGENTS.md");
+        assertEquals(0, s.land(s.a, "A writes docs", s.inline()), s.printed());
+        assertEquals(Optional.of("a\n"), s.onMain("docs/a.md"));
+        JournalRecord.Verified v = s.journal().stream().filter(r -> r instanceof JournalRecord.Verified)
+                .map(r -> (JournalRecord.Verified) r).findFirst().orElseThrow();
+        assertEquals("no verify: 2 paths, none built, run or tested", v.exempt());
+        assertTrue(s.printed().contains("no verify: 2 paths"), s.printed());
+        assertEquals(0, s.audit(), s.printed());
+    }
+
+    /** One path that runs, beside the docs, is the whole suite. */
+    @Test
+    void docsWithOnePathThatRunsGetTheSuite() {
+        ScratchRepo s = new ScratchRepo(dir, 52);
+        s.write(s.a.resolve("docs/a.md"), "a\n");
+        s.write(s.a.resolve("fail"), "\n");
+        s.git(s.a).ok("add", "docs/a.md", "fail");
+        assertEquals(1, s.land(s.a, "A writes docs and breaks it", s.inline()), s.printed());
+        assertEquals(List.of("init"), s.subjects());
+    }
+
+    /** A file moved into docs is also its deletion where it ran: the suite. */
+    @Test
+    void aMoveIntoDocsGetsTheSuite() {
+        ScratchRepo s = new ScratchRepo(dir, 53);
+        s.verify = "if [ ! -e x ]; then echo '[INFO] BUILD FAILURE' > \"$VERIFY_LOG\"; exit 1; fi; "
+                + "echo '[INFO] BUILD SUCCESS' > \"$VERIFY_LOG\"";
+        s.write(s.a.resolve("docs/x"), "1\n2\n3\n");
+        s.git(s.a).ok("add", "docs/x");
+        s.git(s.a).ok("rm", "-q", "x");
+        assertEquals(1, s.land(s.a, "A moves x into docs", s.inline()), s.printed());
+        assertEquals(List.of("init"), s.subjects());
+    }
+
     /** 7: nothing changed since main: nothing to land, exit 2. */
     @Test
     void nothingToLand() {

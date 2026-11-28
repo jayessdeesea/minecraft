@@ -22,7 +22,7 @@ ends `Done: nothing outstanding.` they close, with its worktree
 | Build | The stream's worktree | No | [architecture.md](architecture.md), [conventions.md](conventions.md) |
 | Prove | The worktree: its own tests and the quick tier, then the slow tests it touches, by name | No | [conventions.md, "Tests run in parallel"](conventions.md#tests-run-in-parallel); [watches/garrison.md](watches/garrison.md), step 5 |
 | Review | The diff and its claims | No | the assistant's instructions |
-| Integrate and verify | The queue: the change built on main as main is then, the whole suite run on that | Yes, with every change landed before it | [conventions.md, "Landing a change"](conventions.md#landing-a-change) |
+| Integrate and verify | The queue: the change built on main as main is then, the whole suite run on that, unless nothing it changes is built, run or tested | Yes, with every change landed before it | [conventions.md, "Landing a change"](conventions.md#landing-a-change) |
 | Land | The queue pushes the commit it verified | Yes | the same |
 | Deploy | The garrison restarted on main | Yes | [watches/garrison.md](watches/garrison.md), step 7 |
 | Watch | The canary, then pass after pass | Yes | [watches/garrison.md](watches/garrison.md), step 8 on |
