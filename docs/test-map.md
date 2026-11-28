@@ -13,7 +13,7 @@ reached through a dot (`Digger.Progress`) is the outer type's. A main class no r
 name in `AREAS` that names no class as stale.
 
 <!-- generated:totals -->
-319 test files: 293 test classes and 26 support classes; 52899 lines of tests against 64642 of main code, 444 main classes in 13 layers once each cycle is taken as one.
+321 test files: 294 test classes and 27 support classes; 53122 lines of tests against 64885 of main code, 446 main classes in 13 layers once each cycle is taken as one.
 <!-- /generated:totals -->
 
 ## The hierarchy
@@ -39,23 +39,23 @@ tiers above it, not on those below, except within a cycle and along the edges "T
 <!-- generated:tiers -->
 | Tier | Area | Main classes | Main lines | Own test classes | Test lines | Test classes reaching it |
 |---|---|---|---|---|---|---|
-| Foundations | values | 18 | 825 | 5 | 245 | 204 |
+| Foundations | values | 18 | 825 | 5 | 245 | 205 |
 | Foundations | contract | 13 | 1220 | 5 | 347 | 169 |
 | Foundations | wire | 96 | 4812 | 31 | 2215 | 114 |
 | Foundations | world-model | 11 | 2381 | 7 | 761 | 146 |
-| Getting about | navigation | 14 | 2506 | 11 | 3413 | 118 |
-| Getting about | movement | 8 | 1457 | 3 | 368 | 105 |
-| Fighting | combat | 11 | 1277 | 14 | 1880 | 176 |
+| Getting about | navigation | 14 | 2506 | 11 | 3413 | 119 |
+| Getting about | movement | 8 | 1462 | 3 | 368 | 105 |
+| Fighting | combat | 11 | 1286 | 14 | 1946 | 176 |
 | Trades | dig-build | 14 | 4954 | 13 | 4783 | 62 |
 | Trades | craft | 8 | 1972 | 6 | 1045 | 56 |
 | Trades | stores-supply | 14 | 3575 | 10 | 1317 | 51 |
-| Trades | food-farm | 17 | 3592 | 21 | 5039 | 114 |
+| Trades | food-farm | 17 | 3592 | 21 | 5041 | 114 |
 | Trades | wood | 4 | 776 | 5 | 661 | 117 |
-| The soldier | soldier | 4 | 1095 | 13 | 3080 | 58 |
+| The soldier | soldier | 4 | 1155 | 13 | 3136 | 58 |
 | Command | squad | 18 | 2446 | 20 | 3846 | 127 |
 | Command | platoon | 28 | 3241 | 21 | 4262 | 126 |
 | Command | model | 13 | 1736 | 5 | 976 | 43 |
-| Garrison shell | garrison-shell | 94 | 21089 | 68 | 7587 | 91 |
+| Garrison shell | garrison-shell | 94 | 21089 | 68 | 7581 | 91 |
 | Landing queue | landing | 59 | 5688 | 30 | 5786 | 29 |
 | Test harness | simulator | 0 | 0 | 4 | 196 | 0 |
 | Test harness | suite | 0 | 0 | 1 | 321 | 0 |
@@ -157,13 +157,14 @@ it is a level reading one above its own.
 |---|---|---|---|---|---|---|---|---|
 | Foundations | 42 | - | - | - | - | 6 | - | 3568 |
 | Getting about | 12 | 1 | - | 1 | - | - | - | 3781 |
-| Fighting | 7 | 7 | - | - | - | - | - | 1880 |
-| Trades | 41 | 4 | 1 | 8 | - | 1 | - | 12845 |
-| The soldier | 11 | 1 | - | - | - | 1 | - | 3080 |
+| Fighting | 7 | 7 | - | - | - | - | - | 1946 |
+| Trades | 41 | 4 | 1 | 8 | - | 1 | - | 12847 |
+| The soldier | 11 | 1 | - | - | - | 1 | - | 3136 |
 | Command | 35 | - | 2 | 7 | - | 2 | - | 9084 |
-| Garrison shell | 63 | - | 1 | - | 1 | 3 | - | 7587 |
+| Garrison shell | 63 | - | 1 | - | 1 | 3 | - | 7581 |
 | Landing queue | 30 | - | - | - | - | - | - | 5786 |
 | Test harness | 1 | - | 3 | - | - | - | 1 | 517 |
+| Unplaced | 1 | - | - | - | - | - | - | 69 |
 <!-- /generated:kinds -->
 
 A sim is filed under the area of its subject, or of its name's prefix (`THEMES` in the script) where no class shares
@@ -279,7 +280,7 @@ the server's rule its own way.
 | Test | Kind | Lines | Tests | Slow | Subject |
 |---|---|---|---|---|---|
 | [BallisticsTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/BallisticsTest.java) | unit/table | 30 | 2 |  | Ballistics |
-| [ContactEvalTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/ContactEvalTest.java) | unit/table | 418 | 4 |  | Contact |
+| [ContactEvalTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/ContactEvalTest.java) | unit/table | 432 | 4 |  | Contact |
 | [EngagementTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/EngagementTest.java) | unit/table | 102 | 8 |  | Engagement |
 | [HostileMobRegistryTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/world/HostileMobRegistryTest.java) | unit/table | 40 | 5 |  | HostileMobRegistry |
 | [ReactToContactTest](../command/src/test/java/io/github/jayessdeesea/minecraft/command/ReactToContactTest.java) | unit/table | 46 | 3 |  | ReactToContact |
@@ -289,7 +290,7 @@ the server's rule its own way.
 | [CombatMatrixTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/scenario/CombatMatrixTest.java) | soldier sim | 116 | 1 | slow | - |
 | [CombatPairsConditionMatrixTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/scenario/CombatPairsConditionMatrixTest.java) | soldier sim | 70 | 1 | slow | - |
 | [CombatPairsMatrixTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/scenario/CombatPairsMatrixTest.java) | soldier sim | 165 | 1 |  | - |
-| [CombatScenarioTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/scenario/CombatScenarioTest.java) | soldier sim | 345 | 4 | slow | - |
+| [CombatScenarioTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/scenario/CombatScenarioTest.java) | soldier sim | 397 | 5 | slow | - |
 | [CombatSquadMatrixTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/scenario/CombatSquadMatrixTest.java) | soldier sim | 203 | 1 |  | - |
 | [WaterCombatScenarioTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/scenario/WaterCombatScenarioTest.java) | soldier sim | 114 | 2 |  | - |
 
@@ -360,7 +361,7 @@ the server's rule its own way.
 | [SubsistenceTest](../command/src/test/java/io/github/jayessdeesea/minecraft/command/SubsistenceTest.java) | unit/table | 82 | 7 |  | Subsistence |
 | [WaterCarrierTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/supply/WaterCarrierTest.java) | unit/table | 177 | 4 |  | WaterCarrier |
 | [AnimalScoutEvalTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/AnimalScoutEvalTest.java) | sim part | 238 | 7 |  | ? |
-| [FarmDutiesSimulationTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/FarmDutiesSimulationTest.java) | squad sim | 279 | 7 | slow | FarmDuties |
+| [FarmDutiesSimulationTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/FarmDutiesSimulationTest.java) | squad sim | 281 | 7 | slow | FarmDuties |
 | [FarmMissionSimulationTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/FarmMissionSimulationTest.java) | squad sim | 852 | 14 | slow | FarmMission |
 | [FoodSimulationTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/FoodSimulationTest.java) | squad sim | 757 | 24 | slow | - |
 | [PavingRateIT](../app/src/test/java/io/github/jayessdeesea/minecraft/app/PavingRateIT.java) | by-name IT | 134 | 2 | slow | ? |
@@ -383,11 +384,11 @@ the server's rule its own way.
 |---|---|---|---|---|---|
 | [ActivityTrackTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/ActivityTrackTest.java) | unit/table | 81 | 6 |  | ActivityTrack |
 | [DeterministicSoldierCombatTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/DeterministicSoldierCombatTest.java) | unit/table | 979 | 34 |  | ? |
-| [DeterministicSoldierTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/DeterministicSoldierTest.java) | unit/table | 841 | 39 |  | DeterministicSoldier |
+| [DeterministicSoldierTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/DeterministicSoldierTest.java) | unit/table | 895 | 40 |  | DeterministicSoldier |
 | [EndermanGazeTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/EndermanGazeTest.java) | unit/table | 36 | 2 |  | EndermanGaze |
 | [EndermanSelfDefenseTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/EndermanSelfDefenseTest.java) | unit/table | 72 | 2 |  | ? |
 | [PillarTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/PillarTest.java) | unit/table | 110 | 3 |  | ? |
-| [RecordedContactTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/RecordedContactTest.java) | unit/table | 174 | 4 |  | ? |
+| [RecordedContactTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/RecordedContactTest.java) | unit/table | 176 | 4 |  | ? |
 | [RecordedGroundEfficiencyTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/RecordedGroundEfficiencyTest.java) | unit/table | 190 | 1 |  | ? |
 | [SoldiersWorkshopTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/SoldiersWorkshopTest.java) | unit/table | 23 | 1 |  | - |
 | [WedgedTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/WedgedTest.java) | unit/table | 60 | 3 |  | ? |
@@ -528,7 +529,7 @@ the server's rule its own way.
 | [WoodSightingsTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/WoodSightingsTest.java) | unit/table | 42 | 2 |  | WoodSightings |
 | [WoodsBookTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/WoodsBookTest.java) | unit/table | 59 | 1 |  | WoodsBook |
 | [WorldRecordsTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/WorldRecordsTest.java) | sim part | 84 | 3 |  | WorldRecords |
-| [StuckEvalsTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/StuckEvalsTest.java) | stuck replay | 85 | 1 | slow | ? |
+| [StuckEvalsTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/StuckEvalsTest.java) | stuck replay | 79 | 1 | slow | ? |
 | [ChainScenarioLiveIT](../app/src/test/java/io/github/jayessdeesea/minecraft/app/ChainScenarioLiveIT.java) | by-name IT | 444 | 1 |  | ? |
 | [OperatorChatScenarioIT](../app/src/test/java/io/github/jayessdeesea/minecraft/app/OperatorChatScenarioIT.java) | by-name IT | 170 | 1 |  | OperatorChat |
 | [StuckTriageIT](../app/src/test/java/io/github/jayessdeesea/minecraft/app/StuckTriageIT.java) | by-name IT | 96 | 0 |  | ? |
@@ -587,7 +588,15 @@ the server's rule its own way.
 |---|---|---|---|---|---|
 | [ArchitectureTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/ArchitectureTest.java) | architecture | 321 | 13 |  | - |
 
+### Unplaced
+
+#### unplaced (1)
+
+| Test | Kind | Lines | Tests | Slow | Subject |
+|---|---|---|---|---|---|
+| [OffTheLipTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/OffTheLipTest.java) | unit/table | 69 | 3 |  | OffTheLip |
+
 ### Test support
 
-`Battle`, `Body`, `FakeChatModels`, `FakeChestServer`, `FakeCraftingServer`, `Fixtures`, `JobHolder`, `KeptStairs`, `LockHolder`, `ProcessTree`, `Prompts`, `PureCoreFixtures`, `Scenario`, `ScratchRepo`, `SimAnimals`, `SimBuckets`, `SimChunks`, `SimClock`, `SimItems`, `SimServer`, `SimSquad`, `SimWorlds`, `SquadLeaderScenarios`, `SyntheticWorld`, `Terrain`, `TestClock`
+`Battle`, `Body`, `FakeChatModels`, `FakeChestServer`, `FakeCraftingServer`, `Fixtures`, `JobHolder`, `KeptStairs`, `KnownFailure`, `LockHolder`, `ProcessTree`, `Prompts`, `PureCoreFixtures`, `Scenario`, `ScratchRepo`, `SimAnimals`, `SimBuckets`, `SimChunks`, `SimClock`, `SimItems`, `SimServer`, `SimSquad`, `SimWorlds`, `SquadLeaderScenarios`, `SyntheticWorld`, `Terrain`, `TestClock`
 <!-- /generated:appendix -->

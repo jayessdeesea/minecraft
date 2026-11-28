@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -68,13 +67,8 @@ class StuckEvalsTest {
             server.dumpLog("stuck-" + name);
             PlayerPosition p = server.position(c.soldier());
             boolean correct = Math.hypot(p.x() - goal.x(), p.z() - goal.z()) <= c.radius() && Math.abs(p.y() - goal.y()) <= 2;
-            System.out.printf(Locale.ROOT, "[Eval] stuck/%s: %s%s - %s at (%.1f, %.1f, %.1f), goal (%.1f, %.1f, %.1f)%n", name,
-                    correct ? "PASS" : "FAIL", c.knownFailure() ? " (known)" : "", c.soldier(), p.x(), p.y(), p.z(), goal.x(), goal.y(), goal.z());
-            if (c.knownFailure()) {
-                assertFalse(correct, "stuck/" + name + " passes now: take its knownFailure mark off, so it holds the fix");
-            } else {
-                assertTrue(correct, "stuck/" + name + ": " + c.correct() + " - " + c.why() + "; at " + p);
-            }
+            KnownFailure.eval("stuck/" + name, correct, c.knownFailure(), String.format(Locale.ROOT, "%s at (%.1f, %.1f, %.1f), goal (%.1f, %.1f, %.1f)",
+                    c.soldier(), p.x(), p.y(), p.z(), goal.x(), goal.y(), goal.z()), c.correct() + " - " + c.why() + "; at " + p);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } finally {

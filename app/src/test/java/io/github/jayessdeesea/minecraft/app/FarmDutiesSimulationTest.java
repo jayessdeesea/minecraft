@@ -202,13 +202,15 @@ class FarmDutiesSimulationTest {
 
         String scenario = "aBakerPulledOffByAFightIsShortForThatCauseNotReordered";
         boolean correct = said(scenario, "[Alpha] Dana short of its share").stream().anyMatch(l -> l.contains("its hands CONTACT's"));
-        System.out.println("[Eval] duty-orders/baker-pulled-off: " + (correct ? "PASS" : "FAIL (known)") + " - "
-                + log(scenario).stream().filter(l -> l.contains("Dana drew") || l.contains("Dana made bread") || l.contains("Dana short of")).count()
+        KnownFailure.eval("duty-orders/baker-pulled-off", correct, BAKER_PULLED_OFF_KNOWN, log(scenario).stream().filter(l -> l.contains("Dana drew") || l.contains("Dana made bread") || l.contains("Dana short of")).count()
                 + " draws, bakes and misses; " + log(scenario).stream().filter(l -> l.contains("[Contact] Dana at")).count() + " contacts");
-        // Known failure: in the simulation a fight doesn't pull the baker off - it draws and bakes in contact, its yield met -
-        // so the miss and its cause (command.MissAnswer, its rule unit-tested) aren't reached here yet.
-        assertTrue(!correct, "baker-pulled-off passes now: take its known-failure mark off, so it holds the answer");
     }
+
+    /**
+     * Not fixed yet: in the simulation a fight doesn't pull the baker off - it draws and bakes in contact, its yield met -
+     * so the miss and its cause (command.MissAnswer, its rule unit-tested) aren't reached here yet. Delete with the fix.
+     */
+    private static final boolean BAKER_PULLED_OFF_KNOWN = true;
 
     /**
      * A baker with wheat for less than a batch, and more in a chest, draws the rest and bakes: live (field657), Pete

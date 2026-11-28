@@ -16,7 +16,6 @@ import java.nio.file.Path;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -26,6 +25,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * within reach, fighting it - not stood where she was.
  */
 class RecordedContactTest {
+
+    /** Not fixed yet (miaGetsOutOfTheDrownedsReach): delete this mark with the fix. */
+    private static final boolean MIA_FIELD604_KNOWN = true;
 
     @Test
     void miaGetsOutOfTheSkeletonsSight() throws Exception {
@@ -91,7 +93,7 @@ class RecordedContactTest {
             }
         }
         System.out.printf("[Eval] contact/mia-field604: Mia at %s, %.0f health, %s%n", mia.status().position(), health, mia.status().report());
-        assertFalse(health > 0, "contact/mia-field604 passes now: make it assert she's alive, so it holds the fix");
+        KnownFailure.check("contact/mia-field604", health > 0, MIA_FIELD604_KNOWN, "Mia dead: " + health + " health, at " + mia.status().position());
     }
 
     /**
