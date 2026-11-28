@@ -26,9 +26,11 @@ final class LoopReports {
     /** When each soldier last did each thing to each cell: by "soldier verb x y z". */
     private final Map<String, ArrayDeque<Long>> cells = new ConcurrentHashMap<>();
 
-    /** {@code soldier}'s activity changed: said as its state always is, and as a loop when it's one. */
+    /**
+     * {@code soldier}'s activity changed: said as a loop when it's one. The change itself is an event, not a line
+     * (SoldierState#observe).
+     */
     static void changed(String soldier, ActivityTrack.Change change, Object report, String order) {
-        LOG.info("[State] {}: {} (report {}, order {})", soldier, change.describe(), report, order);
         if (change.loops()) {
             LOG.warn("[Loop] {}: {} <-> {}, {} returns in {} min (report {}, order {})", soldier, change.to().label(), change.from().label(),
                     change.returnsLately(), ActivityTrack.LOOP_MILLIS / 60_000, report, order);

@@ -122,12 +122,13 @@ in as an argument, never held as ambient/global state. This is deliberate, not i
   a routine that should give way mid-run says so in its own guard. The routine holding the hands
   also says where the soldier stands, whatever its squad's order - a dig's included; another's
   stand counts only when none is held.
-- **A soldier's activity is one value, and each change of it a log line.** `bot.SoldierActivity` is a sealed
+- **A soldier's activity is one value, and each span of it an event.** `bot.SoldierActivity` is a sealed
   type - fighting, recovering, on a task, unassigned - so two at once can't be written down. It's the task, not its
   step: the report and the routine with the hands change many times within one task, and are kept beside it. Each
-  soldier's tick reads its activity off its report and the task the squad's register has it on, and
-  `bot.ActivityTrack` logs each change as `[State]` and counts the changes and the returns - back within ten seconds to
-  the activity just left - live and in a squad simulation alike. The activity names what was decided; it doesn't
+  soldier's tick reads its activity off its report and the task the squad's register has it on.
+  `bot.ActivityTrack` counts the changes and the returns - back within ten seconds to the activity just left; each
+  span - closed at a change, and at least every minute (`ActivityTrack.span`) - is an `activity` row in the force's
+  telemetry (below), live in the store and in a squad simulation in its own sink. The activity names what was decided; it doesn't
   decide yet (backlog/soldier-state-machine.md). A soldier's state between ticks is `app.SoldierState`, built with its
   connection, so a reconnect starts it empty.
 - **Borrowed from the actor model's discipline, not its runtime.** An actor's single-threaded
@@ -158,6 +159,36 @@ gives atomic, per-chunk-key read-modify-write for that bookkeeping directly — 
 thread or event queue needed; reads (`isSolid`, called every tick, from every soldier) stay
 lock-free `get()`s, which matters because the tick loop is the one place in this system latency is
 never supposed to creep in.
+
+## Telemetry
+
+The events are values of `command.telemetry`. `bot` decides when a span of a soldier's activity closes
+(`bot.ActivityTrack.span`); the shell builds the event from it (`app.SoldierState` builds the `Activity`) and hands it
+to the force's journal (`app.ForceJournal`, one a chain of command), which stamps it - the time, the world's ticks,
+the echelon, unit and squad - and gives it to one sink, injected as `forceEvents` (`app.Telemetry`): ClickHouse in the
+garrison (`app.ClickHouseSink`, by `minecraft.telemetry.store`), memory in a test, each its own. A squad simulation's
+sink also writes each event to its scenario's log as `[Event]` and its row as JSON (`app.LoggedEvents`). Nothing in the
+force reads the store to decide. A fact that is an event is not a log line.
+
+- **The sink never holds up a tick.** It offers each event to a bounded queue, a full one - or a closed sink - dropping
+  and counting it; one flusher on its own thread sends a table's rows a POST as `JSONEachRow`. A flush that asks the
+  store nothing neither fails nor recovers; the store is back when a send lands (`app.StoreHealth`). Its faults are
+  `app.Faults`' - the stack once, an alarm a minute until a send lands, in the dawn review - and the events lost are
+  said once a minute while any are, and when sends go again. A send that fails loses what it didn't send, counted,
+  and the next goes - nothing is spooled, nothing probed. An event whose row can't be written is dropped and counted
+  as unwritable: a fault of its kind - the event's type and where the writing threw, never its content - and not the
+  store's; its stack once a run, an alarm at most once a minute - when another comes a minute or more after the stack
+  or the last alarm - and never said to recover, since a batch without one is no evidence its producer is mended. The
+  rest of its batch goes; a batch of only such events is what an empty batch is. Closing flushes what's queued within
+  a cap, then cuts off the send under way; each event is sent, dropped, unwritable or lost, counted once by whoever
+  took it from the queue.
+- **The app applies the store's schema**, at its first send of a run: the numbered files under
+  `app/src/main/resources/db/telemetry/` (`app.SchemaFiles`; the rules for them in that folder's README), one statement
+  each, never edited once landed, each recorded in `force.schema_version`; then each table's TTL brought to
+  `retention-days` with an ALTER that rewrites no part. A table is partitioned by the hour and dropped a partition at a
+  time once its newest row is past the retention.
+- **Each row says its run**: deploy.sh's name for it, or `by-hand-` and the instant a run started by hand began.
+- **Read by queries**, `tools/ops/telemetry/<name>.sql`, run by `tools/ops/telemetry.sh` (DEVELOPMENT.md).
 
 ## Maven module layout
 

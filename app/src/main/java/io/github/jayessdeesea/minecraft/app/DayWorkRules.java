@@ -150,6 +150,9 @@ final class DayWorkRules {
                 s.holdingBase(), s.baseBlocksLeft(), s.progress(), s.classOne(), s.classFour())).toList() : statuses;
     }
 
+    /** Vanilla chat's own limit is 256 characters. */
+    static final int CHAT_LINE_LIMIT = 250;
+
     /**
      * A radio line as a chat command: {@code /me} (any player may use it, and it reads as the radio
      * operator speaking), stripped of characters the server kicks for and cut to chat length.

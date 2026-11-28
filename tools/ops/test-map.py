@@ -59,7 +59,8 @@ AREAS = {
                "LevelPace PatrolBase Role RegistersSaid Site ResourceSite Foothold Stockpile ArmourCheck",
 }
 # Then by package, the first prefix that matches.
-PACKAGES = [("protocol", "wire"), ("landing", "landing"), ("command.ai", "model"), ("bot.world", "world-model"),
+PACKAGES = [("protocol", "wire"), ("landing", "landing"), ("command.ai", "model"), ("command.telemetry", "telemetry"),
+            ("bot.world", "world-model"),
             ("bot.nav", "navigation"), ("bot.engineer", "navigation"), ("bot.craft", "craft"),
             ("bot.farm", "food-farm"), ("app", "garrison-shell")]
 # A test class with no main class of its name is filed by the first prefix of its name here, before falling back to the
@@ -68,7 +69,7 @@ THEMES = [("Sim", "simulator"), ("Architecture", "suite"), ("WaterCombat", "comb
           ("Movement", "movement"),
           ("Mine", "dig-build"), ("Wall", "dig-build"), ("CampLight", "dig-build"), ("Food", "food-farm"),
           ("Routing", "navigation"), ("FlattenTops", "platoon"), ("TaskOrganisation", "platoon"),
-          ("DecisionPace", "squad"), ("Squad", "squad"), ("Soldier", "soldier")]
+          ("DecisionPace", "squad"), ("Squad", "squad"), ("Soldier", "soldier"), ("ActivityEvents", "soldier")]
 # The classes whose reach the doc's prose leans on.
 KEY = ["Pathfinder", "Footing", "Clearing", "Mover", "Gait", "Body", "DeterministicSoldier", "Contact", "Hardness",
        "Digger", "Miner", "Farmer", "Forester", "DrillSquadLeader", "DrillPlatoonLeader", "SoldierRunner"]

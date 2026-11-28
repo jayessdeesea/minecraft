@@ -19,10 +19,10 @@ by its name, written by three clocks - its own tick, the squad loop, the net:
   old one's rows.
 - **The activity is read off, not decided.** `bot.SoldierActivity` names what a soldier is doing -
   a fight, a recovery, its task, none - from its report and the task the squad's register has it
-  on, and each change is a `[State]` line (`bot.ActivityTrack`). The task itself is still worked out
-  by the squad loop from which assignment map holds the soldier's name (`SoldierRunner.register`),
-  so a change's cause isn't known where it's logged: the line gives the report and the order beside
-  it instead.
+  on, and each span of it is an `activity` row of the force's telemetry (`bot.ActivityTrack`;
+  docs/architecture.md, Telemetry). The task itself is still worked out by the squad loop from which
+  assignment map holds the soldier's name (`SoldierRunner.register`), so a change's cause isn't known
+  where it's recorded: the row gives the report and the order at the span's end instead.
 
 Where the code goes is backlog/split-oversized-sources.md (`SoldierTick`, `TickPlan`, the routine
 families); what a soldier is told is backlog/soldier-order.md (one order, a stack for
@@ -50,13 +50,13 @@ interruptions). This item is the state those two leave behind, and the evals it 
   tick's reading of the world, the inventory and the clock; the effects are what the shell does -
   session calls, claims, log lines. It lives in `bot` and `command`, with `app` the wiring
   (operator, 2026-11-22).
-- **The `[State]` line replaces prose lines as their readers move to it** (operator, 2026-11-22):
+- **The `activity` rows replace prose lines as their readers move to them** (operator, 2026-11-22):
   `[Register] ... taken off` first, which counts the same churn from the squad's side.
 
 ## Done when
 - One registry of the soldiers' states is the only collection in `app` keyed by a soldier's name; a
   reconnected soldier starts with empty state, in the squad simulation.
-- A change of activity is made in one place and its `[State]` line gives its cause.
+- A change of activity is made in one place and its `activity` row gives its cause.
 - The squad simulations cap churn: changes of activity a soldier-hour, and returns to an activity
   just left, each scenario under a stated budget.
 - Property tests over the pure transition, on generated observations, with no `SimServer`: one

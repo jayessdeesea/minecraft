@@ -1,0 +1,92 @@
+package io.github.jayessdeesea.minecraft.app;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
+import io.github.jayessdeesea.minecraft.command.telemetry.ForceEvent;
+import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
+
+import java.time.Instant;
+import java.util.Locale;
+import java.util.TreeMap;
+
+/**
+ * Each of the force's events as a row of its table in the store, through Jackson: a column a field, in the table's
+ * order; times as ISO-8601 instants (the store parses them with {@code date_time_input_format=best_effort}); names of
+ * kinds in lower case; what's particular to an event, its {@code detail}, one JSON string, its keys sorted.
+ */
+final class EventRows {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private EventRows() {
+    }
+
+    /** A row of {@code table}. */
+    record Row(String table, ObjectNode values) {
+    }
+
+    /** {@code event}'s row, of the garrison's run {@code run}. */
+    static Row row(ForceEvent event, String run) {
+        return switch (event) {
+            case Activity a -> new Row("activity", activity(a, run));
+        };
+    }
+
+    /** The kind of fault {@code e} is, thrown writing {@code event}'s row: the event's type and where it threw. */
+    static String unwritable(ForceEvent event, RuntimeException e) {
+        return event.getClass().getSimpleName() + ": " + Faults.site(e);
+    }
+
+    /** {@code event} as one JSON line, its table and its row: a simulation's log carries its events so. */
+    static String line(ForceEvent event, String run) {
+        Row row = row(event, run);
+        ObjectNode line = JSON.createObjectNode();
+        line.put("table", row.table());
+        line.set("row", row.values());
+        return line.toString();
+    }
+
+    private static ObjectNode activity(Activity a, String run) {
+        ObjectNode row = stamped(a.stamp(), run);
+        row.put("kind", lower(a.kind()));
+        row.put("activity", a.activity());
+        row.put("started", Instant.ofEpochMilli(a.started()).toString());
+        row.put("from_ts", Instant.ofEpochMilli(a.from()).toString());
+        row.put("held_ms", a.stamp().ts() - a.from());
+        row.put("ended_by", lower(a.endedBy()));
+        row.put("next", a.next());
+        row.put("returned", a.returned() ? 1 : 0);
+        row.put("report", a.report());
+        row.put("order_kind", a.orderKind());
+        row.put("hands", a.hands());
+        row.put("x", a.at().x());
+        row.put("y", a.at().y());
+        row.put("z", a.at().z());
+        try {
+            row.put("detail", JSON.writeValueAsString(new TreeMap<>(a.detail())));
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException("an activity's detail isn't JSON: " + a.detail(), e);
+        }
+        return row;
+    }
+
+    /** The columns every table has, from the stamp, and the run the sink adds. */
+    private static ObjectNode stamped(Stamp stamp, String run) {
+        ObjectNode row = JSON.createObjectNode();
+        row.put("ts", Instant.ofEpochMilli(stamp.ts()).toString());
+        row.put("run", run);
+        row.put("world_tick", stamp.worldTick());
+        row.put("day_tick", stamp.dayTick());
+        row.put("echelon", lower(stamp.echelon()));
+        row.put("unit", stamp.unit());
+        row.put("squad", stamp.squad());
+        row.put("order_id", stamp.orderId());
+        return row;
+    }
+
+    private static String lower(Enum<?> e) {
+        return e.name().toLowerCase(Locale.ROOT);
+    }
+}

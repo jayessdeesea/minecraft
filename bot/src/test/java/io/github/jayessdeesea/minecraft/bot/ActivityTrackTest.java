@@ -1,6 +1,7 @@
 package io.github.jayessdeesea.minecraft.bot;
 
 import io.github.jayessdeesea.minecraft.command.Report;
+import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
@@ -67,6 +68,25 @@ class ActivityTrackTest {
         assertTrue(back.returned());
         assertEquals("no task -> cut the mine after 3 s (back again)", back.describe());
         assertEquals(1, track.now().orElseThrow().returns());
+    }
+
+    /** A change at {@code held} into the activity, from no task to the mine - a return where {@code returned}. */
+    private static Optional<ActivityTrack.Change> changeAfter(long held, boolean returned) {
+        return Optional.of(new ActivityTrack.Change(UNASSIGNED, MINING, held, returned, returned ? 1 : 0));
+    }
+
+    /** The spans: closed at each change, and at least every minute while the activity holds (operator, 2026-11-27). */
+    @Test
+    void aSpanClosesAtEachChangeAndAtLeastEveryMinute() {
+        assertEquals(Optional.empty(), ActivityTrack.span(0, 30_000, Optional.empty()), "under a minute, no change: nothing yet");
+        assertEquals(Optional.of(new ActivityTrack.Span(0, 60_000, Activity.EndedBy.SEGMENT)), ActivityTrack.span(0, 60_000, Optional.empty()),
+                "a minute held: a segment");
+        assertEquals(Optional.of(new ActivityTrack.Span(60_000, 75_000, Activity.EndedBy.CHANGE)), ActivityTrack.span(60_000, 75_000, changeAfter(75_000, false)),
+                "a change after a segment: from the segment's end");
+        assertEquals(Optional.of(new ActivityTrack.Span(0, 3_000, Activity.EndedBy.CHANGE)), ActivityTrack.span(0, 3_000, changeAfter(3_000, true)),
+                "a return closes its span like any change");
+        assertEquals(Optional.of(new ActivityTrack.Span(0, 200_000, Activity.EndedBy.SEGMENT)), ActivityTrack.span(0, 200_000, Optional.empty()),
+                "a stalled tick: one span over the stall, not one a minute");
     }
 
     @Test

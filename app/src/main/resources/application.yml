@@ -84,6 +84,21 @@ minecraft:
   camp: ""
   # Where what the garrison builds is remembered across restarts - each camp wall's layout.
   state-dir: "garrison-state"
+  # The force's events - each span of a soldier's activity, so far - to a store of their own (app.Telemetry): "clickhouse",
+  # the store compose.yaml brings up, its schema applied by the app at its first send (db/telemetry/); or "none", every
+  # event dropped. Kept retention-days, dropped an hour at a time. A send that fails loses its batch, counted.
+  telemetry:
+    store: clickhouse
+    url: http://localhost:8123
+    user: force
+    password: force
+    # The run its rows are of: start-garrison.sh passes the run's name (deploy.sh). Empty: "by-hand-" and the instant
+    # it started, UTC (20261127T163000Z), so each run started by hand is its own.
+    run: ""
+    retention-days: 7
+    flush-millis: 5000
+    batch-max: 5000
+    queue-max: 50000
   # The platoon leader's registers - the chunks and the objectives (app.Registers) - an H2 file held open, so outside
   # OneDrive (H2 adds ".mv.db").
   registers: "C:/mc-state/registers"

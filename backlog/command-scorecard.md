@@ -11,7 +11,7 @@ The dawn review scores each kind of task and order by soldier-time - the share u
 reasons ranked, losses by area (`app.CommandScorecard`; docs/military-doctrine.md § 17). It doesn't count the
 signs that an order is missing from the vocabulary, and it gives numbers with no verdict.
 
-Each order's life as events is backlog/soldier-lineage.md's; an order's time against what was expected is
+Each order's life as events is backlog/force-telemetry.md's; an order's time against what was expected is
 backlog/authority-and-missions.md, step 7.
 
 ## What's left

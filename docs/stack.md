@@ -26,6 +26,10 @@ scope.
   `app/src/main/resources/db/registers`, a change a new migration, never an edit. Plain JDBC, no ORM. The rest of the
   state is still JSON files (`app.WallStore`). A file held open lives outside a cloud-sync folder: one syncing it can
   lock or corrupt it.
+- **ClickHouse** for the force's telemetry (docs/architecture.md, Telemetry), one node in `compose.yaml` at a pinned
+  tag: the force's record, append-only, high-rate and read by analysis - never decided from, so not the registers'.
+  Columnar SQL over time windows. Reached over its HTTP interface with the JDK's `java.net.http.HttpClient` and Jackson
+  (`JSONEachRow`), no driver; its schema numbered SQL files the app applies itself.
 - **Netty**, hand-rolled protocol implementation. No MCProtocolLib, no PacketEvents, no NBT/world
   libraries of any kind — VarInt/VarLong, packet framing, compression, encryption, and the full
   connection state machine (Handshake → Status/Login → Configuration → Play) are all written here.

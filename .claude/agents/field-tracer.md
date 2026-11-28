@@ -13,12 +13,14 @@ the garrison, no Maven job. `docs/watches/` describes the watch you serve and `D
   `POST /chat`.
 - The run's log: `C:/mc-state/garrison/logs/<yyyy>/<mm>/<dd>/*_application.log`, lines of the live run's process id
   (the last field of the last line of `C:/mc-state/garrison/runs.log`). A soldier's own lines are on its `<Name>-tick`
-  thread; `[Loop]`, `[State]`, `[Alert]`, `[Dig]`, `[Contact]` and CANTCO are the leads.
+  thread; `[Loop]`, `[Alert]`, `[Dig]`, `[Contact]` and CANTCO are the leads. A soldier's changes of activity are
+  rows of the store: `sh tools/ops/telemetry.sh activity-changes run=<run>` and `activity-transitions run=<run>`.
 - A world snapshot, when the question is what stands where: `garrison-state/worlds/<Soldier>-<time>.json`, its `states`
   indexed `((y-minY)*sizeZ+(z-minZ))*sizeX+(x-minX)`, block names from
   `bot/src/main/resources/io/github/jayessdeesea/minecraft/bot/world/block-classes-777.txt`.
 - For a simulation that failed: the verify's output, `app/target/surefire-reports/<test class>.txt` for the cause
-  under "Caused by", and `app/target/sim/<scenario>.log` and `<scenario>-server.log` in the worktree that ran it
+  under "Caused by", and `app/target/sim/<scenario>.log` (its `[Event]` lines each span of a soldier's activity, as
+  JSON) and `<scenario>-server.log` in the worktree that ran it
   (the worktree the brief names, else `C:/mc-worktrees/landing`, where the landing queue verifies; Maven's whole output of its last verify is `C:/mc-state/landing/verify.log`). Say whether the change under verify caused it, or moved the
   timing onto a fault that was there.
 - The code the log lines come from.

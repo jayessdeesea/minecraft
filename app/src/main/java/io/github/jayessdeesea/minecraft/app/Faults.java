@@ -73,8 +73,18 @@ final class Faults {
 
     /** {@code what} failed with {@code e}: logged with its stack the first time, counted after, summed up once a {@link #SUMMARY_MILLIS}. */
     void failed(String what, RuntimeException e) {
+        failed(what, signature(e), e);
+    }
+
+    /**
+     * {@code what} failed with {@code e}, the fault named by {@code signature}: for a fault whose message carries its
+     * input - one event's, not the task's - the caller names it by its kind, so each input isn't a fault of its own. A
+     * fault so named that its task never runs through ({@link #ran} is never called for it) stands for the run:
+     * alarmed at most once a {@link #SUMMARY_MILLIS}, when it happens again that long or more after its stack or its
+     * last alarm.
+     */
+    void failed(String what, String signature, RuntimeException e) {
         long now = clock.getAsLong();
-        String signature = signature(e);
         tally.merge(what + " - " + signature, 1, Integer::sum);
         Fault fault = current.get(what);
         if (fault == null || !fault.signature.equals(signature)) {
@@ -83,18 +93,56 @@ final class Faults {
             return;
         }
         fault.count++;
-        if (now - fault.summarisedAt >= SUMMARY_MILLIS) {
-            LOG.error("[Fault] ALARM: {} still failing, {} times now: {}", what, fault.count, signature);
-            fault.summarisedAt = now;
-        }
+        alarm(what, fault, now);
     }
 
-    /** The exception and where it was thrown: the same fault again is the same signature. */
-    static String signature(RuntimeException e) {
+    /** {@code what} had nothing to try this tick: no recovery, and a fault it's in is still alarmed once a {@link #SUMMARY_MILLIS}. Whether it was. */
+    boolean untried(String what) {
+        Fault fault = current.get(what);
+        return fault != null && alarm(what, fault, clock.getAsLong());
+    }
+
+    /** How many times running {@code what} has failed in the fault it's in now; 0 in none. */
+    int failures(String what) {
+        Fault fault = current.get(what);
+        return fault == null ? 0 : fault.count;
+    }
+
+    /** {@code fault}, still standing at {@code now}: alarmed if a {@link #SUMMARY_MILLIS} has passed since it last was. Whether it was. */
+    private boolean alarm(String what, Fault fault, long now) {
+        if (now - fault.summarisedAt < SUMMARY_MILLIS) {
+            return false;
+        }
+        LOG.error("[Fault] ALARM: {} still failing, {} times now: {}", what, fault.count, fault.signature);
+        fault.summarisedAt = now;
+        return true;
+    }
+
+    /** What {@code e} is and where it was thrown, with nothing of what it said: a fault's kind, bounded by the code. */
+    static String site(RuntimeException e) {
         StackTraceElement[] trace = e.getStackTrace();
         return e.getClass().getSimpleName() + (trace.length == 0 ? "" : " at " + trace[0].getClassName().replaceAll(".*\\.", "")
-                + "." + trace[0].getMethodName() + ":" + trace[0].getLineNumber())
-                + (e.getMessage() == null ? "" : " - " + e.getMessage());
+                + "." + trace[0].getMethodName() + ":" + trace[0].getLineNumber());
+    }
+
+    /** The exception, where it was thrown and what it said: the same fault again is the same signature. */
+    static String signature(RuntimeException e) {
+        return site(e) + (e.getMessage() == null ? "" : " - " + e.getMessage());
+    }
+
+    /**
+     * Each task's faults since this was last asked, a line each with how often; each taken out as it's read, so a
+     * fault counted meanwhile on another thread is in this review or the next, never neither.
+     */
+    List<String> lines() {
+        List<String> lines = new ArrayList<>();
+        for (String fault : tally.keySet()) {
+            Integer count = tally.remove(fault);
+            if (count != null) {
+                lines.add("  fault: " + fault + " x" + count);
+            }
+        }
+        return lines;
     }
 
     /** The dawn review's faults since the last one: each task's, and how often; then cleared. */
@@ -104,10 +152,14 @@ final class Faults {
 
     /** The same over {@code all} of them as one - the squad loop's and the chain of command's. */
     static List<String> review(Faults... all) {
-        List<String> lines = new ArrayList<>();
+        return review(List.of(), all);
+    }
+
+    /** As {@link #review(Faults...)}, with {@code more} faults' lines (another's {@link #lines}) first. */
+    static List<String> review(List<String> more, Faults... all) {
+        List<String> lines = new ArrayList<>(more);
         for (Faults faults : all) {
-            faults.tally.forEach((fault, count) -> lines.add("  fault: " + fault + " x" + count));
-            faults.tally.clear();
+            lines.addAll(faults.lines());
         }
         if (lines.isEmpty()) {
             lines.add("  no faults");

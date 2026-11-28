@@ -31,6 +31,7 @@ import io.github.jayessdeesea.minecraft.command.TimeOfDay;
 import io.github.jayessdeesea.minecraft.command.WorkArea;
 import io.github.jayessdeesea.minecraft.command.ai.SpringAiSquadLeader;
 import io.github.jayessdeesea.minecraft.command.ai.SquadLeaderPrompts;
+import io.github.jayessdeesea.minecraft.command.telemetry.EventSink;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.springframework.ai.chat.client.ChatClient;
@@ -86,9 +87,6 @@ import java.util.stream.Collectors;
 public class ChainOfCommand implements DisposableBean {
 
     private static final Logger LOG = LogManager.getLogger(ChainOfCommand.class);
-
-    /** Vanilla chat's own limit is 256 characters. */
-    static final int CHAT_LINE_LIMIT = 250;
 
     /**
      * One squad's SITREP for a cycle: its soldiers, its terrain (surveyed only if its leader
@@ -204,8 +202,9 @@ public class ChainOfCommand implements DisposableBean {
     public ChainOfCommand(PlatoonLeader platoonLeader, @Qualifier("squadLeaderChatClient") ChatClient squadLeaderClient,
                           SquadLeaderPrompts squadLeaderPrompts, Roster roster,
                           @Value("${minecraft.platoon-leader.shelter-at-night}") boolean shelterAtNight,
-                          @Value("${minecraft.squad-leader.decides-with}") String decidesWith, @Value("${minecraft.platoon-leader.decides-with}") String platoonDecidesWith) {
-        this(DayWorkRules.platoonLeader(platoonDecidesWith, platoonLeader), squadLeaders(decidesWith, squadLeaderClient, squadLeaderPrompts), roster, shelterAtNight, Clockwork.REAL);
+                          @Value("${minecraft.squad-leader.decides-with}") String decidesWith, @Value("${minecraft.platoon-leader.decides-with}") String platoonDecidesWith,
+                          @Qualifier("forceEvents") EventSink events) {
+        this(DayWorkRules.platoonLeader(platoonDecidesWith, platoonLeader), squadLeaders(decidesWith, squadLeaderClient, squadLeaderPrompts), roster, shelterAtNight, Clockwork.REAL, events);
         if (platoonDecidesWith.equals("drills")) farmMissions.works(io.github.jayessdeesea.minecraft.command.BasePlan.ROUND_THE_ORIGIN); // by drills, the platoon builds the base by rule
     }
 
@@ -215,9 +214,16 @@ public class ChainOfCommand implements DisposableBean {
         this(platoonLeader, squadLeaders("model", squadLeaderClient, squadLeaderPrompts), roster, shelterAtNight, clockwork);
     }
 
-    /** As the app's, each squad's leader made by {@code squadLeaders}, on {@code clockwork}'s time and threads. */
+    /** As below, its events kept and each a line of the log: a squad simulation's, in its scenario's log (LoggedEvents). */
     ChainOfCommand(PlatoonLeader platoonLeader, java.util.function.Function<String, SquadLeader> squadLeaders, Roster roster,
                    boolean shelterAtNight, Clockwork clockwork) {
+        this(platoonLeader, squadLeaders, roster, shelterAtNight, clockwork, new LoggedEvents("simulation"));
+    }
+
+    /** As the app's, each squad's leader made by {@code squadLeaders}, on {@code clockwork}'s time and threads, its events to {@code events}. */
+    ChainOfCommand(PlatoonLeader platoonLeader, java.util.function.Function<String, SquadLeader> squadLeaders, Roster roster,
+                   boolean shelterAtNight, Clockwork clockwork, EventSink events) {
+        this.journal = new ForceJournal(events, this::time);
         this.platoonLeader = platoonLeader;
         this.shelterAtNight = shelterAtNight;
         this.clockwork = clockwork;
@@ -234,6 +240,13 @@ public class ChainOfCommand implements DisposableBean {
     /** The time, in milliseconds, on the clock everything here runs on. */
     long millis() {
         return clockwork.millis();
+    }
+
+    /** Where the force's events are stamped and sent: one a chain of command. */
+    private final ForceJournal journal;
+
+    ForceJournal journal() {
+        return journal;
     }
 
     /** How the platoon leader's objectives find the ground: their heights are its guesses, the world's are known. */

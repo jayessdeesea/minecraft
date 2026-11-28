@@ -285,9 +285,10 @@ class ChainScenarioLiveIT {
 
     private static String runOnceOnTheClock(Scenario scenario) throws Exception {
         buildArena();
-        // Held for the run: an app yielding to experiments - a garrison - stands still meanwhile.
+        // Held for the run: an app yielding to experiments - a garrison - stands still meanwhile. Its events go nowhere:
+        // a scenario's rows aren't the garrison's.
         try (ExperimentLock lock = ExperimentLock.hold();
-             ConfigurableApplicationContext app = SpringApplication.run(Application.class, "--minecraft.roster=" + ROSTER,
+             ConfigurableApplicationContext app = SpringApplication.run(Application.class, "--minecraft.roster=" + ROSTER, "--minecraft.telemetry.store=none",
                 "--minecraft.platoon-leader.mission=Hold your positions and wait for orders. Build nothing and gather nothing until then.")) {
             Harness harness = new Harness(app.getBean(SoldierRunner.class), app.getBean(ChainOfCommand.class), app.getBean(Roster.class));
             List<String> soldiers = harness.roster().squads().stream().flatMap(squad -> squad.soldiers().stream()).toList();

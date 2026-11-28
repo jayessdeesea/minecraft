@@ -1,6 +1,6 @@
-# The dev environment's external services: the pinned Minecraft server and a local LLM. Our own
-# app runs on the host during development (fast edit/run/debug loop) and connects to both via
-# localhost. See DEVELOPMENT.md section 1.
+# The dev environment's external services: the pinned Minecraft server, a local LLM, and the store the force's
+# events go to (ClickHouse; the app applies its schema). Our own app runs on the host during development (fast
+# edit/run/debug loop) and connects to all three via localhost. See DEVELOPMENT.md section 1.
 services:
   minecraft:
     build: docker/minecraft-server
@@ -26,6 +26,23 @@ services:
               capabilities: [gpu]
     restart: unless-stopped
 
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8.36.3
+    ports:
+      - "127.0.0.1:8123:8123"
+    environment:
+      CLICKHOUSE_USER: force
+      CLICKHOUSE_PASSWORD: force
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    restart: unless-stopped
+
 volumes:
   minecraft-data:
   ollama-models:
+  clickhouse-data:

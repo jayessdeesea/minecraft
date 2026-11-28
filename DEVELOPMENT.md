@@ -13,8 +13,8 @@ way: [README.md](README.md) and [docs/architecture.md](docs/architecture.md). Ho
 
 ## 1. Start the dev server and local model
 
-`compose.yaml` runs the two services this project talks to. Our own app runs on the host, for a
-fast edit/build/debug loop, and reaches both on `localhost`.
+`compose.yaml` runs the three services this project talks to. Our own app runs on the host, for a
+fast edit/build/debug loop, and reaches each on `localhost`.
 
 ```bash
 docker compose up -d --build                           # first run builds the server image
@@ -29,6 +29,15 @@ docker compose exec ollama ollama pull qwen3:14b       # once - ~9 GB into the o
 - **`ollama`** - pinned `ollama/ollama` image, models in the `ollama-models` volume, GPU passed
   through. Listens on `localhost:11434`. Confirm it found the GPU with
   `docker compose logs ollama | grep "inference compute"`.
+- **`clickhouse`** - the store of the force's events (docs/architecture.md, Telemetry), pinned
+  `clickhouse/clickhouse-server` image, data in the `clickhouse-data` volume, its user and password `force`. Listens
+  on `127.0.0.1:8123` only. The app applies its schema at its first send; run with
+  `--minecraft.telemetry.store=none` and it sends nothing. `tools/ops/telemetry.sh <name> [param=value ...]` runs
+  one of the queries in `tools/ops/telemetry/` - `time-on-task hours=8`, `activity-totals run=<run>`,
+  `activity-changes run=<run>`, `activity-transitions run=<run>`. A run started by hand, not by `deploy.sh`, is
+  `by-hand-<its start, UTC, e.g. 20261127T163000Z>`. `TelemetryLiveIT` checks the sink against a scratch store
+  given as `-Dtelemetry.url=` (its javadoc has the `docker run`), never this one - it moves the tables' TTL; with no
+  URL it's skipped.
 
 Day to day:
 
@@ -302,14 +311,18 @@ remember across a restart - each camp wall's layout - is kept under `minecraft.s
   `garrison.pid` and starts the new one from a copy of the jar (`start-garrison.sh`). Each run is a line of
   `runs.log` there - its name, when it started (UTC), its commit and its PID; with no name, the new run is the next
   number after the last. Its arguments - your name, the camp, the mission - are yours, one a line in `garrison.args`
-  there, not in the repo.
+  there, not in the repo. The run's name is passed on to the app (`--minecraft.telemetry.run`), so each row of the
+  force's telemetry says which run it's of.
 - `run-log.sh [<run>]` prints one run's lines of the log, the last run's by default.
 - `round-report.sh [<run>]` is a live round's digest of a run, the last by default: the alerts by soldier and kind,
-  the deaths, blocks the tables don't know, the missions and objectives, who was taken off a task most often, the
-  changes of activity and what was thrown away - then the chat probe (`--no-chat` leaves it out).
+  the deaths, blocks the tables don't know, the missions and objectives, who was taken off a task most often, what was
+  thrown away, and the changes of activity from the store - the force's, by soldier, the commonest (`telemetry.sh
+  activity-totals`, `activity-changes`, `activity-transitions`; given a log file rather than a run, it says the store
+  needs a run's name) - then the chat probe (`--no-chat` leaves it out).
 - `soldier.sh <name> [<run> | <log file>]` is one soldier's run: what it is doing now, then its changes of activity,
   tasks, CANTCOs, failed steps, alerts, retries, loops, requests and police calls, deaths and disconnects, each grouped
-  with a count and its first and last time - a loop reads as one line with a big count.
+  with a count and its first and last time - a loop reads as one line with a big count; its activity is the store's
+  (`telemetry.sh soldier-now`, `soldier-changes`), so it is read by run, not from a log file.
 - `chatprobe.sh` asks the operator's chat a fixed set of questions - questions only - and records each
   reply with the register reads it made; each should read and name what's true, with no command given.
 
@@ -323,9 +336,6 @@ the newest file (`tail -f`). Every line carries the app's PID, which is how a ru
 
 The log lines to read first: `[Casualty]`, each death with the soldier's last seconds (§ 6); `[Contact]`,
 each contact's hostiles, the soldier's kit and the rule that chose its response (§ 8);
-`[State]`, each change of a soldier's activity - what it left, after how long, for what, and `(back again)` where
-it's a return within ten seconds to the one it had just left (`bot.ActivityTrack`), the same line in a squad
-simulation's log;
 `[Alert]`, a soldier stuck in place for a minute other than while its squad hides or sleeps (§ 3); `[Idle]`, every ten
 minutes the soldier-seconds stood doing nothing past a 10 s pause - under orders, the soldiers' (named), and without
 work while the squad has a task, the chain of command's (by squad; `app.StoodStill`); `[Productivity]`, an errand -
@@ -350,6 +360,11 @@ history, a line a day across restarts, is `garrison-state/scoreboard.jsonl`. The
 gates are set from - a three-day moving average of what's used up: eaten, crafted, built with, as the errand ledger sees
 each routine's spells, not the stock's falls, which counted every load put in an uncounted chest - is kept across
 restarts in `garrison-state/burn.json` (`app.BurnStore`).
+
+What isn't a line of the log any more is a row of the force's telemetry (docs/architecture.md, Telemetry): each span of
+a soldier's activity - what it was on, from when, what it changed to and whether that was a return within ten seconds
+to the one it had just left (`bot.ActivityTrack`) - is a row of `force.activity`, read with `tools/ops/telemetry.sh`.
+In a squad simulation each event is an `[Event]` line of its scenario's log, its row as JSON.
 
 A soldier rejoins where it last logged out, so a squad that last ran a scenario starts on the
 arena; `spreadplayers` puts them back on the ground. `minecraft.yield-to-experiments` stands the

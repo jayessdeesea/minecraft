@@ -2,7 +2,6 @@ package io.github.jayessdeesea.minecraft.app;
 
 import io.github.jayessdeesea.minecraft.bot.DeterministicSoldier;
 import io.github.jayessdeesea.minecraft.bot.Hands;
-import io.github.jayessdeesea.minecraft.bot.SoldierActivity;
 import io.github.jayessdeesea.minecraft.bot.craft.Crafter;
 import io.github.jayessdeesea.minecraft.bot.craft.Ladder;
 import io.github.jayessdeesea.minecraft.bot.craft.LoadPlan;
@@ -1363,7 +1362,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                 }).ifPresent(dawn -> {
                     nightsMining();
                     LOG.info("[AAR] {}\n  {}\n  {}\n  {}\n  {}", dawn.review(), String.join("\n  ", chainOfCommand.requestReview()),
-                            String.join("\n  ", registerReview()), String.join("\n  ", Faults.review(faults, chainOfCommand.faults)), String.join("\n  ", foodLedger.review()));
+                            String.join("\n  ", registerReview()), String.join("\n  ", Faults.review(chainOfCommand.journal().faults(), faults, chainOfCommand.faults)), String.join("\n  ", foodLedger.review()));
                     LOG.info("[Scoreboard] {}", scoreboard.add(dawn.score()));
                 });
         List<Present> present = new ArrayList<>();
@@ -5936,10 +5935,11 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                 },
                 // Every connection sees the change; applying it twice is harmless.
                 blocks -> blocks.forEach(b -> chunkCache.setBlock(b.x(), b.y(), b.z(), b.stateId())),
-                // Every connection hears the same clock; the radio operator's passes it up.
+                // Every connection hears the same clock; the radio operator's passes it up, to the journal too.
                 time -> {
                     if (definition == soldierDefinitions.getFirst()) {
                         overworldClock.update(time, clockNames.get()).ifPresent(chainOfCommand::onTime);
+                        chainOfCommand.journal().heard(time.gameTime());
                     }
                 }, death -> {
                     LOG.warn("[Casualty] {}", recorders.computeIfAbsent(name, n -> new FlightRecorder()).casualty(name, death));
@@ -6025,7 +6025,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             });
         }
         activeSoldiers.put(name, soldier);
-        SoldierState state = new SoldierState();
+        SoldierState state = new SoldierState(name);
         soldierStates.put(name, state);
         chatLines.put(name, session::sendChatCommand);
         SupplyRun run = new SupplyRun(name, session, inventory, () -> {
@@ -6912,8 +6912,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                 gatherFoundNothing.put(name, clockwork.millis());
             }
             hands.ifPresentOrElse(h -> handsHeld.put(name, h), () -> handsHeld.remove(name));
-            state.activity.observe(clockwork.millis(), SoldierActivity.of(status.report(), state.task), hands)
-                    .ifPresent(change -> LoopReports.changed(name, change, status.report(), GarrisonStatus.inWords(status.order())));
+            state.observe(chainOfCommand.journal(), clockwork.millis(), definition.squad(), status, hands);
             // Stand-to: hands free, the soldier wears the best armour it carries and holds its best
             // weapon - not the seeds or the dirt its last job left in its hand.
             if (hands.isEmpty() && standTo.merge(name, -1, Integer::sum) <= 0) {

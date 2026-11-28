@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
+import io.github.jayessdeesea.minecraft.command.telemetry.RecordedEvents;
 
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
@@ -29,7 +30,7 @@ class WoodsBookTest {
                             new Class<?>[]{io.github.jayessdeesea.minecraft.command.PlatoonLeader.class}, (proxy, method, args) -> null),
                     ChatClient.create((ChatModel) prompt -> {
                         throw new AssertionError("no model call expected");
-                    }), new SquadLeaderPrompts("", ""), new Roster("Alpha:Alice"), true, "model", "model");
+                    }), new SquadLeaderPrompts("", ""), new Roster("Alpha:Alice"), true, "model", "model", new RecordedEvents());
         }
 
         @Override

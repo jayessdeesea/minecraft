@@ -36,6 +36,7 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.core.io.ClassPathResource;
+import io.github.jayessdeesea.minecraft.command.telemetry.RecordedEvents;
 
 import java.io.IOException;
 import java.net.URI;
@@ -101,7 +102,7 @@ class OperatorChatTest {
     private final SpringAiPlatoonLeader platoonLeader = new SpringAiPlatoonLeader(client, PLATOON_LEADER, "Make camp at x=0 z=0", "");
     private final ChainOfCommand chain = new ChainOfCommand(platoonLeader, ChatClient.create((ChatModel) prompt -> {
         throw new AssertionError("no squad leader's model call expected");
-    }), new SquadLeaderPrompts("", ""), new Roster("Alpha:Alice"), true, "drills", "model");
+    }), new SquadLeaderPrompts("", ""), new Roster("Alpha:Alice"), true, "drills", "model", new RecordedEvents());
     private final List<String> radio = new CopyOnWriteArrayList<>();
     private final OperatorChat endpoint = new OperatorChat(new PlatoonLeaderChat(client, PROMPTS, platoonLeader, new ChatRegisters(chain),
             new ChatCommands(chain)), chain, new StatusBoard(() -> STATUS), 0);

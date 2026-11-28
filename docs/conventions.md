@@ -92,7 +92,13 @@ soldier's tick - is cancelled by its executor for good, which is the quietest fa
 one line in the log, then soldiers working their last orders with no squad leader or platoon leader. So
 every periodic task runs guarded (`app.Faults`): a fault is logged with its stack trace the first
 time, counted after that and raised as an alarm once a minute while it lasts, its recovery said,
-and every fault since the last dawn is in the AAR. Each squad's orders are guarded on their own,
+and every fault since the last dawn is in the AAR. A guarded tick that runs through is a recovery,
+whatever it did; a task that reports its own outcome can say it had nothing to try (`Faults.untried`,
+as the telemetry sink's flush does), and then its fault lasts, and is alarmed, until a try succeeds. A fault
+that is its input's and not the task's - an event the sink can't write - is named by its kind, never by its
+content, and is never said to recover: it stands for the run, alarmed at most once a minute - when it happens
+again a minute or more after its stack or its last alarm. Each
+squad's orders are guarded on their own,
 so one squad's fault leaves the other its orders. The next tick starts from the world and the
 chain of command as they stand, so carrying on guesses nothing - unlike a fallback. A JVM
 `Error` isn't caught.
@@ -134,6 +140,7 @@ with another:
 - **Each test owns its world:** its own `SimClock`, `SimServer`, runner and chain of command, and a
   `@TempDir` for anything on disk - never a fixed path, a working-directory file or a system
   property.
+- **Each test owns its events:** a `RecordedEvents` of its own, given to its chain of command.
 - **Each scenario owns its log:** each simulation test class names the scenario in log4j's
   `ThreadContext`, and `log4j2-test.xml` routes its lines to `app/target/sim/<scenario>.log`. A
   scenario's whole run is on its test's thread (`SimClock`), so the name follows every line.

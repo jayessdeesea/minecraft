@@ -91,7 +91,7 @@ a squad; an objective is a place. The code's `Objective` type and `objective` ta
    torch-lighting fails every try stays on its dig and its count falls (live, field165: Hal put on `dig the keep` and
    taken off a second later for "can't light the ground: 4 tries in a row failed"). Today the report chain gates each
    routine's CANTCO case by case (`SoldierRunner`, the lamplighter's, the mason's, the depositor's).
-   The same churn from the soldier's side is its `[State]` line (`bot.ActivityTrack`): in the squad simulation a farm
+   The same churn from the soldier's side is its `activity` rows (`bot.ActivityTrack`; `telemetry.sh activity-transitions`): in the squad simulation a farm
    squad in a fight goes keep the farm -> fighting -> no task -> keep the farm 124 times - the register drops the task
    for the fight and gives it again. A fight is an interruption, not a change of task: the count to cap.
 3. **Areas of operations**: every squad's task comes with an AO of whole chunks; concurrent worksites (a chunk and its

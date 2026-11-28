@@ -9,6 +9,7 @@ import io.github.jayessdeesea.minecraft.command.SquadStatus;
 import io.github.jayessdeesea.minecraft.command.Stockpile;
 import io.github.jayessdeesea.minecraft.command.TimeOfDay;
 import io.github.jayessdeesea.minecraft.command.ai.SquadLeaderPrompts;
+import io.github.jayessdeesea.minecraft.command.telemetry.EventSink;
 import io.github.jayessdeesea.minecraft.protocol.PlayerPosition;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -139,6 +140,7 @@ final class SimSquad {
         private Consumer<ChainOfCommand> beforeRunner = chain -> { };
         private String home = "0,0";
         private SoldierRunner.Connector connector;
+        private EventSink events;
 
         private Builder(SimClock clock, SimServer server, Roster roster) {
             this.clock = clock;
@@ -209,6 +211,12 @@ final class SimSquad {
             return this;
         }
 
+        /** The chain's events go to {@code sink}, for a test that reads them; else to a simulation's own. */
+        Builder events(EventSink sink) {
+            this.events = sink;
+            return this;
+        }
+
         /** Wires the squad and joins its soldiers. */
         SimSquad start(Path state) {
             SimSquad squad = build(state);
@@ -218,11 +226,12 @@ final class SimSquad {
 
         /** Wires the squad, its soldiers not yet joined. */
         SimSquad build(Path state) {
-            ChainOfCommand chain = leaders != null
-                    ? new ChainOfCommand(platoon, leaders, roster, shelterAtNight, clock)
-                    : new ChainOfCommand(platoon, leader,
-                            SquadLeaderPrompts.read(new ClassPathResource("prompts/squad-leader-system-prompt.md"),
-                                    new ClassPathResource("prompts/squad-leader-user-prompt.md")), roster, shelterAtNight, clock);
+            Function<String, SquadLeader> led = leaders != null ? leaders : DayWorkRules.squadLeaders("model", leader,
+                    SquadLeaderPrompts.read(new ClassPathResource("prompts/squad-leader-system-prompt.md"),
+                            new ClassPathResource("prompts/squad-leader-user-prompt.md")));
+            ChainOfCommand chain = events != null
+                    ? new ChainOfCommand(platoon, led, roster, shelterAtNight, clock, events)
+                    : new ChainOfCommand(platoon, led, roster, shelterAtNight, clock);
             beforeRunner.accept(chain);
             SoldierRunner runner = new SoldierRunner(chain, new OperatorOrders(""), "", roster, false, home, state.toString())
                     .simulated(clock, connector);

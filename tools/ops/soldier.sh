@@ -1,9 +1,9 @@
 #!/bin/sh
-# One soldier's run, read from the garrison's log: what it is doing now, and what it kept doing - its changes of
-# activity, its tasks taken on and off, its CANTCOs, failed steps and alerts, each grouped with a count and the first
-# and last time (UTC) it was seen, so a loop reads as one line with a big count. A soldier's lines are its tick
-# thread's ([<name>-tick]) and every other line naming it as a word. Reads only; the lines are gathered into
-# $S/soldier-<name>-<run>.log (run-log.sh) for looking further.
+# One soldier's run, read from the garrison's log and the telemetry store: what it is doing now, and what it kept
+# doing - its changes of activity, its tasks taken on and off, its CANTCOs, failed steps and alerts, each grouped with
+# a count and the first and last time (UTC) it was seen, so a loop reads as one line with a big count. A soldier's
+# lines are its tick thread's ([<name>-tick]) and every other line naming it as a word. Reads only; the lines are
+# gathered into $S/soldier-<name>-<run>.log (run-log.sh) for looking further.
 # Usage: soldier.sh <name> [run-name, default the last; or a log file]
 S="${GARRISON_RUNS:-C:/mc-state/garrison}"
 NAME="$1"; RUN="$2"
@@ -32,12 +32,15 @@ section() { echo; echo "== $1"; }
 
 echo "$NAME in $(basename "$L" .log): $(head -1 "$L" | cut -d' ' -f1) to $(tail -1 "$L" | cut -d' ' -f1), $(grep -c "" "$L") lines"
 
-section "Now: the last change of activity, and the last lines"
-grep "\[State\] $NAME:" "$L" | tail -1 | tm | cut -f2 | cut -c1-220
+T="$(dirname "$0")/telemetry.sh"
+section "Now: the last activity recorded, and the last lines"
+if [ -f "$RUN" ]; then echo "(activity is the store's, read by run - give a run's name, not a log file)"
+else sh "$T" soldier-now run="$RUN" unit="$NAME"; fi
 tail -5 "$L" | tm | sed -E 's/^.{11}(.{8})[^\t]*\t/\1  /' | cut -c1-220
 
-section "Changes of activity: $(grep -c "\[State\] $NAME:" "$L"), by from -> to"
-grep "\[State\] $NAME:" "$L" | tm | sed -E "s/\t\[State\] $NAME: (.*) after [0-9]+ s.*/\t\1/" | group 12
+section "Changes of activity, by from -> to (telemetry.sh)"
+if [ -f "$RUN" ]; then echo "(activity is the store's, read by run - give a run's name, not a log file)"
+else sh "$T" soldier-changes run="$RUN" unit="$NAME"; fi
 
 section "Tasks: $(grep -cE "\[Register\] $NAME on " "$L") put on, $(grep -cE "\[Register\] $NAME taken off " "$L") taken off"
 grep -E "\[Register\] $NAME (on|taken off) " "$L" | tm |

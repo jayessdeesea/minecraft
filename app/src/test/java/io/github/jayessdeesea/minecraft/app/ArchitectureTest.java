@@ -8,6 +8,7 @@ import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaModifier;
 
 import com.tngtech.archunit.core.importer.ClassFileImporter;
+import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition;
 import org.junit.jupiter.api.BeforeAll;
@@ -188,6 +189,28 @@ class ArchitectureTest {
                 .that().resideInAPackage(ROOT + ".command")
                 .should().dependOnClassesThat().resideInAnyPackage("org.springframework..", "io.netty..");
         rule.check(classes);
+    }
+
+    /**
+     * The force's events are plain values: the rules above name {@code command} exactly, so its {@code telemetry}
+     * package is held to java and the command domain by a rule of its own.
+     */
+    @Test
+    void telemetryEventsArePlainValues() {
+        ArchRuleDefinition.classes()
+                .that().resideInAPackage(ROOT + ".command.telemetry..")
+                .should().onlyDependOnClassesThat().resideInAnyPackage("java..", ROOT + ".command..")
+                .check(classes);
+    }
+
+    /** The JDK's HTTP client, {@code java.net.http}, is the store's sink's alone: no other class of the main sources uses it. */
+    @Test
+    void onlyTheStoresSinkSpeaksHttp() {
+        ArchRuleDefinition.noClasses()
+                .that().resideInAPackage(ROOT + "..")
+                .and().doNotHaveFullyQualifiedName(ClickHouseSink.class.getName())
+                .should().dependOnClassesThat().resideInAPackage("java.net.http..")
+                .check(new ClassFileImporter().withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS).importPackages(ROOT));
     }
 
     private static final String LANDING = ROOT + ".landing";

@@ -12,4 +12,6 @@ set --
 while IFS= read -r arg || [ -n "$arg" ]; do
   [ -n "$arg" ] && set -- "$@" "$arg"
 done < "$S/garrison.args"
+# The run's name, deploy.sh's, on each row of the force's telemetry.
+[ -n "$GARRISON_RUN" ] && set -- "$@" "--minecraft.telemetry.run=$GARRISON_RUN"
 exec java -jar "$S/garrison-app.jar" "$@" "--logging.file.path=$S/logs" "--spring.pid.file=$S/garrison.pid" > "$S/garrison-console.log" 2>&1

@@ -21,6 +21,7 @@ import org.springframework.ai.ollama.OllamaChatModel;
 import org.springframework.ai.ollama.api.OllamaApi;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.core.io.ClassPathResource;
+import io.github.jayessdeesea.minecraft.command.telemetry.RecordedEvents;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -69,7 +70,7 @@ class OperatorChatScenarioIT {
                 new ClassPathResource("prompts/platoon-leader-squad-prompt.md")), "Make camp at x=24 z=88", "");
         ChainOfCommand chain = new ChainOfCommand(platoonLeader, ChatClient.create((ChatModel) prompt -> {
             throw new AssertionError("no squad leader's model call expected");
-        }), new SquadLeaderPrompts("", ""), new Roster("Alpha:Alice;Charlie:Ivy"), true, "drills", "model");
+        }), new SquadLeaderPrompts("", ""), new Roster("Alpha:Alice;Charlie:Ivy"), true, "drills", "model", new RecordedEvents());
         Registers registers = new Registers(state.resolve("registers"));
         chain.keepObjectives(new ObjectiveBook(() -> registers));
         chain.onOperatorFarm("Pat", FarmMission.atSeaLevel(1, 3));
