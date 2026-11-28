@@ -1,5 +1,5 @@
 ---
-status: needs-decision
+status: ready
 priority: P1
 ---
 
@@ -25,8 +25,8 @@ CANTCOs each on one reason ("no floor under step 22 ... not floored: 24 blocks p
 ## Done when
 - A `TaskRegisterTest` row: a CANTCO raised on the task before isn't filed against the new one.
 - A `MineSimulationTest` scenario: a stair stopped over a hollow it can't floor - today it loops; after, the soldier's
-  CANTCO is counted with `[Retry]`, the shaft is dealt with as decision 1 says, and no task is CANTCO'd on another's
-  reason.
+  CANTCO is counted with `[Retry]`, the squad waits at the head and its CANTCO reaches the platoon leader (decision
+  1), and no task is CANTCO'd on another's reason.
 - Live: `tools/ops/soldier.sh <name>` shows no CANTCO reason filed against two tasks.
 
 ## Notes
@@ -34,17 +34,16 @@ The design, its rows and commit sequence: `C:/mc-state/garrison/design-cantco-re
 and 3 touch only `command`, `bot` and tests; 2 and 4 edit `SoldierRunner` (the dead-well test, the stairs report line,
 `register()`'s relief loop) and are sequenced after the parallel-flattens work there lands. `SoldierRunner` net zero.
 
-The operator's decisions (the design's recommendation in brackets):
-1. A stair stopped over a hollow it can't floor: (a) closes the shaft as water does - a mission's shaft paused, the
-   camp's or keep's a dead well and the next site; (b) the squad waits at the head and says so up the chain. [(a)] -
-   but mining.md already states (b): "A stair that can't be cut says so up the chain, and the squad waits at the head -
-   it doesn't go down elsewhere."
-2. A well made dead by a hollow: (a) dead for good; (b) kept with its kind, reopened when bottom-up fill is built.
-   [(a) now, (b) with mining.md's bottom-up fill]
-3. A CANTCO'd tasking relieved as a STALLED one is (5, 10, 20, 40 min) on dig, fill, wall, stone wall and lights. [yes,
-   the last commit]
-4. After three reliefs on one task: (a) the count and `[Retry]` logged, nothing more; (b) the squad's own CANTCO to the
-   platoon leader. [(a): (b) lets one soldier's CANTCO take a squad off a mission's step]
-5. A request answered only once its CANTCO has cleared under a changed order. [yes]
-6. The register's rule now, `Report.Cantco` typed by its work left to one-home.md A2; or the typed work first. [now]
-7. The police call to a soldier held at the stairs: (a) a backlog row; (b) into this change. [(a)]
+Decided (operator, 2026-11-28):
+1. A stair stopped over a hollow it can't floor: the squad waits at the head and says so up the chain, as mining.md
+   states - it doesn't go down elsewhere. Not the design's recommendation: its commit 2 is revised so `MineStop.HOLLOW`
+   doesn't close the shaft (only FLOODED does, as today) and the stop reaches the platoon leader as the squad's CANTCO.
+2. A well made dead by a hollow: dead for good; kept with its kind when bottom-up fill is built. Under 1 a hollow makes
+   no dead well, so this binds only if 1 changes.
+3. A CANTCO'd tasking is relieved as a STALLED one is (5, 10, 20, 40 min) on dig, fill, wall, stone wall and lights -
+   the last commit.
+4. After three reliefs on one task: the count and `[Retry]` logged, nothing more - one soldier's CANTCO doesn't take a
+   squad off a mission's step. A stopped stair (1) is the squad's to tell, not a relief count's.
+5. A request is answered only once its CANTCO has cleared under a changed order.
+6. The register's rule now; `Report.Cantco` typed by its work is left to one-home.md A2.
+7. The police call to a soldier held at the stairs is a row of mining.md, not this change.

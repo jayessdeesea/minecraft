@@ -157,6 +157,8 @@ some other way - found at y=5..55 under the chunk beside - and a hasty workshop 
 - The shaft's mouth is the chunk's middle, in its template: its cells kept clear of workshops and chests, and the head
   not done till its first steps are cut, so a head with no hole is seen.
 - A stair that can't be cut says so up the chain, and the squad waits at the head - it doesn't go down elsewhere.
+- A soldier held at the stairs' head is given no police call's step to take back: it can't leave the head to dig it,
+  and the step passed over sends it back to the stairs (`PoliceCall`; backlog/cantco-register.md, decision 7).
 - Eval: a mineshaft mission over a cave a block under its slab - the stair cut through it, floored, its squad down it.
 
 ## Why
