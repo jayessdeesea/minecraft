@@ -61,10 +61,23 @@ own row.
 ## What it then makes one line each, in this order
 1. The haul road neither cuts nor passes a gate, and keeps off what its mission keeps.
 2. A tunnel's cut takes no gate unless its cover is a flatten's own - and Pete's stair is cut from where it stands
-   (backlog/mobility.md; the patch at `C:/mc-state/garrison/pete-road-gate.patch`).
+   (backlog/mobility.md; the fix on the local branch `held/pete-road-gate`).
 3. Nobody stands or stops in a gate's cell or the cell before it (`standFor`, a `MoveTo`'s goal).
 4. A formation's slot never lands in a column another mission keeps.
 
 ## Risks
 - `SoldierRunner` is at its cap: passing `Kept` where the sets were can add no line to it.
 - `spoils` and `standFor` are hot: `Kept.bars` adds no block read - checked at the next profile.
+
+## Met live, not yet fixed (2026-11-26)
+- A route step was put on a template's fixture cell: Gus put dirt in the (-1,0) placeholder's torch cell at 12:03, and
+  the placeholder waits for a squad to dig it.
+- The camp workshop's table at (31,64,63) is dug and put again. Two evals pin today's answer, `KeptWorkshopSimulationTest`
+  on the local branch `held/kept-workshop-sim` (the fix flips them): the keep depot's table and furnace left on a
+  pillar by a flatten, and a camp workshop sited again leaving its old furnace to be dug. The operator's question:
+  is a crafted furnace a re-site leaves behind the camp's to dig, or does it stand as a fixture of the workshop it
+  was made for?
+- The (0,-1) placeholder given again cuts its own paving (field747). Two fixes are held on local branches,
+  `held/regive-fix` and `held/ownlayers-fix`, neither taken up: the operator's answer is open - give it again now (it
+  cuts what's left of its paving) or design first. The scheduler's REVIEW and template jobs (backlog/chunk-tasks.md)
+  are the likely home.

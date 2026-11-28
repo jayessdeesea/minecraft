@@ -50,8 +50,8 @@ Each points to its home, which has the reasons.
 - **Work is named: nothing is "the" anything.** State about work hangs off its mission and step, never a
   field for "the ground to flatten" or "the camp's mine" - so two can go on at once. [docs/conventions.md](docs/conventions.md#work-is-named-nothing-is-the-anything)
 - **Standard formats through standard libraries**, never hand-built strings. [docs/conventions.md](docs/conventions.md#standard-formats-go-through-standard-libraries)
-- **`docs/` is what's built; `backlog/` is what's planned. Each fact has one home.**
-  [docs/conventions.md](docs/conventions.md#docs)
+- **`docs/` is what's built; `backlog/` is what's planned. Each fact has one home, in git:** `C:/mc-state` holds only
+  what runs. [docs/conventions.md](docs/conventions.md#docs)
 - **Every commit closes its loop:** a backlog item it finishes is deleted, one it advances is
   trimmed to what's left, and the docs it touches are checked against the code and made current
   in the same commit. [docs/conventions.md](docs/conventions.md#docs)

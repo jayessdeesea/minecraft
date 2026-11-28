@@ -24,6 +24,8 @@ backlog/authority-and-missions.md, "Left from the flatten work".
   otherwise the pack stays full.
 
 ## What's left
+- A full pack blocks armour orders and the crafter (Eli, Pete, 2026-11-26); the sapling draw has not yet been
+  exercised live.
 - **One value per item class, computed, not listed:** how short the force is of it - what's wanted (the basic
   load, the standards' needs) against what's carried and stockpiled. Pure, in `command`, over the squad's kit
   and the stockpile as last seen, so the dawn review can show it.

@@ -64,7 +64,7 @@ sea level. Most are the keep's crew climbing what it is taking down, a step put 
 ## A cut-off soldier's stair, the haul road and the gates: one change (P1, 2026-11-24)
 Pete stood a day at the head of its own half-cut stair up, given a stand on the open ground past its last four cells
 (`Clearing.nextInTunnel` through `standFor`). The fix - a cell in reach is cut from where the digger stands - is
-written with its test (the patch kept beside the watch log, `pete-road-gate.patch`), and can't go in alone:
+written with its test (on the local branch `held/pete-road-gate`, built on 54c93660), and can't go in alone:
 - **The haul road cuts a gate**: `engineer.AccessRoute` lists a shut gate on its way as rock to cut. It never was cut
   only because no stand was found for it; with the stair's fix, or with `nav.Footprint`'s two sides made one rule, one
   is, and the farm beside loses its gate (`FarmMissionSimulationTest.aTreeFarmBuiltBesideAFarmLeavesTheFarmAsItWas`).

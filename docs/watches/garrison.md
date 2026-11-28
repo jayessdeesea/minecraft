@@ -85,7 +85,7 @@ build running is the one last deployed. A pass that finds the last one's work br
    blocker is looked at afresh - its eval and its log handed to a subagent with a clean context, told the facts and
    not the theory.
 5. **Prove it before the verify.** `sh tools/ops/quick.sh`, then the slow simulations the change touches, by name: a
-   verify takes 28 minutes, and one failed on a test that could have been run first is half an hour lost.
+   verify takes 38 to 59 minutes, and one failed on a test that could have been run first is most of an hour lost.
 6. **Land** with `sh tools/ops/commit.sh <message file>` - docs and backlog in the same change - and read its exit by
    the table (docs/conventions.md, "Landing a change"). One landing in flight; what is edited while it waits is the
    next landing's. Halted (4) or landing itself failed (6) is written in the watch log for the operator, and the pass
@@ -98,7 +98,8 @@ build running is the one last deployed. A pass that finds the last one's work br
    written down.
 9. **The watch log, and the goals.** One dated entry a pass, appended to `C:/mc-state/garrison/watch-log.md`: the
    stats, what was found, what was changed, what was deployed, deaths and their causes, and what needs the operator's
-   decision - with the lines it rests on quoted, a test's pass or fail as its output said it, not as remembered. It's
+   decision (the question itself written in its backlog item, docs/conventions.md "Docs") - with the lines it rests
+   on quoted, a test's pass or fail as its output said it, not as remembered. It's
    what the operator reads on coming back, so it says what's true, not what was tried. A goal is `met` in the goals
    file only on its own evidence - the register's row DONE and the thing seen standing in the world - never because
    progress is visible.

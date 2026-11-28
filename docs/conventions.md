@@ -397,6 +397,16 @@ under `docs/` states only what the code does today. A sentence about what "will"
 and writes whatever stays true into `docs/` or the code. A reader never has to ask "is this built
 yet?"
 
+**What is known or decided lives in git; `C:/mc-state` holds only what runs** (operator, 2026-11-28). A design, a
+plan, the operator's direction, a decision and its answer, a fault met live and left open, and work held back are
+written into the repo: a design into its backlog item (a new item if there is none), held work as a local branch
+`held/<name>` on the commit it was built on. None is kept only in a file under `C:/mc-state` or a scratchpad, where no
+other session finds it. `C:/mc-state` holds the running system's state: the installed landing queue and its journal,
+the deployed jar and its args, the registers' database, the logs and recordings, and the running records - the watch
+log, the watch's goals, the agent ledger - until their new home is set (operator, 2026-11-28). A question for the
+operator that a running record raises is written in its backlog item, and the record names the item. Only main is
+pushed; a local branch is in git.
+
 **Before every commit, check the docs against the code.** A targeted read of what the change
 touched - `docs/`, README.md, DEVELOPMENT.md, AGENTS.md - for a prose claim it made untrue: a stale
 example, a "doesn't do X yet" that now does. And the backlog: an item the change finished is

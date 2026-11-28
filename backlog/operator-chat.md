@@ -25,3 +25,5 @@ operator) measures its capability and shows what it was shown (operator, 2026-11
 - **A wheat farm's mission is named "a farm at chunk ..."** and the operator reads it as no kind of farm (2026-11-22). Its
   intent says "wheat farm" now (`FarmMission.what`); the name is the key its register rows are kept under, quoted in
   the chat's prompt, its tools and thirty tests - renamed with a register migration, in one change.
+- **The chat misreads and loops** (three times on 2026-11-26, once giving a mineshaft over a built placeholder twelve
+  times): the chunk tools take block coordinates. Until traced, name blocks explicitly when ordering.

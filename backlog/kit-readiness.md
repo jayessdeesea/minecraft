@@ -17,6 +17,10 @@ the leave to rearm never came.
 Built the same day: on a task, armour and a shield are made when all they're made of is in the pack already
 (`SoldierErrands.madeOnMission`, `carried`).
 
+## Open with the operator
+- Shields at any level (2026-11-26): `Ladder.authorised` issues them from BUILDUP and the camp stands at SHELTER,
+  with 384 iron in the stores. Recommended yes; the flip is one line.
+
 ## Done when
 - **The readiness is a register the platoon leader reads**: by soldier, what it wears and carries against its basic
   load (weapon, pickaxe, shield, each armour slot and of what), and what the stores hold toward what's missing -

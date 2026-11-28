@@ -24,6 +24,8 @@ rules. What is wired for Claude Code alone lives under `.claude/` and is listed 
 - One writer to a worktree: the session whose stream it is, which lands it (docs/conventions.md, "Landing a change"). An
   agent that writes does it in its own worktree and reports; its diff is reviewed, brought over when that stream has no
   landing in flight, and landed alone.
+- A design an agent returns goes into its backlog item (a new item if there is none), in the stream that asked for it; work held back is a local
+  `held/<name>` branch. Neither is kept only in a file under `C:/mc-state` (docs/conventions.md, "Docs").
 - Every diff is reviewed by `equivalence-reviewer` before commit, given the diff and its claims part by part, not the
   reasoning behind them. A diff of some size is saved first (`git diff > <scratchpad>/prereview-<commit>.patch`): the
   same diff given to another model is how the reviewer's model is chosen.

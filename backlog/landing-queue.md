@@ -15,8 +15,9 @@ long-term work, not this item's. What is left makes the queue sturdier, not more
 - Every commit on main past the cutover carries one `Landing-Id` and the journal's `Verified` for it on its parent
   (`landing audit` clean, nothing noted as unchecked), and the items below are built.
 
-## Decided (operator, 2026-11-26), not yet carried out
-- No batching; two verifies side by side measured before any change to throughput.
+## Decided (operator), not yet carried out
+- Throughput comes from batching, backlog/landing-batches.md (operator, 2026-11-28, reversing 2026-11-26's "no
+  batching").
 - The journal is kept whole; compaction is later work (the audit asks for it past 100,000 records).
 
 ## Left, in order
