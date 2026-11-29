@@ -48,7 +48,7 @@ software, which is normally fine", then "Batching is going to be the fix." That 
 9. A leading run of exempt entries lands first as its own batch, with no verify.
 10. Main moved under a batch's push charges no member; three running halt the queue.
 11. Order: thread dumps, then the reinstall that never waits (backlog/landing-queue.md, Left 1 and 2), then commit 5 on;
-    commits 2-4 any time. The reinstall comes first because the first `Batch` line is exit 6 to every `land` waiting on
+    commits 3-4 any time. The reinstall comes first because the first `Batch` line is exit 6 to every `land` waiting on
     the old jar; without it, commit 5 installs only on an empty queue with no waiter.
 
 ### Two more rules, from a file that bounced four entries (2026-11-28)
@@ -80,11 +80,10 @@ exempt" row, `Verified`'s `exempt` and I2's exempt clause build on it.
 A batch is a named stack: candidates `c1..cn` on base `c0` (main's tip when formed), `ck` member k on `c(k-1)`, each
 with its own message, author and `Landing-Id`. A single entry is a batch of one: one code path.
 
-Value types, all pure in `landing`: `BatchId` (EntryId's form, a distinct type); `Batch(BatchId, Sha base,
-List<Member>)` and `Member(EntryId, Sha candidate, Sha parent, Optional<String> exempt)`; `Scope` = `Whole`,
-`Tests(classes)`, `Build`; `ProbeOutcome` = `Passed`, `Red(failing classes, skipped modules, errors)`,
-`Ended(FaultKind)`, `NoOutcome`; `BatchLog`, one batch folded from the journal; `Policy(max, confirm, ...)`, the
-operator's decisions as a value from `Config`.
+Value types, all pure in `landing`; `BatchId`, `Member`, `Scope`, `BatchLog`, `Batches` and the records below are on
+main, and their javadoc is their home. Still to build: `ProbeOutcome` = `Passed`, `Red(failing classes, skipped
+modules, errors)`, `Ended(FaultKind)`, `NoOutcome`; `Policy(max, confirm, ...)`, the operator's decisions as a value
+from `Config`.
 
 State and owners are unchanged in kind. The journal (the lock holder writes it, kept whole) holds everything that must
 survive a restart, so a culprit search resumes from it across runs. Landed is still a trailer on main. Witness files:
@@ -95,15 +94,23 @@ New journal lines; a new jar reads every old line, an old `Attempt` with no batc
 
 | Record | Meaning |
 |---|---|
-| `Batch` (base, members in order) | the stack formed, written after every candidate is built |
+| `Batch` (base, members in order, why a batch of one goes alone) | the stack formed, written after every candidate is built |
 | `Attempt` + optional `batch` | one a member: its candidate on its parent in the stack |
-| `Probe` / `Probed` (candidate, scope, tests; passed, failing, skipped) | a verify begun, and its answer |
+| `Probe` / `Probed` (candidate, scope, tests; passed, failing, skipped, errors) | a verify begun, and its answer |
 | `Fault` + optional `batch` | a batch of more than one carries `batch` and no entry |
 | `Verified` + optional `batch` | members 1..k, oldest first, just before the push |
 | `Held` | not stacked this time; settles nothing, no try |
 | `Flake` | the same commit failed whole and passed on its failing tests |
 
 No "batch ended" record: the fold says when a batch is over, from main.
+
+What commit 5 on must honour of the reader (review, 2026-11-28):
+- Every `Fault` written from a batch's header to its end names the batch, the catch-all paths in `IntegratorRun`
+  included; an unbatched fault about a member is in no `BatchLog`, so the fold reads its probe as a crash while
+  `Entries.tries` takes the try back.
+- A batch's `Fault` with no entry is unseen by `Waiting.newestFault`, `landing state`'s fault list and `Streak` (whose
+  `OUTSIDE_PUSH` is entry blame): decision 10's "three running halt the queue" needs a reader by commit 6.
+- `Entries.state`'s `Verifying(attempts)` still counts batched `Attempt`s, shown as the waiter's "attempt N".
 
 Nothing is "the current batch": `Batches.of(journal)` returns every `BatchLog` and the open one is passed as an
 argument. `Integrator.next`, `Step`, `Entries.tries`, `IntegratorRun`'s attempt-verify-push, `Landing.mayPush`,
@@ -189,7 +196,6 @@ notes each of the last 24 hours, which the garrison watch reads each pass.
 #### Commits, each landing through the queue and taking effect at a reinstall
 | # | Commit | Size | Risk |
 |---|---|---|---|
-| 2 | The reader first: `BatchId`, the new records and fields, the `Batches` fold, the `tries` rule; nothing writes them | ~350 + tests | the codec's field order is for good; installed, it makes a later rollback to it safe |
 | 3 | The pure decisions with the rows above, not wired | ~500 + ~600 tests | low |
 | 4 | `verify.sh` scopes; `Verifier.run` takes an environment | ~80 | `-Dtest` across the reactor, proven by hand |
 | 5 | The shell wired at `batch.max=1` with the confirm off, which is what keeps outcomes as today; journal lines new; `mayPush`, `Waiting`, `VerifyProgress`, I2 and I9 | ~600 | the risky one: crash points; top-model review, one live landing as canary |

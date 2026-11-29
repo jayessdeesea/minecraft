@@ -1,6 +1,8 @@
 package io.github.jayessdeesea.minecraft.landing;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** An entry's state, folded from the journal and where entries landed; the counts the caps are measured by. */
 public final class Entries {
@@ -43,18 +45,26 @@ public final class Entries {
     /**
      * The tries at the entry, for the five-attempt cap: its Attempts, less each Attempt an integrator's fault about the
      * entry ended before its next Attempt. An entry is charged only for what is its own: a crash (an Attempt with
-     * nothing after it) and its own faults count; the integrator's faults are bounded by the halt, not here.
+     * nothing after it) and its own faults count; the integrator's faults are bounded by the halt, not here. An Attempt
+     * in a batch of more than one is no try: what such a batch comes to charges its culprit alone, and one with no
+     * verdict sends its members alone. A batch of one is the entry alone, as an Attempt in no batch is, and counts as
+     * one always did; so does an Attempt naming a batch the journal never formed, not known to be in more than one.
      */
     static int tries(EntryId id, List<JournalRecord> journal) {
         int tries = 0;
         boolean open = false;
+        Map<BatchId, Integer> sizes = new HashMap<>();
         for (JournalRecord record : journal) {
+            if (record instanceof JournalRecord.Batch b) {
+                sizes.put(b.batch(), b.members().size());
+            }
             if (!about(record, id)) {
                 continue;
             }
-            if (record instanceof JournalRecord.Attempt) {
-                tries++;
-                open = true;
+            if (record instanceof JournalRecord.Attempt a) {
+                boolean shared = a.inBatch().map(b -> sizes.getOrDefault(b, 1) > 1).orElse(false);
+                tries += shared ? 0 : 1;
+                open = !shared;
             } else if (record instanceof JournalRecord.Fault f) {
                 if (open && f.kind().blame() == FaultKind.Blame.INTEGRATOR) {
                     tries--;

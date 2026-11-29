@@ -15,6 +15,7 @@ import static io.github.jayessdeesea.minecraft.landing.Fixtures.journal;
 import static io.github.jayessdeesea.minecraft.landing.Fixtures.landing;
 import static io.github.jayessdeesea.minecraft.landing.Fixtures.landed;
 import static io.github.jayessdeesea.minecraft.landing.Fixtures.plain;
+import static io.github.jayessdeesea.minecraft.landing.Fixtures.stacked;
 import static io.github.jayessdeesea.minecraft.landing.Fixtures.verified;
 import static io.github.jayessdeesea.minecraft.landing.Fixtures.withdrawn;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -88,7 +89,25 @@ class EntriesTest {
                 // an entry's own fault ends its try charged; an integrator's fault after it takes nothing back
                 Arguments.of(journal(attempt(1), fault(FaultKind.VERIFY_TIMEOUT, 1, 0), fault(FaultKind.MERGE_TREE, 1, 5)), 1),
                 // a crashed Attempt, then the next try's fault at commit-tree, before its own Attempt: the integrator's
-                Arguments.of(journal(attempt(1), fault(FaultKind.CANDIDATE, 1, 5)), 0));
+                Arguments.of(journal(attempt(1), fault(FaultKind.CANDIDATE, 1, 5)), 0),
+                // in a batch of more than one, an Attempt is no try: the batch's outcome charges only its culprit
+                Arguments.of(journal(stacked(1, 1, 2)), 0),
+                Arguments.of(journal(stacked(1, 2, 1)), 0),
+                Arguments.of(journal(stacked(1, 1, 2), stacked(2, 1, 3), stacked(3, 1, 4), stacked(4, 1, 5),
+                        stacked(5, 1, 6)), 0),
+                // a batch with no verdict charges no one, and its members go alone, where tries count again
+                Arguments.of(journal(stacked(1, 1, 2), fault(FaultKind.VERIFY_STALLED, 0, 1, 0), stacked(2, 1)), 1),
+                // a batch of one is the entry alone: its Attempt is a try, its faults kept on the entry fold as today
+                Arguments.of(journal(stacked(1, 1)), 1),
+                Arguments.of(journal(stacked(1, 1), fault(FaultKind.PUSH_REFUSED, 1, 1, 0)), 0),
+                Arguments.of(journal(stacked(1, 1), fault(FaultKind.VERIFY_TIMEOUT, 1, 1, 0)), 1),
+                Arguments.of(journal(stacked(1, 1), stacked(2, 1), stacked(3, 1), stacked(4, 1), stacked(5, 1)), 5),
+                // an Attempt of the journal before batches is a batch of one, counted as it always was
+                Arguments.of(journal(attempt(1), stacked(1, 1, 2), stacked(2, 1)), 2),
+                // an Attempt in a batch of more than one is not the try a later integrator fault takes back
+                Arguments.of(journal(attempt(1), stacked(1, 1, 2), fault(FaultKind.CANDIDATE, 1, 5)), 1),
+                // an Attempt naming a batch the journal never formed is not known to be in more than one: a try
+                Arguments.of(journal(attempt(1, 9)), 1));
     }
 
     /**

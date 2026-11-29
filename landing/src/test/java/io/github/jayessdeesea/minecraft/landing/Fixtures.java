@@ -34,6 +34,40 @@ final class Fixtures {
         return new JournalRecord.Attempt(RUN, T0, id(id), sha(100 + id), sha(1));
     }
 
+    /** Batch {@code n}, formed {@code n} seconds after one o'clock. */
+    static BatchId batchId(int n) {
+        return new BatchId(String.format("20261126T1300%02dZ-%08x", n, n));
+    }
+
+    /**
+     * Batch {@code batch} formed on main at commit 1 of entries {@code ids}, oldest first, and each member's Attempt:
+     * entry {@code id}'s candidate is commit {@code 100 + id}, on the member before it, the first on commit 1.
+     */
+    static List<JournalRecord> stacked(int batch, int... ids) {
+        List<Member> members = new ArrayList<>();
+        Sha parent = sha(1);
+        for (int id : ids) {
+            members.add(new Member(id(id), sha(100 + id), parent, null));
+            parent = sha(100 + id);
+        }
+        List<JournalRecord> records = new ArrayList<>();
+        records.add(new JournalRecord.Batch(RUN, T0, batchId(batch), sha(1), members));
+        for (Member m : members) {
+            records.add(new JournalRecord.Attempt(RUN, T0, m.id(), m.candidate(), m.parent(), batchId(batch)));
+        }
+        return records;
+    }
+
+    /** Entry {@code id}'s Attempt naming batch {@code batch}, whether or not the journal formed it. */
+    static JournalRecord.Attempt attempt(int id, int batch) {
+        return new JournalRecord.Attempt(RUN, T0, id(id), sha(100 + id), sha(1), batchId(batch));
+    }
+
+    /** A fault in batch {@code batch}, about entry {@code id} - none when 0, as in a batch of more than one. */
+    static JournalRecord.Fault fault(FaultKind kind, int id, int batch, int minutes) {
+        return new JournalRecord.Fault(RUN, at(minutes), kind, id == 0 ? null : id(id), kind.name(), batchId(batch));
+    }
+
     static JournalRecord.Verified verified(int id, int candidate) {
         return new JournalRecord.Verified(RUN, T0, id(id), sha(candidate), sha(1));
     }
