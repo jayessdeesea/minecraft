@@ -268,3 +268,4 @@ confirm off; the shell is `IntegratorRun`, its crash points `Steps` 11-13.
 - 2026-11-29 commit 4 landed df16eadc; the install after it printed "pruned landing.jar" (decision 11 met).
 - 2026-11-29 commit 5 (the shell wired at `batch.max=1`) taken up, the operator's "Start commit 5".
 - 2026-11-29 commit 5 submission 1, reviewed twice (round 1: 2 confirmed, 1 plausible, fixed; round 2 held).
+- 2026-11-29 commit 5 landed 48e1bfc6; installed as landing-48e1bfc6.jar, audit clean. This line lands exempt, the first entry through the wired shell.
