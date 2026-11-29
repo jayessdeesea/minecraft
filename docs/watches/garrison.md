@@ -96,7 +96,10 @@ build running is the one last deployed. A pass that finds the last one's work br
 8. **Canary.** Read once the run is ten minutes old or more - earlier, the checks that need time (counts falling,
    reviews, orders) can't be judged yet: faults, loops, retries, deaths and each goal's rate against before
    it. Clearly worse, the commit is reverted (`git revert`), the revert landed the same way and redeployed, and why is
-   written down.
+   written down. Every `landed` backlog item whose commit the running build holds is read against its In the field
+   rows over its window: at the window's end the verdict and its evidence are appended to the item's History, for the
+   operator to accept; a "Revert when" met is a revert as above, its commit keeping the item's record and setting `rework`
+   (backlog/README.md, "Lifecycle").
 9. **The watch log, and the goals.** One dated entry a pass, appended to `C:/mc-state/garrison/watch-log.md`: the
    stats, what was found, what was changed, what was deployed, deaths and their causes, and what needs the operator's
    decision (the question itself written in its backlog item, docs/conventions.md "Docs") - with the lines it rests

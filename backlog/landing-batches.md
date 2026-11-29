@@ -1,5 +1,5 @@
 ---
-status: needs-decision
+status: ready
 priority: P1
 depends-on: [landing-queue]
 ---
@@ -30,27 +30,26 @@ software, which is normally fine", then "Batching is going to be the fix." That 
 - No integration branch that anyone merges into: the candidate stack is a ref the queue owns, reset every batch.
 - A failed build ends with a session that triages it, from what the queue records (backlog/objective-lifecycle.md).
 
-### The operator's decisions still open (the design's recommendation first)
-1. The largest batch: 8 (`batch.max`, 1 the off switch); or 4; or all that is queued. At about 6% red an entry a batch
-   is red 22% of the time at 4, 39% at 8, 63% at 16.
-2. After a culprit is ejected: the rest join the next batch with the whole suite; or only the failing tests on the
-   rest, then land (unsound when Maven skipped modules below a failure); or bisect with whole verifies.
-3. A failing test that passes on rerun: record a flake and re-form the batch, an entry in two flake batches running
-   going alone; or land and record it (main's tip is then not always a whole-suite pass); or rerun the tip whole. Detecting no flake is not open: it charges the last member for a flake at the tip.
-4. No verdict in a batch of more than one (a stall, the cap, a crash): no one charged, its members go next alone; or
-   halve the batch until it pins one (fewer verifies at 8: the session that wrote this up recommends halving); or
-   retry it.
-5. A member that conflicts with one ahead of it, not with main: held for the next batch; or bounced at once.
-6. A waiter's exits: no new code - the culprit gets 1, innocents and held entries keep waiting; or a new exit.
-7. Targeted runs: `verify.sh` takes scopes (whole, build, named tests); an entry that changes the gate (`verify.sh`, a
-   `pom.xml`, `junit-platform.properties`) goes alone.
-8. Caps for targeted runs: the same stall limit and floor as a whole verify until measured; or their own cap now.
-9. Exempt entries (docs-only, landed without the suite): a leading run of them lands first as its own batch; or they
-   jump the queue.
-10. Main moved under a batch's push: no member charged, three running halt the queue; or as today against each.
-11. Order: thread dumps, then the reinstall that never waits (backlog/landing-queue.md, Left 1 and 2), then this
-    design's commit 5 on; commits 1-4 any time. The reinstall comes first because the first `Batch` line is exit 6 to
-    every `land` waiting on the old jar; without it, commit 5 installs only on an empty queue with no waiter.
+### The design's recommendations, taken as written (operator, 2026-11-28)
+1. The largest batch is 8, `batch.max` in the config; 1 turns batching off. At about 6% red an entry, a batch of 8 is
+   red about 39% of the time.
+2. After a culprit is ejected, the rest join the next batch with the whole suite.
+3. A failing test that passes on rerun is recorded as a flake and the batch re-forms with what queued meanwhile; an
+   entry in two flake batches running goes alone, where red is final. Detecting no flake is not open: it charges the
+   last member for a flake at the tip.
+4. A batch of more than one with no verdict (a stall, the cap, a crash) charges no one; its members go next alone,
+   where today's two strikes and five tries apply. (The session that wrote this up recommended halving the batch
+   instead; the design's recommendation was taken.)
+5. A member that conflicts only with one ahead of it is held for the next batch.
+6. No new exit: the culprit's waiter gets 1; innocent and held members keep waiting.
+7. `verify.sh` takes scopes (whole, build, named tests); an entry that changes the gate (`verify.sh`, a `pom.xml`,
+   `junit-platform.properties`) goes alone.
+8. Targeted runs keep the whole verify's stall limit and floor until measured.
+9. A leading run of exempt entries lands first as its own batch, with no verify.
+10. Main moved under a batch's push charges no member; three running halt the queue.
+11. Order: thread dumps, then the reinstall that never waits (backlog/landing-queue.md, Left 1 and 2), then commit 5 on;
+    commits 1-4 any time. The reinstall comes first because the first `Batch` line is exit 6 to every `land` waiting on
+    the old jar; without it, commit 5 installs only on an empty queue with no waiter.
 
 ### Two more rules, from a file that bounced four entries (2026-11-28)
 `docs/test-map.md`'s generated regions (totals, per-tier counts) are rewritten by every change that reruns

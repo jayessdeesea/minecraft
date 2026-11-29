@@ -41,7 +41,8 @@ worktree before it's queued.
 ## When it fails
 
 Before main there is nothing to back out: a candidate that fails is thrown away and main doesn't move. What the stream
-does next is its exit's row in [the table](conventions.md#landing-a-change). After a deploy, a change that's clearly
+does next is its exit's row in [the table](conventions.md#landing-a-change); for a backlog item, it is taken up from
+the item ([backlog/README.md](../backlog/README.md), "Lifecycle"). After a deploy, a change that's clearly
 worse is reverted through the queue like any other change ([watches/garrison.md](watches/garrison.md), step 8).
 
 ## The queue builds itself

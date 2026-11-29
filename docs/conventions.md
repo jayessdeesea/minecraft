@@ -167,6 +167,10 @@ branch is moved to the landed commit. A worktree has one landing in flight: `lan
 waits on it again, and what was changed meanwhile is the next landing's. After a landing a branch is brought up by
 rebase only, never a merge.
 
+A change for a backlog item names it in its message, a trailer a line in the message's last paragraph with its other
+trailers - `Backlog-Item: backlog/<slug>.md` - so the item is found from the commit; the squash adds its own trailers
+to that paragraph. A trailer above a later paragraph is not one.
+
 A change to nothing built, run or tested lands without the suite (operator, 2026-11-28): when every path the candidate
 changes on main - a move counted as its deletion and its addition - is under `docs/`, `backlog/` or `.claude/`, or is a
 root `*.md` or `LICENSE`, the integrator journals its `Verified` with `exempt` saying so and pushes it; nothing is
@@ -400,8 +404,9 @@ descriptive name rather than a qualified one.
 **`docs/` describes the system as it is; `backlog/` holds what will or might happen.** A doc
 under `docs/` states only what the code does today. A sentence about what "will", "might" or
 "should" happen is a backlog item, not documentation, and moves to `backlog/` (format:
-[backlog/README.md](../backlog/README.md)). Landing a backlog item deletes its file in the same change
-and writes whatever stays true into `docs/` or the code. A reader never has to ask "is this built
+[backlog/README.md](../backlog/README.md)). Landing a backlog item's work moves it to `landed`, or deletes it
+when there is nothing to see in the field, and writes whatever stays true into `docs/` or the code in the same change;
+a `landed` item is deleted when the field has shown it (backlog/README.md, "Lifecycle"). A reader never has to ask "is this built
 yet?"
 
 **What is known or decided lives in git; `C:/mc-state` holds only what runs** (operator, 2026-11-28). A design, a
@@ -417,7 +422,7 @@ pushed; a local branch is in git.
 **Before every commit, check the docs against the code.** A targeted read of what the change
 touched - `docs/`, README.md, DEVELOPMENT.md, AGENTS.md - for a prose claim it made untrue: a stale
 example, a "doesn't do X yet" that now does. And the backlog: an item the change finished is
-deleted, one it advanced is trimmed to what's left. A fact found in two places is collapsed to one
+moved to `landed`, or deleted when the field has nothing to show, one it advanced is trimmed to what's left. A fact found in two places is collapsed to one
 home, the other pointing at it.
 
 **After every live run, review the tenets.** Each death, `[Alert]`, timeout and order that was
