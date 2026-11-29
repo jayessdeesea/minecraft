@@ -286,11 +286,15 @@ remember across a restart - each camp wall's layout - is kept under `minecraft.s
 - `verify.sh` is the whole suite as the gate runs it - from clean classes, every module, offline. It prints the failures
   and the `BUILD` line; Maven's whole output goes to the file `VERIFY_LOG` names, else to a temp file gone when it exits.
   Its exit is Maven's.
-- `install-landing.sh [--dry-run]` installs the landing queue from `origin/main` into `C:/mc-state/landing/` - the jar,
-  its `config` (written by the tool alone, what is there kept), `land.sh` - makes the worktree `C:/mc-worktrees/landing`
-  and registers the scheduled task `mc-landing` again, its enabled state kept, at normal priority. Run it from a shell
-  that is not elevated, when nothing is landing; again after a change under `landing/` lands, a JDK moves, or
-  `run.budget.minutes` changes. It asks five questions only the scheduler can answer, the fifth that the task runs at
+- `install-landing.sh [--dry-run]` installs the landing queue from `origin/main` into `C:/mc-state/landing/` - the jar
+  as `landing-<sha>.jar` beside the others and `landing.args` naming it, its `config` (written by the tool alone, what
+  is there kept), `land.sh` - makes the worktree `C:/mc-worktrees/landing` and registers the scheduled task
+  `mc-landing` again, its enabled state kept, at normal priority, when its template filled differs from the last
+  registered, or the task is absent. It never waits for the queue: a running `land` or integrator keeps the jar it
+  started from; the jar just superseded is kept to the next install, `landing.jar` is pruned only once the task runs on
+  `landing.args` (after the cutover), and any other jar no process holds is pruned (a `kept, a process runs from it`
+  line names those that are not). Run it from a shell that is
+  not elevated; again after a change under `landing/` lands, a JDK moves, or `run.budget.minutes` changes. It asks five questions only the scheduler can answer, the fifth that the task runs at
   normal priority, through a check task made from the same template. It worked when its last line is
   `== installed, the task enabled: every question yes, the audit clean` - or `the task disabled`, on a first install or
   when the task was disabled, which it keeps. At the first verify after an install, read the priority of the whole tree

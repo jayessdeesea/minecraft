@@ -2,6 +2,7 @@ package io.github.jayessdeesea.minecraft.landing.shell;
 
 import io.github.jayessdeesea.minecraft.landing.Audit;
 import io.github.jayessdeesea.minecraft.landing.Commit;
+import io.github.jayessdeesea.minecraft.landing.InstalledJar;
 import io.github.jayessdeesea.minecraft.landing.JournalRecord;
 import io.github.jayessdeesea.minecraft.landing.Landings;
 import io.github.jayessdeesea.minecraft.landing.Main;
@@ -113,12 +114,24 @@ public final class Gather {
                 noIntegratorMidStep, clock.instant(), install(config, tip), strays);
     }
 
-    /** The installed tool as the audit's I8 sees it, main's last change to {@code landing/} at {@code tip}. */
+    /**
+     * The installed tool as the audit's I8 sees it: the jar landing.args names - none if it is unreadable, not in form,
+     * names no file or a jar not named by its commit - and its last change to {@code landing/}, against main's at
+     * {@code tip}.
+     */
     private Audit.Install install(Config config, Sha tip) {
         Optional<String> hookHash = config.hook().filter(Files::isRegularFile).map(Gather::sha256);
-        String last = git.ok("log", "-1", "--format=%H", tip.value(), "--", "landing").strip();
-        return new Audit.Install(hookHash, config.hookHash(), config.jarLandingChange(),
-                last.isEmpty() ? Optional.empty() : Optional.of(Sha.parse(last)));
+        Optional<Sha> built = Installer.named(config.args()).filter(jar -> Files.isRegularFile(Path.of(jar)))
+                .flatMap(jar -> InstalledJar.builtFrom(InstalledJar.fileName(jar)))
+                .filter(from -> git.exists(from.value()))
+                .flatMap(from -> lastLandingChange(from.value()));
+        return new Audit.Install(hookHash, config.hookHash(), built, lastLandingChange(tip.value()));
+    }
+
+    /** The last commit touching {@code landing/} as of {@code commit}; none if there is none. */
+    private Optional<Sha> lastLandingChange(String commit) {
+        String last = git.ok("log", "-1", "--format=%H", commit, "--", "landing").strip();
+        return last.isEmpty() ? Optional.empty() : Optional.of(Sha.parse(last));
     }
 
     private static String sha256(Path file) {

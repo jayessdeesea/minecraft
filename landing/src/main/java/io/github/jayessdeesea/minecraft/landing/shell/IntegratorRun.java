@@ -56,16 +56,16 @@ public final class IntegratorRun {
 
     public IntegratorRun(Config config, Git repo, Journal journal, IntegratorLock lock, Verifier verifier, Clock clock,
                          RandomGenerator random, Sleeper sleeper, Steps steps, PrintStream out) {
-        this(config, repo, journal, lock, verifier, clock, random, sleeper, steps, out, Optional.empty());
+        this(config, repo, journal, lock, verifier, clock, random, sleeper, steps, out, Optional.empty(), Optional.empty());
     }
 
     /**
      * With the task's log, which the run that takes the lock keeps to its size; {@code sleeper} waits the poll before an
-     * absent read of main is read again.
+     * absent read of main is read again; {@code own} the jar this process runs from, which its push names to the hook.
      */
     public IntegratorRun(Config config, Git repo, Journal journal, IntegratorLock lock, Verifier verifier, Clock clock,
                          RandomGenerator random, Sleeper sleeper, Steps steps, PrintStream out,
-                         Optional<java.nio.file.Path> taskLog) {
+                         Optional<java.nio.file.Path> taskLog, Optional<java.nio.file.Path> own) {
         this.taskLog = taskLog;
         this.config = config;
         this.repo = repo;
@@ -79,7 +79,7 @@ public final class IntegratorRun {
         this.out = out;
         this.gather = new Gather(repo, config.remote(), clock, sleeper, config.poll(), out);
         this.candidates = new Candidates(config, repo, gather, steps);
-        this.pusher = new Pusher(config, repo, gather, journal, clock, steps, out, this::fault, this::deleteRefs);
+        this.pusher = new Pusher(config, repo, gather, journal, clock, steps, out, this::fault, this::deleteRefs, own);
         this.watch = new WatchFiles(config.verifyProgress(), config.verifyHistory(), out);
     }
 

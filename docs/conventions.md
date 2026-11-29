@@ -185,8 +185,9 @@ The verify is watched. Fifteen minutes with nothing new in its log ends it (`VER
 (`VERIFY_TIMEOUT`) - the larger of ninety minutes and twice the expected total, held to what is left of the run budget
 when the attempt starts; with less than ninety minutes left no attempt starts, and the next run takes it up
 (`landing.Integrator.cap`). Either twice fails the entry. An ended verify's log is kept as
-`verify.killed.log`. While it waits, `land` says where its entry is - who is ahead, the module and test classes done, how
-old the last output is, and the percent done and time left, measured against the last five verifies that passed (before
+`verify.killed.log`, a thread dump of each JVM in its tree appended before the kill (`jcmd <pid> Thread.print`, 20 s
+each): what tells a deadlock from a wait. While it waits, `land` says where its entry is - who is ahead, the module and
+test classes done, how old the last output is, and the percent done and time left, measured against the last five verifies that passed (before
 one has, counts only) - when that changes and each minute. A verify over 1.25 times its expected time is an `[Overrun]`
 on the task's log, naming the modules over their own; it ends nothing.
 
@@ -197,13 +198,14 @@ on the task's log, naming the modules over their own; it ends nothing.
 | 2 | Usage, or nothing to land: the change is main's already | |
 | 3 | Bounced or withdrawn: it conflicts with main (the files named), carries a change that landed since its base, holds a merge commit, has a message with a `Landing-Id` already in it, or is malformed; or the replay onto its last landed change could not be made | Rebase onto `origin/main`, land again. |
 | 4 | Halted: the queue attempts nothing; the entry stays queued | The operator's to resume. |
-| 5 | Land again: still queued at `--timeout`, or landed with more in the worktree since | Run it again. |
+| 5 | Land again: still queued at `--timeout`, landed with more in the worktree since, or landing was reinstalled under the wait | Run it again. |
 | 6 | Landing itself failed - not installed, a fetch, anything thrown; the entry, if any, may still be queued | `landing state <id>`. Never read as 1. |
 
 The table is `landing.ExitCode`'s. An entry is charged only for its own faults; the integrator's - three running, a
 fetch's aside - halt the queue and fail no entry.
 
-`landing <command>` is `java -jar C:/mc-state/landing/landing.jar <command>`:
+`landing <command>` is `java @C:/mc-state/landing/landing.args <command>`: the args file names the installed
+`landing-<sha>.jar`, its one home.
 - `landing audit` - checks the invariants below: 0 clean, 1 with a `[Fault]` line for each one broken, and
   `[Fault] HALTED: <reason>` for a halt in force. Each is journaled once, and only when the audit holds the lock; an
   audit that finds the lock held notes "I7 not checked" and says nothing of a halt. Run at the start and end of every
@@ -236,10 +238,12 @@ are not checked):
 | I5 | Records of two integrator runs never interleave | Each record carries its run's token |
 | I6 | Main is never rewound | Each `SeenMain` is an ancestor of the next |
 | I7 | `refs/queue/*` are the unsettled ids; with the lock free and no halt, no ref sits 30 minutes with nothing journaled | Refs against the fold |
-| I8 | The pre-push hook is installed with the installed hash; the jar's last `landing/` change is main's | File hash; `git log -1 -- landing` |
+| I8 | The pre-push hook is installed with the installed hash; the jar's last `landing/` change is main's | File hash; `git log -1 <landing.args's jar> -- landing` |
 
 A change under `landing/` takes effect at a reinstall (`tools/ops/install-landing.sh`), not when it lands: I8 says so
-until then. The pre-push hook is `tools/ops/landing-pre-push`, copied as `pre-push` into the shared hooks directory
+until then. A reinstall never waits: the install writes `landing-<sha>.jar` beside the others and replaces
+`landing.args` whole; a running process keeps the jar it started from, and a jar none holds is pruned at a later
+install. A waiter on an older jar that meets a line it cannot read answers 5, its entry still queued. The pre-push hook is `tools/ops/landing-pre-push`, copied as `pre-push` into the shared hooks directory
 (the main checkout's `.git/hooks`), its SHA-256 written as `hook.hash` in `C:/mc-state/landing/config` by the operator:
 a change to it takes effect when copied and its hash written, and I8 says so until then.
 

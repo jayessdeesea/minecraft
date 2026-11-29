@@ -219,10 +219,10 @@ class IntegratorTest {
         return Stream.of(
                 // minutes gone, the verify's timeout, a remote call's timeout, the budget -> another attempt
                 Arguments.of(0, 45, 10, 180, true),
-                Arguments.of(109, 45, 10, 180, true),
-                Arguments.of(110, 45, 10, 180, false),
-                Arguments.of(0, 45, 10, 70, false),
-                Arguments.of(0, 45, 10, 71, true),
+                Arguments.of(108, 45, 10, 180, true),
+                Arguments.of(109, 45, 10, 180, false),
+                Arguments.of(0, 45, 10, 71, false),
+                Arguments.of(0, 45, 10, 72, true),
                 Arguments.of(200, 45, 10, 180, false));
     }
 
@@ -235,7 +235,7 @@ class IntegratorTest {
 
     /**
      * The verify's cap (operator's decision 4, amended), at a run's first check: max(the 90m floor, 2 x the expected
-     * total), held to what the run budget leaves one attempt - budget less the kill, two remote calls and the margin.
+     * total), held to what the run budget leaves one attempt - budget less the thread dumps, the kill, two remote calls and the margin.
      */
     static Stream<Arguments> caps() {
         return Stream.of(
@@ -243,8 +243,8 @@ class IntegratorTest {
                 Arguments.of(-1, 90, 10, 180, 90 * 60, false),
                 Arguments.of(30 * 60, 90, 10, 180, 90 * 60, false),
                 Arguments.of(60 * 60, 90, 10, 180, 120 * 60, false),
-                Arguments.of(80 * 60, 90, 10, 180, 154 * 60 + 50, true),
-                Arguments.of(82 * 60, 90, 10, 180, 154 * 60 + 50, true));
+                Arguments.of(80 * 60, 90, 10, 180, 153 * 60 + 50, true),
+                Arguments.of(82 * 60, 90, 10, 180, 153 * 60 + 50, true));
     }
 
     @ParameterizedTest
@@ -256,14 +256,14 @@ class IntegratorTest {
         assertEquals(Duration.ofSeconds(cap), c.cap());
         assertEquals(held, c.held().isPresent());
         if (held) {
-            assertEquals("the verify cap 2 x " + expected / 60 + "m = " + 2 * expected / 60 + "m is held to 154m50s by what is "
+            assertEquals("the verify cap 2 x " + expected / 60 + "m = " + 2 * expected / 60 + "m is held to 153m50s by what is "
                     + "left of the run budget 180m, 0s gone", c.held().get());
         }
     }
 
     /**
      * The cap decided at the check, from what the run has left (review round 1, finding 1): at budget 180, floor 90,
-     * remote 10, what is left for a verify is 154m50s less what has gone; the cap is the smaller of that and
+     * remote 10, what is left for a verify is 153m50s less what has gone; the cap is the smaller of that and
      * max(90m, 2 x expected); an attempt starts if and only if the cap is at least the floor.
      */
     static Stream<Arguments> capsAtTheCheck() {
@@ -271,21 +271,22 @@ class IntegratorTest {
                 // seconds gone, expected minutes (-1 none) -> cap in seconds (-1 no attempt), held
                 Arguments.of(0, -1, 90 * 60, false),
                 Arguments.of(0, 30, 90 * 60, false),
-                Arguments.of(0, 78, 154 * 60 + 50, true),
-                Arguments.of(0, 90, 154 * 60 + 50, true),
+                Arguments.of(0, 78, 153 * 60 + 50, true),
+                Arguments.of(0, 90, 153 * 60 + 50, true),
                 Arguments.of(1, -1, 90 * 60, false),
                 Arguments.of(1, 30, 90 * 60, false),
-                Arguments.of(1, 78, 154 * 60 + 49, true),
-                Arguments.of(1, 90, 154 * 60 + 49, true),
+                Arguments.of(1, 78, 153 * 60 + 49, true),
+                Arguments.of(1, 90, 153 * 60 + 49, true),
                 Arguments.of(600, -1, 90 * 60, false),
                 Arguments.of(600, 30, 90 * 60, false),
-                Arguments.of(600, 78, 144 * 60 + 50, true),
-                Arguments.of(600, 90, 144 * 60 + 50, true),
-                Arguments.of(3600, 78, 94 * 60 + 50, true),
+                Arguments.of(600, 78, 143 * 60 + 50, true),
+                Arguments.of(600, 90, 143 * 60 + 50, true),
+                Arguments.of(3600, 78, 93 * 60 + 50, true),
                 // what is left under the floor: no attempt, whatever the history
                 Arguments.of(3900, -1, -1, false),
                 Arguments.of(3900, 78, -1, false),
-                Arguments.of(3890, 90, 90 * 60, true));
+                Arguments.of(3830, 90, 90 * 60, true),
+                Arguments.of(3831, 90, -1, false));
     }
 
     @ParameterizedTest
@@ -298,7 +299,7 @@ class IntegratorTest {
                 ? java.util.Optional.empty() : java.util.Optional.of(Duration.ofMinutes(expected)), floor, remote, budget);
         assertEquals(cap >= 0, c.isPresent(), "an attempt");
         // the budget's own answer is the same computation with no history
-        assertEquals(gone <= 3890, Integrator.budgetAllows(Duration.ofSeconds(gone), floor, remote, budget));
+        assertEquals(gone <= 3830, Integrator.budgetAllows(Duration.ofSeconds(gone), floor, remote, budget));
         if (cap >= 0) {
             assertEquals(Duration.ofSeconds(cap), c.get().cap());
             assertEquals(held, c.get().held().isPresent());

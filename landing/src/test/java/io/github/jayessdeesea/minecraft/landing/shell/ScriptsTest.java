@@ -40,6 +40,8 @@ class ScriptsTest {
         List<String> command = new ArrayList<>(List.of("sh", script.toString()));
         command.addAll(List.of(args));
         ProcessBuilder builder = new ProcessBuilder(command).directory(dir.toFile()).redirectErrorStream(true);
+        // what names the tool is each row's own, never the machine's
+        builder.environment().keySet().removeAll(List.of("LANDING_JAR", "LANDING_ARGS"));
         builder.environment().putAll(env);
         Process p = builder.start();
         try (OutputStream in = p.getOutputStream()) {
@@ -50,13 +52,17 @@ class ScriptsTest {
         return new Ran(p.exitValue(), out);
     }
 
-    /** A fake java: may-push answers MAY_PUSH, land answers 3, no arguments answers usage (PRE, default 2). */
+    /**
+     * A fake java, started on a jar ({@code -jar <jar>}) or an argument file ({@code @<file>}): may-push answers MAY_PUSH,
+     * land answers 3, no arguments answers usage (PRE, default 2).
+     */
     private Path fakeJava() throws IOException {
         Path fake = dir.resolve("java");
         Files.writeString(dir.resolve("javaw"), "#!/bin/sh\nexit 0\n");
         Files.writeString(fake, "#!/bin/sh\necho \"${LANDING_CONFIG-unset}\" > '" + ScratchRepo.slash(dir.resolve("config-env"))
                 + "'\necho \"$*\" >> '" + ScratchRepo.slash(dir.resolve("calls")) + "'\n"
-                + "case \"$3\" in\n  may-push) exit \"${MAY_PUSH:-1}\";;\n  land) exit 3;;\n  '') exit \"${PRE:-2}\";;\nesac\nexit 9\n");
+                + "case \"$1\" in\n  -jar) shift 2;;\n  @*) shift;;\nesac\n"
+                + "case \"$1\" in\n  may-push) exit \"${MAY_PUSH:-1}\";;\n  land) exit 3;;\n  '') exit \"${PRE:-2}\";;\nesac\nexit 9\n");
         return fake;
     }
 
@@ -65,10 +71,13 @@ class ScriptsTest {
         return Files.exists(calls) ? Files.readAllLines(calls) : List.of();
     }
 
-    /** The hook refuses an update of main unless may-push says 0, lets every other ref by, and is closed with no jar. */
+    /**
+     * The hook refuses an update of main unless may-push says 0, lets every other ref by, and is closed with no tool:
+     * started as the installed tool is, on the argument file that names its jar.
+     */
     @ParameterizedTest
     @CsvSource({
-            // the remote ref pushed, may-push's answer, the jar there -> the hook's exit, may-push asked
+            // the remote ref pushed, may-push's answer, the args file there -> the hook's exit, may-push asked
             "refs/heads/main, 0, true, 0, true",
             "refs/heads/main, 1, true, 1, true",
             "refs/heads/main, 6, true, 1, true",
@@ -76,53 +85,78 @@ class ScriptsTest {
             "refs/queue/20261126T120000Z-0000abcd, 1, true, 0, false",
             "refs/heads/main, 0, false, 1, false",
             "refs/heads/feature, 0, false, 0, false"})
-    void thePrePushHookGuardsMainOnly(String ref, String mayPush, boolean jar, int exit, boolean asked)
+    void thePrePushHookGuardsMainOnly(String ref, String mayPush, boolean args, int exit, boolean asked)
             throws IOException, InterruptedException {
-        Path jarFile = dir.resolve("landing.jar");
-        if (jar) {
-            Files.writeString(jarFile, "a jar");
+        Path argsFile = dir.resolve("landing.args");
+        if (args) {
+            Files.writeString(argsFile, "-jar \"C:/x/landing.jar\"\n");
         }
-        Ran ran = sh(OPS.resolve("landing-pre-push"), Map.of("LANDING_JAR", jarFile.toString(), "LANDING_JAVA",
+        Ran ran = sh(OPS.resolve("landing-pre-push"), Map.of("LANDING_ARGS", argsFile.toString(), "LANDING_JAVA",
                 fakeJava().toString(), "MAY_PUSH", mayPush), "refs/heads/x " + LOCAL + " " + ref + " " + REMOTE + "\n", "origin",
                 "url");
         assertEquals(exit, ran.exit(), ran.out());
-        assertEquals(asked ? List.of("-jar " + jarFile + " may-push " + LOCAL + " " + REMOTE) : List.of(), calls());
+        assertEquals(asked ? List.of("@" + argsFile + " may-push " + LOCAL + " " + REMOTE) : List.of(), calls());
         if (exit != 0) {
             assertTrue(ran.out().contains("sh C:/mc-state/landing/land.sh <message file>"), ran.out());
         }
     }
 
+    /**
+     * LANDING_JAR, which the integrator sets on its push to the jar it runs from, wins over the args file: may-push is the
+     * pushing jar's own version, whatever was installed since.
+     */
+    @ParameterizedTest
+    @CsvSource({"0, 0", "1, 1"})
+    void theHooksLandingJarFromThePushWins(String mayPush, int exit) throws IOException, InterruptedException {
+        Path jarFile = dir.resolve("landing-pushing.jar");
+        Files.writeString(jarFile, "a jar");
+        Path argsFile = dir.resolve("landing.args");
+        Files.writeString(argsFile, "-jar \"C:/x/landing-other.jar\"\n");
+        Ran ran = sh(OPS.resolve("landing-pre-push"), Map.of("LANDING_JAR", jarFile.toString(), "LANDING_ARGS",
+                argsFile.toString(), "LANDING_JAVA", fakeJava().toString(), "MAY_PUSH", mayPush), "refs/heads/x " + LOCAL + " "
+                + MAIN + " " + REMOTE + "\n", "origin", "url");
+        assertEquals(exit, ran.exit(), ran.out());
+        assertEquals(List.of("-jar " + jarFile + " may-push " + LOCAL + " " + REMOTE), calls());
+    }
+
     /** Several refs in one push: one of them main and refused refuses the push. */
     @Test
     void aPushWithMainAmongOtherRefsIsGuarded() throws IOException, InterruptedException {
-        Path jarFile = dir.resolve("landing.jar");
-        Files.writeString(jarFile, "a jar");
+        Path argsFile = dir.resolve("landing.args");
+        Files.writeString(argsFile, "-jar \"C:/x/landing.jar\"\n");
         String lines = "refs/heads/x " + LOCAL + " refs/heads/feature " + REMOTE + "\nrefs/heads/y " + LOCAL + " " + MAIN + " "
                 + REMOTE + "\n";
-        assertEquals(1, sh(OPS.resolve("landing-pre-push"), Map.of("LANDING_JAR", jarFile.toString(), "LANDING_JAVA",
+        assertEquals(1, sh(OPS.resolve("landing-pre-push"), Map.of("LANDING_ARGS", argsFile.toString(), "LANDING_JAVA",
                 fakeJava().toString(), "MAY_PUSH", "1"), lines, "origin", "url").exit());
     }
 
-    /** land.sh: no jar, or a java that does not start, is 6 - never 1; started, the tool's own exit and arguments. */
+    /**
+     * land.sh: no args file, or a java that does not start, is 6 - never 1; started, the tool's own exit, run on the args
+     * file - which names the installed jar - with land and land.sh's arguments.
+     */
     @ParameterizedTest
     @CsvSource({
-            // the jar there, the tool's no-argument answer -> land.sh's exit
+            // the args file there, the tool's no-argument answer -> land.sh's exit
             "false, 2, 6",
             "true, 1, 6",
             "true, 6, 6",
             "true, 2, 3"})
-    void landShExitsAsTheTableSays(boolean jar, String started, int exit) throws IOException, InterruptedException {
-        Path jarFile = dir.resolve("landing.jar");
-        if (jar) {
-            Files.writeString(jarFile, "a jar");
+    void landShExitsAsTheTableSays(boolean args, String started, int exit) throws IOException, InterruptedException {
+        Path argsFile = dir.resolve("landing.args");
+        if (args) {
+            Files.writeString(argsFile, "-jar \"C:/x/landing.jar\"\n");
         }
-        Ran ran = sh(OPS.resolve("land.sh"), Map.of("LANDING_JAR", jarFile.toString(), "LANDING_JAVA", fakeJava().toString(),
+        Ran ran = sh(OPS.resolve("land.sh"), Map.of("LANDING_ARGS", argsFile.toString(), "LANDING_JAVA", fakeJava().toString(),
                 "PRE", started), "", "message.txt", "--timeout", "1");
         assertEquals(exit, ran.exit(), ran.out());
         if (exit == 3) {
             // the tool finds its config beside its jar (amendment 3, R10): land.sh names neither
-            assertEquals("-jar " + jarFile + " land message.txt --timeout 1", calls().getLast());
+            assertEquals(List.of("@" + argsFile, "@" + argsFile + " land message.txt --timeout 1"), calls());
             assertEquals("unset", Files.readString(dir.resolve("config-env")).strip());
+        }
+        if (!args) {
+            assertTrue(ran.out().contains("landing is not installed: no " + argsFile), ran.out());
+            assertEquals(List.of(), calls());
         }
     }
 
@@ -147,8 +181,10 @@ class ScriptsTest {
     /**
      * install-landing.sh --dry-run says every step and makes nothing - no state, worktree, build dir or temp dir - and of
      * Task Scheduler only asks; the build dir it would use is named. Run from this linked worktree, its repo is the main
-     * checkout: the common git dir's parent. The task is javaw on the jar, nothing between (amendment 3, R11); the four
-     * questions are said, and the exit 1 if any is not yes (R13).
+     * checkout: the common git dir's parent. The task is javaw on the args file that names the installed jar, nothing
+     * between (amendment 3, R11; the reinstall that never waits), registered again only when its filled template differs
+     * from the last one registered, a running integrator's survival checked; the five questions are said, and the exit 1
+     * if any is not yes (R13).
      */
     @Test
     void theInstallsDryRunSaysEveryStepAndMakesNothing() throws IOException, InterruptedException {
@@ -161,12 +197,14 @@ class ScriptsTest {
         for (String said : List.of("in <a new temp dir, made at install>", "would: git worktree add -q --detach",
                 "mvn' -o -q -pl landing package -DskipTests", " repo=" + mainCheckout + " ",
                 "poke=schtasks /run /tn mc-landing-dry-run", "hook=", " install ",
-                ScratchRepo.slash(state) + "/landing.jar", "/land.sh", "javaw", "-jar ", " integrate", "time limit PT210M",
-                "/create /tn mc-landing-dry-run", "/f", "disabled",
+                ScratchRepo.slash(state) + "/landing.args", "/land.sh", "javaw", "-jar ", "@\"", "landing.args\" integrate",
+                "time limit PT210M", "/create /tn mc-landing-dry-run", "/f", "disabled",
+                ScratchRepo.slash(state) + "/task.xml", "not registered again", "still running after",
                 "whoami /groups", "job-check", "schtasks /run without elevation", "enters its job",
                 "git, sh, mvn and java", "exit 1 if any is not yes", "audit")) {
             assertTrue(ran.out().contains(said), "said " + said + ":\n" + ran.out());
         }
+        assertFalse(ran.out().contains("landing.jar"), "no jar named landing.jar: " + ran.out());
         assertFalse(ran.out().contains("conhost"), ran.out());
         assertFalse(ran.out().contains("landing-task.cmd"), ran.out());
         assertFalse(Files.exists(state), "no state written");
@@ -175,8 +213,9 @@ class ScriptsTest {
     }
 
     /**
-     * Every install registers the task again from the template (amendment 3, R12; this row flipped from "never runs, no
-     * /create"): /create /f, enabled if it was there and enabled, else disabled - never /run.
+     * An install registers the task again from the template (amendment 3, R12; this row flipped from "never runs, no
+     * /create") when the filled template differs from the last registered, or the task is absent: /create /f, enabled
+     * if it was there and enabled, else disabled - never /run.
      */
     @ParameterizedTest
     @CsvSource({
@@ -225,7 +264,8 @@ class ScriptsTest {
     void theCheckTaskIsMadeFromTheTemplateAndAsksTheFifthQuestion() throws IOException, InterruptedException {
         Ran ran = sh(OPS.resolve("install-landing.sh"), dryRun(dir.resolve("state"), null), "", "--dry-run");
         assertEquals(0, ran.exit(), ran.out());
-        for (String said : List.of("the five questions", "would: fill tools/ops/mc-landing.xml again for the check task",
+        // the template the commit built holds, not this tree's
+        for (String said : List.of("the five questions", "/src/tools/ops/mc-landing.xml again for the check task",
                 "job-check", "a day ahead", "/create /tn mc-landing-dry-run-check /xml",
                 "5. the task runs at normal priority: asked by the file's priority line")) {
             assertTrue(ran.out().contains(said), "said " + said + ":\n" + ran.out());
@@ -275,12 +315,12 @@ class ScriptsTest {
     /** The hook reads a last line with no newline: a push of main given so is guarded all the same. */
     @Test
     void theHookReadsALastLineWithNoNewline() throws IOException, InterruptedException {
-        Path jarFile = dir.resolve("landing.jar");
-        Files.writeString(jarFile, "a jar");
-        Ran ran = sh(OPS.resolve("landing-pre-push"), Map.of("LANDING_JAR", jarFile.toString(), "LANDING_JAVA",
+        Path argsFile = dir.resolve("landing.args");
+        Files.writeString(argsFile, "-jar \"C:/x/landing.jar\"\n");
+        Ran ran = sh(OPS.resolve("landing-pre-push"), Map.of("LANDING_ARGS", argsFile.toString(), "LANDING_JAVA",
                 fakeJava().toString(), "MAY_PUSH", "1"), "refs/heads/x " + LOCAL + " " + MAIN + " " + REMOTE, "origin", "url");
         assertEquals(1, ran.exit(), ran.out());
-        assertEquals(List.of("-jar " + jarFile + " may-push " + LOCAL + " " + REMOTE), calls());
+        assertEquals(List.of("@" + argsFile + " may-push " + LOCAL + " " + REMOTE), calls());
     }
 
     /** A fake land.sh: notes its arguments, exits LAND_EXIT. */

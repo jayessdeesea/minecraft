@@ -1,7 +1,6 @@
 package io.github.jayessdeesea.minecraft.landing.shell;
 
 import io.github.jayessdeesea.minecraft.landing.Integrator;
-import io.github.jayessdeesea.minecraft.landing.Sha;
 import io.github.jayessdeesea.minecraft.landing.VerifyWatch;
 
 import java.io.IOException;
@@ -37,7 +36,8 @@ import java.util.Properties;
  * @param poll             how often a waiter looks
  * @param hook             the pre-push hook as installed, if it is
  * @param hookHash         the hook's SHA-256 when installed (empty before)
- * @param jarLandingChange the last commit touching {@code landing/} as of the commit the jar was built from
+ * @param args             the Java argument file that names the installed jar ({@code args}, default {@code landing.args}
+ *                         beside the config): which jar is installed is its, not the config's
  * @param committerName    the integrator's name on the candidates it makes
  * @param committerEmail   and its address
  * @param gitTimeout       how long a local git call may take before its process tree is killed
@@ -51,7 +51,7 @@ import java.util.Properties;
  */
 public record Config(Path repo, String remote, Path worktree, Path journal, Path lock, List<String> verify,
                      VerifyWatch.Limits verifyLimits, Path verifyLog, List<String> poke, Duration poll, Optional<Path> hook,
-                     String hookHash, Optional<Sha> jarLandingChange, String committerName, String committerEmail,
+                     String hookHash, Path args, String committerName, String committerEmail,
                      Duration gitTimeout, Duration gitRemoteTimeout, Duration runBudget, List<Path> toolPath, Path verifyProgress,
                      Path verifyHistory, Duration feedback) {
 
@@ -114,7 +114,7 @@ public record Config(Path repo, String remote, Path worktree, Path journal, Path
                 Duration.ofSeconds(Long.parseLong(p.getProperty("poll.seconds", "15"))),
                 Optional.ofNullable(p.getProperty("hook")).map(Path::of),
                 p.getProperty("hook.hash", ""),
-                Optional.ofNullable(p.getProperty("jar.landing-change")).map(Sha::parse),
+                p.getProperty("args") == null ? home.resolve("landing.args") : Path.of(p.getProperty("args")),
                 p.getProperty("committer.name", "landing"),
                 p.getProperty("committer.email", "landing@localhost"),
                 Duration.ofMinutes(Long.parseLong(p.getProperty("git.timeout.minutes", "2"))),

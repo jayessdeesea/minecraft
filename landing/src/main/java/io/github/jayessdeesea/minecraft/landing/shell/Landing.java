@@ -48,16 +48,22 @@ public final class Landing {
     private final Journal journal;
     private final IntegratorLock lock;
     private final Optional<Path> taskLog;
+    private final Optional<Path> own;
 
     public Landing(Config config, Git.Tool tool, Clock clock, RandomGenerator random, PrintStream out, Path cwd,
                    Sleeper sleeper, Steps steps, Poke poke) {
-        this(config, tool, clock, random, out, cwd, sleeper, steps, poke, Optional.empty());
+        this(config, tool, clock, random, out, cwd, sleeper, steps, poke, Optional.empty(), Optional.empty());
     }
 
-    /** With the task's log, which the integrator that takes the lock keeps to its size. */
+    /**
+     * With the task's log, which the integrator that takes the lock keeps to its size, and {@code own}, the jar this
+     * process runs from (none from a classes directory): a waiter's own against the one landing.args names, and what the
+     * integrator's push names to the hook.
+     */
     public Landing(Config config, Git.Tool tool, Clock clock, RandomGenerator random, PrintStream out, Path cwd,
-                   Sleeper sleeper, Steps steps, Poke poke, Optional<Path> taskLog) {
+                   Sleeper sleeper, Steps steps, Poke poke, Optional<Path> taskLog, Optional<Path> own) {
         this.taskLog = taskLog;
+        this.own = own;
         this.config = config;
         this.tool = tool;
         this.clock = clock;
@@ -119,7 +125,8 @@ public final class Landing {
             Children job = enter.get();
             Path file = Config.file(Optional.ofNullable(env.get("LANDING_CONFIG")), jar);
             if (args.length > 0 && args[0].equals("install")) {
-                return Installer.install(file, Arrays.asList(args).subList(1, args.length), said);
+                return Installer.install(file, Arrays.asList(args).subList(1, args.length), said, jar, Landing::sleep,
+                        RandomGenerator.getDefault());
             }
             Config config = Config.load(file);
             Map<String, String> children = childrensEnvironment(config, env);
@@ -130,7 +137,7 @@ public final class Landing {
             }
             return new Landing(config, git, Clock.systemUTC(), RandomGenerator.getDefault(), said, cwd, Landing::sleep,
                     new Steps() {
-                    }, new CommandPoke(config.poke(), said, job, CommandPoke.WAIT), taskLog).run(args);
+                    }, new CommandPoke(config.poke(), said, job, CommandPoke.WAIT), taskLog, jar).run(args);
         } catch (Throwable t) {
             said.println("landing itself failed: " + t + " - an entry, if any, may still be queued: landing state <id>");
             return ExitCode.LANDING_FAILED;
@@ -236,7 +243,7 @@ public final class Landing {
     private IntegratorRun integrator() {
         List<String> verify = Programs.command(config.verify(), config.toolPath(), Files::isRegularFile);
         return new IntegratorRun(config, repo(), journal, lock, new Verifier(verify, config.verifyLimits(),
-                config.verifyLog(), tool.env(), tool.children(), clock), clock, random, sleeper, steps, out, taskLog);
+                config.verifyLog(), tool.env(), tool.children(), clock), clock, random, sleeper, steps, out, taskLog, own);
     }
 
     private IntSupplier land(List<String> rest) {
@@ -256,7 +263,7 @@ public final class Landing {
 
     private Submitter submitter(Git git) {
         return new Submitter(git, config.remote(), journal, poke, sleeper, clock, random, config.poll(), out,
-                new WatchFiles(config.verifyProgress(), config.verifyHistory(), out), config.feedback());
+                new WatchFiles(config.verifyProgress(), config.verifyHistory(), out), config.feedback(), own, config.args());
     }
 
     /**

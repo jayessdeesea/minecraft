@@ -1,12 +1,14 @@
 package io.github.jayessdeesea.minecraft.landing.shell;
 
 import io.github.jayessdeesea.minecraft.landing.FaultKind;
+import io.github.jayessdeesea.minecraft.landing.InstalledJar;
 import io.github.jayessdeesea.minecraft.landing.JournalRecord;
 import io.github.jayessdeesea.minecraft.landing.Sha;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -105,6 +107,103 @@ class ReviewRowsTest {
         assertEquals(5, s.queue(s.a, "A edits x"));
         Files.writeString(s.state.resolve("journal.jsonl"), "garbage\n", StandardOpenOption.APPEND);
         assertEquals(6, s.land(s.a, "again", Poke.NONE, "--timeout", "0"), s.printed());
+    }
+
+    /**
+     * The reinstall that never waits: a waiter on jar a that meets a line it cannot read while landing.args names jar b
+     * answers 5, land again - its entry still queued, its ref and landing.json untouched; the args naming its own jar (in
+     * another case and with backslashes), the line is a fault, 6, as F7.
+     */
+    @ParameterizedTest
+    @CsvSource({"landing-b.jar, 5", "LANDING-A.JAR, 6", "../state/landing-a.jar, 6"})
+    void aWaiterOnAnOlderJarMeetingALineItCannotReadLandsAgain(String named, int exit) throws IOException {
+        ScratchRepo s = new ScratchRepo(dir, 38);
+        s.ownJar = Optional.of(s.state.resolve("landing-a.jar"));
+        // the waiter's own jar there, as a running one is: a path with .. to it is the same file
+        s.write(s.ownJar.get(), "");
+        Files.writeString(s.state.resolve("landing.args"), "-jar \"" + ScratchRepo.slash(s.state.resolve(named)) + "\"\n");
+        s.write(s.a.resolve("x"), "1\nF\n3\n");
+        assertEquals(5, s.queue(s.a, "A edits x"));
+        String id = s.lastQueued();
+        Path last = s.a.resolve(".git/landing.json");
+        String lastBefore = Files.readString(last);
+        Files.writeString(s.state.resolve("journal.jsonl"), "garbage\n", StandardOpenOption.APPEND);
+        assertEquals(exit, s.land(s.a, "again", Poke.NONE, "--timeout", "0"), s.printed());
+        assertEquals(List.of("refs/queue/" + id), s.requestRefs(), "the entry still queued");
+        assertEquals(lastBefore, Files.readString(last), "landing.json untouched");
+        if (exit == 5) {
+            assertTrue(s.printed().contains("landing was reinstalled (landing-b.jar) since this wait began on landing-a.jar: "
+                    + "land again; " + id + " is still queued"), s.printed());
+        }
+    }
+
+    /**
+     * The integrator's push names its own jar to the hook (LANDING_JAR), so may-push is the pushing jar's version whatever
+     * was installed since; from no jar, nothing is named and the hook asks the installed one.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void theIntegratorsPushNamesItsOwnJarToTheHook(boolean fromAJar) throws IOException {
+        ScratchRepo s = new ScratchRepo(dir, 40);
+        Path own = s.state.resolve("landing-own.jar");
+        if (fromAJar) {
+            s.ownJar = Optional.of(own);
+        }
+        Path seen = s.root.resolve("hook-saw");
+        s.write(s.a.resolve(".git/hooks/pre-push"), "#!/bin/sh\nprintf '%s' \"${LANDING_JAR-unset}\" > '"
+                + ScratchRepo.slash(seen) + "'\nexit 0\n");
+        s.write(s.a.resolve("x"), "1\nF\n3\n");
+        assertEquals(0, s.land(s.a, "A edits x", s.inline()), s.printed());
+        assertEquals(fromAJar ? own.toString() : "unset", Files.readString(seen));
+    }
+
+    /**
+     * The audit's I8 reads which jar is installed from landing.args: one that names no file, or is not in form, is a
+     * violation; more than three jars kept beside the installed one is a note, never journaled.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"dangling", "unreadable"})
+    void theAuditsI8ReadsTheArgsFile(String broken) throws IOException {
+        ScratchRepo s = new ScratchRepo(dir, 41);
+        assertEquals(0, s.audit(), s.printed());
+        Path args = s.state.resolve("landing.args");
+        String good = Files.readString(args);
+        if (broken.equals("dangling")) {
+            Files.writeString(args, InstalledJar.argsText(ScratchRepo.slash(s.state.resolve(InstalledJar.name(
+                    Sha.parse(String.format("%040x", 9)))))));
+        } else {
+            Files.writeString(args, good.replace('/', '\\'));
+        }
+        assertEquals(1, s.audit(), s.printed());
+        assertTrue(s.printed().contains("[Fault] I8: no installed jar recorded"), s.printed());
+        Files.writeString(args, good);
+        for (int n = 1; n <= 3; n++) {
+            s.write(s.state.resolve(InstalledJar.name(Sha.parse(String.format("%040x", n)))), "");
+        }
+        long faults = s.faults(FaultKind.AUDIT);
+        assertEquals(0, s.audit(), s.printed());
+        assertTrue(s.printed().contains("note: 4 landing jars kept, past 3"), s.printed());
+        assertEquals(faults, s.faults(FaultKind.AUDIT), "a note is never journaled");
+    }
+
+    /** The same met mid-wait - the line appended while the waiter waits on its new entry: 5, the entry still queued. */
+    @Test
+    void aWaiterMeetingALineItCannotReadMidWaitLandsAgain() throws IOException {
+        ScratchRepo s = new ScratchRepo(dir, 39);
+        s.ownJar = Optional.of(s.state.resolve("landing-a.jar"));
+        Files.writeString(s.state.resolve("landing.args"), "-jar \"" + ScratchRepo.slash(s.state.resolve("landing-b.jar"))
+                + "\"\n");
+        s.write(s.a.resolve("x"), "1\nF\n3\n");
+        Poke reinstalled = () -> {
+            try {
+                Files.writeString(s.state.resolve("journal.jsonl"), "garbage\n", StandardOpenOption.APPEND);
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        };
+        assertEquals(5, s.land(s.a, "A edits x", reinstalled), s.printed());
+        assertEquals(List.of("refs/queue/" + s.lastQueued()), s.requestRefs(), "the entry still queued");
+        assertTrue(s.printed().contains("landing was reinstalled (landing-b.jar)"), s.printed());
     }
 
     /** F8: the last submission landed, and HEAD no longer holds its source: sent back before any squash. */

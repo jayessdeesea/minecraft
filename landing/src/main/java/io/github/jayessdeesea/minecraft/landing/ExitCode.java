@@ -14,8 +14,8 @@ public final class ExitCode {
     public static final int BOUNCED = 3;
     public static final int HALTED = 4;
     /**
-     * Not all landed, and nothing wrong: run {@code land} again - still queued at {@code --timeout}, or landed with more
-     * in the worktree since its source.
+     * Not all landed, and nothing wrong: run {@code land} again - still queued at {@code --timeout}, landed with more
+     * in the worktree since its source, or landing was reinstalled under the wait.
      */
     public static final int LAND_AGAIN = 5;
     /** Landing itself failed: the entry, if any, may still be queued - ask {@code landing state <id>}. Never 1, FAILED. */

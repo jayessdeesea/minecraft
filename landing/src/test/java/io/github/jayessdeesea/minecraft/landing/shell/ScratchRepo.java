@@ -29,7 +29,8 @@ import java.util.regex.Pattern;
  * One test's world, all under its own directory: a bare origin, a clone {@code a} with a second worktree {@code b},
  * the integrator's landing worktree, the state directory (journal, lock, verify log), git's config kept from the
  * machine's, a clock that moves when told and a fake verify that writes its BUILD line to the log, never stdout. The
- * journal is cut over at the first commit, so the audit keeps every invariant.
+ * journal is cut over at the first commit, which has a {@code landing/} of its own, and the jar landing.args names - an
+ * empty file - is built from it, so the audit keeps every invariant.
  */
 final class ScratchRepo {
 
@@ -87,11 +88,16 @@ final class ScratchRepo {
         git(root).ok("clone", "-q", origin.toString(), a.toString());
         write(a.resolve("x"), "1\n2\n3\n");
         write(a.resolve("y"), "y\n");
+        write(a.resolve("landing/pom.xml"), "the queue's own\n");
         git(a).ok("add", ".");
         git(a).ok("commit", "-q", "-m", "init");
         git(a).ok("push", "-q", "origin", "main");
         git(a).ok("worktree", "add", "-q", "-b", "feat-b", b.toString(), "origin/main");
         this.init = git(a).resolve("HEAD").orElseThrow();
+        Path jar = state.resolve(io.github.jayessdeesea.minecraft.landing.InstalledJar.name(init));
+        write(jar, "");
+        write(state.resolve("landing.args"), io.github.jayessdeesea.minecraft.landing.InstalledJar.argsText(
+                jar.toAbsolutePath().toString()));
         write(root.resolve("pre-push"), "#!/bin/sh\nexit 0\n");
         if (run(a, Poke.NONE, "cutover", init.value()) != 0) {
             throw new IllegalStateException("the scratch journal was not cut over: " + printed());
@@ -129,12 +135,14 @@ final class ScratchRepo {
         }
         return new Config(a, "origin", landingTree, state.resolve("journal.jsonl"), state.resolve("integrator.lock"),
                 verifyCommand.orElse(List.of("sh", script.toString())), verifyLimits, state.resolve("verify.log"), List.of(), poll,
-                Optional.of(hook), sha256(hook), Optional.of(init), "landing", "landing@localhost", gitTimeout, gitTimeout, runBudget,
+                Optional.of(hook), sha256(hook), state.resolve("landing.args"), "landing", "landing@localhost", gitTimeout, gitTimeout, runBudget,
                 List.of(), state.resolve("verify-progress.json"), state.resolve("verify-history.json"), feedback);
     }
 
     /** How often a waiter says where its entry is when nothing has changed. */
     Duration feedback = Duration.ofSeconds(60);
+    /** The jar this world's tool runs from: none, as from a classes directory, unless a row names one. */
+    Optional<Path> ownJar = Optional.empty();
 
     /** This world's config as the tool reads it from a file, for a landing run in a JVM of its own; {@code verify} its command. */
     Path configFile(String verify) {
@@ -143,7 +151,7 @@ final class ScratchRepo {
                 "repo=" + slash(c.repo()), "worktree=" + slash(c.worktree()), "journal=" + slash(c.journal()),
                 "lock=" + slash(c.lock()), "verify=" + verify, "verify.log=" + slash(c.verifyLog()), "poke=",
                 "hook=" + slash(c.hook().orElseThrow()), "hook.hash=" + c.hookHash(),
-                "jar.landing-change=" + init.value()) + "\n";
+                "args=" + slash(c.args())) + "\n";
         Path file = root.resolve("config");
         write(file, text);
         return file;
@@ -160,7 +168,7 @@ final class ScratchRepo {
 
     /** With a sleeper of the test's own: one that really waits lets an integrator on another thread go on meanwhile. */
     Landing cli(Path cwd, Poke poke, Sleeper sleeper) {
-        return new Landing(config(), tool(), clock, random, out, cwd, sleeper, steps, poke);
+        return new Landing(config(), tool(), clock, random, out, cwd, sleeper, steps, poke, Optional.empty(), ownJar);
     }
 
     int run(Path cwd, Poke poke, String... args) {

@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -22,7 +23,8 @@ import java.util.function.Consumer;
  * output goes. What it prints is nobody's - the outcome is the log's lines and its exit. The event waited for is the
  * process's exit, and it alone gives an outcome; each {@code look} the watchdog reads the log's size, and a verify that
  * wrote nothing for the stall limit, or ran its cap, is ended by {@link Children} - its log moved to
- * {@code verify.killed.log} first, so the next attempt's clearing keeps the evidence. A tree not proven gone throws
+ * {@code verify.killed.log} first, so the next attempt's clearing keeps the evidence, and a thread dump of each JVM in
+ * its tree, taken before the kill ({@link ThreadDumps}), written there after it. A tree not proven gone throws
  * {@link NotGone}, naming how it was ended. A verify outliving a killed integrator cannot be: the integrator's job ends
  * it with the integrator. A verify that never ran throws {@link NoRun}, saying at which phase.
  */
@@ -34,15 +36,23 @@ public final class Verifier {
     private final Map<String, String> env;
     private final Children children;
     private final Clock clock;
+    private final ThreadDumps dumps;
 
+    /** Dumps taken with the JDK this process runs on. */
     public Verifier(List<String> command, VerifyWatch.Limits limits, Path log, Map<String, String> env, Children children,
                     Clock clock) {
+        this(command, limits, log, env, children, clock, ThreadDumps.ofThisJdk());
+    }
+
+    public Verifier(List<String> command, VerifyWatch.Limits limits, Path log, Map<String, String> env, Children children,
+                    Clock clock, ThreadDumps dumps) {
         this.command = List.copyOf(command);
         this.limits = limits;
         this.log = log;
         this.env = Map.copyOf(env);
         this.children = children;
         this.clock = clock;
+        this.dumps = dumps;
     }
 
     /**
@@ -179,20 +189,48 @@ public final class Verifier {
         }
     }
 
-    /** Ended by the watchdog: the log kept aside, then the tree killed - not proven gone, {@link NotGone}. */
+    /**
+     * Ended by the watchdog: the log kept aside, a thread dump of each JVM taken, the tree killed, then the dumps written
+     * to the kept log - after the kill, so no writer of the verify's still holds it - appended to this verify's log when
+     * it was moved, else as the kept log's whole. Not proven gone, {@link NotGone}.
+     */
     private Run ended(Process p, VerifyEnd end, VerifyWatch at) {
+        boolean kept = false;
         try {
             if (Files.exists(log)) {
                 Files.move(log, killedLog(), StandardCopyOption.REPLACE_EXISTING);
+                kept = true;
             }
         } catch (IOException e) {
             // a witness: the kill goes on, the log left where the next attempt clears it
         }
         Watched watched = new Watched(Duration.between(at.started(), at.lastLook()), at.longestQuiet());
-        if (!children.kill(p.toHandle())) {
+        String taken;
+        try {
+            taken = dumps.take(children.members(p.toHandle()), killedLog().toAbsolutePath().getParent(), clock);
+        } catch (RuntimeException e) {
+            taken = "--- no thread dumps: " + e.getMessage() + System.lineSeparator();
+        }
+        boolean gone = children.kill(p.toHandle());
+        keep(taken, kept);
+        if (!gone) {
             throw new NotGone(end, watched, "the verify " + command + " ended (" + end + "): its processes not proven gone");
         }
         return new Run(List.of(), end, watched.took(), watched.longestQuiet());
+    }
+
+    /** The dumps into the kept log: after this verify's log, or alone - never after an earlier attempt's. */
+    private void keep(String taken, boolean afterTheLog) {
+        try {
+            if (afterTheLog) {
+                Files.writeString(killedLog(), taken, StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+            } else {
+                Files.writeString(killedLog(), "--- this verify's log was not kept" + System.lineSeparator() + taken,
+                        StandardCharsets.UTF_8);
+            }
+        } catch (IOException e) {
+            // a witness: the outcome stands without it
+        }
     }
 
     private java.util.OptionalLong size() {

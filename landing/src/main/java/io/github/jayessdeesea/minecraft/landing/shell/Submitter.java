@@ -6,8 +6,10 @@ import io.github.jayessdeesea.minecraft.landing.EntryState;
 import io.github.jayessdeesea.minecraft.landing.Entries;
 import io.github.jayessdeesea.minecraft.landing.ExitCode;
 import io.github.jayessdeesea.minecraft.landing.Integrator;
+import io.github.jayessdeesea.minecraft.landing.JournalFormatException;
 import io.github.jayessdeesea.minecraft.landing.JournalRecord;
 import io.github.jayessdeesea.minecraft.landing.Landings;
+import io.github.jayessdeesea.minecraft.landing.Reinstall;
 import io.github.jayessdeesea.minecraft.landing.Sha;
 import io.github.jayessdeesea.minecraft.landing.Snapshot;
 import io.github.jayessdeesea.minecraft.landing.Step;
@@ -33,7 +35,8 @@ import java.util.random.RandomGenerator;
  * integrator and wait on the entry's state; 5 landed, move the branch to it; 6 not landed, the commit stays. The writer's
  * last submission is kept in its worktree's git-dir as {@code landing.json}. A stream has one landing in flight: while
  * the last submission is unsettled, {@code land} takes up waiting on it again, squashing nothing - new commits wait for
- * the land after it.
+ * the land after it. A journal line it cannot read, met while landing.args names another jar than its own, is landing
+ * reinstalled under the wait ({@link Reinstall}): 5, land again, its entry still queued and nothing touched.
  */
 public final class Submitter {
 
@@ -56,10 +59,13 @@ public final class Submitter {
     private final PrintStream out;
     private final WatchFiles progress;
     private final Duration feedback;
+    private final Optional<Path> own;
+    private final Path args;
     private final ObjectMapper json = new ObjectMapper();
 
+    /** {@code own} the jar this process runs from, none from a classes directory; {@code args} the installed one's file. */
     public Submitter(Git git, String remote, Journal journal, Poke poke, Sleeper sleeper, Clock clock, RandomGenerator random,
-                     Duration poll, PrintStream out, WatchFiles progress, Duration feedback) {
+                     Duration poll, PrintStream out, WatchFiles progress, Duration feedback, Optional<Path> own, Path args) {
         this.git = git;
         this.gather = new Gather(git, remote, clock, sleeper, poll, out);
         this.remote = remote;
@@ -72,6 +78,8 @@ public final class Submitter {
         this.out = out;
         this.progress = progress;
         this.feedback = feedback;
+        this.own = own;
+        this.args = args;
     }
 
     /** Submits, pokes and waits, up to {@code timeout} if given: the exit of {@link ExitCode}. */
@@ -98,11 +106,16 @@ public final class Submitter {
         Optional<LastSubmission> last = lastSubmission();
         if (last.isPresent()) {
             EntryId inFlight = EntryId.parse(last.get().id());
-            if (git.resolve(Gather.QUEUE + inFlight).isPresent()
-                    && !Entries.state(inFlight, journal.read(), landings).settled()) {
-                out.println("waiting again on " + inFlight + ", still in flight; new commits wait for the next land");
-                poke.poke();
-                return await(inFlight, Sha.parse(last.get().source()), timeout);
+            if (git.resolve(Gather.QUEUE + inFlight).isPresent()) {
+                Optional<List<JournalRecord>> records = records(inFlight);
+                if (records.isEmpty()) {
+                    return ExitCode.LAND_AGAIN;
+                }
+                if (!Entries.state(inFlight, records.get(), landings).settled()) {
+                    out.println("waiting again on " + inFlight + ", still in flight; new commits wait for the next land");
+                    poke.poke();
+                    return await(inFlight, Sha.parse(last.get().source()), timeout);
+                }
             }
         }
         git.ok("add", "-u");
@@ -190,7 +203,11 @@ public final class Submitter {
         Optional<Waiting.Said> said = Optional.empty();
         Instant saidAt = clock.instant();
         while (true) {
-            List<JournalRecord> records = journal.read();
+            Optional<List<JournalRecord>> read = records(id);
+            if (read.isEmpty()) {
+                return ExitCode.LAND_AGAIN;
+            }
+            List<JournalRecord> records = read.get();
             Sha tip = gather.mainTip(id.value());
             Landings landings = gather.landings(tip);
             boolean looking = !clock.instant().isBefore(poked.plus(REPOKE)) || !clock.instant().isBefore(deadline);
@@ -242,6 +259,44 @@ public final class Submitter {
             ahead = snapshot.queued().stream().filter(q -> q.compareTo(id) < 0).sorted().toList();
         }
         return Waiting.line(id, state, records, progress.readProgress(), next, ahead, clock.instant());
+    }
+
+    /**
+     * The journal, as a waiter on {@code id} reads it: a line it cannot read while landing.args names another jar than
+     * its own is a reinstall under the wait - said, and none, the caller's 5; else the fault it is, thrown, 6.
+     */
+    private Optional<List<JournalRecord>> records(EntryId id) {
+        try {
+            return Optional.of(journal.read());
+        } catch (JournalFormatException e) {
+            Reinstall.Answer answer = Reinstall.answer(own.map(Submitter::real), Installer.named(args).map(Submitter::real), id,
+                    e.getMessage());
+            if (answer.exit() != ExitCode.LAND_AGAIN) {
+                throw e;
+            }
+            out.println(answer.said());
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * A jar's path as the file system resolves it, where it is there - an 8.3 name, a subst drive, a junction or a
+     * {@code ..} the same file as the canonical one; where it is not, as given.
+     */
+    private static String real(Path jar) {
+        try {
+            return jar.toRealPath().toString();
+        } catch (IOException e) {
+            return jar.toString();
+        }
+    }
+
+    private static String real(String jar) {
+        try {
+            return real(Path.of(jar));
+        } catch (java.nio.file.InvalidPathException e) {
+            return jar;
+        }
     }
 
     /** Main as this worktree fetches it into its own FETCH_HEAD, the shared ref being the integrator's; none if it fails. */

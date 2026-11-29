@@ -1,12 +1,15 @@
 #!/bin/sh
-# Installs the landing queue's tool: the jar built from origin/main in a clean temporary worktree, offline, copied to
-# its place under the integrator's lock with the commit it was built from, the last landing/ change there and where
-# git, sh and mvn are recorded in the config; the config written by landing install alone, its keys kept; land.sh
-# copied beside it, filled with the jar's path; the landing worktree made if absent; the scheduled task registered again
-# from tools/ops/mc-landing.xml - javaw on the jar at normal priority, enabled only if it was there and enabled. It then
-# asks the five questions the scheduler alone can answer, with a check task made from the same template - job-check for
-# integrate, its start a day ahead - that it runs once and deletes. Its 0 means the scheduler can run the tool: every
-# question answered yes and landing audit clean; anything else is 1, all installed regardless.
+# Installs the landing queue's tool, never waiting for the queue: the jar built from origin/main in a clean temporary
+# worktree, offline, and given to landing install, which writes the config (its keys kept, where git, sh and mvn are
+# recorded), the jar beside the others as landing-<built-from>.jar and landing.args naming it - which jar is installed
+# is that file's alone - and prunes the jars no process holds; a running process keeps the jar it started from. land.sh
+# copied beside it, filled with the args file's path, only when it differs; the landing worktree made if absent; the
+# scheduled task - javaw on the args file at normal priority, enabled only if it was there and enabled - registered
+# again from tools/ops/mc-landing.xml only when the template, filled, differs from the last registered ($STATE/task.xml)
+# or the task is absent, a running integrator's survival of it checked. It then asks the five questions the scheduler
+# alone can answer, with a check task made from the same template - job-check for integrate, its start a day ahead -
+# that it runs once and deletes. Its 0 means the scheduler can run the tool: every question answered yes, a running
+# integrator not ended, and landing audit clean; anything else is 1, all installed regardless.
 # Every path is the environment's to set: LANDING_STATE, LANDING_WORKTREE, LANDING_TASK, LANDING_REF, LANDING_JAVA,
 # LANDING_MVN, LANDING_BUILD (empty or absent: the build worktree only), LANDING_SCHTASKS. With --dry-run it says what it
 # would do and makes nothing.
@@ -49,7 +52,7 @@ CHECK="$TASK-check"
 REF="${LANDING_REF:-origin/main}"
 SCHTASKS="${LANDING_SCHTASKS:-schtasks}"
 CONFIG="$STATE/config"
-INSTALLED="$STATE/landing.jar"
+ARGS_FILE="$STATE/landing.args"
 # Windows' own whoami: MSYS has one of its own, which knows no domain and no /groups
 WHOAMI="${SystemRoot:-$SYSTEMROOT}/System32/whoami.exe"
 
@@ -82,6 +85,8 @@ else
   fi
   XML_DIR=$(mktemp -d) || exit 1
 fi
+# the task's template, as land.sh, from the commit built: what is installed is that commit's, whatever this tree holds
+TEMPLATE="$BUILD/src/tools/ops/mc-landing.xml"
 # on any exit, an interrupt included: the build worktree, the filled XML and the check task gone
 cleanup() {
   [ "$DRY" = yes ] && return
@@ -114,13 +119,21 @@ echo "== the config $CONFIG: written by landing install, what is there kept"
 BUDGET=$( [ -f "$CONFIG" ] && sed -n 's/^run\.budget\.minutes=//p' "$CONFIG" | tail -1)
 BUDGET="${BUDGET:-180}"
 
-echo "== the jar into its place, under the integrator's lock, with where git, sh and mvn are"
-step env LANDING_CONFIG="$CONFIG" "$JAVA" -jar "$JAR" install "$JAR" "$INSTALLED" "$COMMIT" "$CHANGE" \
+echo "== the jar beside the others as landing-$COMMIT.jar, $ARGS_FILE naming it, under install.lock, with where git, sh and mvn are"
+step env LANDING_CONFIG="$CONFIG" "$JAVA" -jar "$JAR" install "$JAR" "$COMMIT" \
   "$(win_path "$(dirname "$GIT")")" "$(win_path "$(dirname "$SH")")" "$(win_path "$(dirname "$MVN")")" \
   "repo=$REPO" "worktree=$WORKTREE" "poke=schtasks /run /tn $TASK" \
   "hook=$(cd "$COMMON" && (pwd -W 2>/dev/null || pwd))/hooks/pre-push"
-# land.sh filled with this install's jar, so a land from any branch runs this tool
-step sh -c "sed 's|C:/mc-state/landing/landing.jar|$(literal "$INSTALLED")|' '$BUILD/src/tools/ops/land.sh' > '$STATE/land.sh'"
+# land.sh filled with the args file's path, so a land from any branch runs the installed tool; moved over the one there
+# only when it differs - sh reads a running script as it goes, and a land may be running it
+step sh -c "sed 's|C:/mc-state/landing/landing.args|$(literal "$ARGS_FILE")|' '$BUILD/src/tools/ops/land.sh' > '$STATE/land.sh.new'"
+if [ "$DRY" = yes ]; then
+  echo "would: move $STATE/land.sh.new over $STATE/land.sh only if they differ"
+elif cmp -s "$STATE/land.sh.new" "$STATE/land.sh"; then
+  rm -f "$STATE/land.sh.new"; echo "$STATE/land.sh unchanged: kept"
+else
+  step mv -f "$STATE/land.sh.new" "$STATE/land.sh"; echo "$STATE/land.sh written"
+fi
 
 echo "== the landing worktree"
 if [ -e "$WORKTREE/.git" ]; then
@@ -129,7 +142,7 @@ else
   step git worktree add -q --detach "$WORKTREE" "$COMMIT"
 fi
 
-echo "== the task $TASK, registered again from the template"
+echo "== the task $TASK, registered again from the template only if it differs from the last registered"
 xml_now=$(win "$SCHTASKS" /query /tn "$TASK" /xml 2>/dev/null); exists=$?
 if [ "$exists" -eq 0 ] && ! printf '%s' "$xml_now" | tr -d '\r' | sed -n '/<Settings>/,/<\/Settings>/p' \
     | grep -q '<Enabled>false</Enabled>'; then
@@ -139,34 +152,69 @@ else
 fi
 xml="$XML_DIR/mc-landing.xml"
 user=$("$WHOAMI" 2>/dev/null | tr -d '\r')
-action="$(win_path "$JAVAW") -jar \"$(win_path "$INSTALLED")\" integrate"
+task_args="@\"$(win_path "$ARGS_FILE")\" integrate"
+action="$(win_path "$JAVAW") $task_args"
 # the template filled into $1: the action's arguments $2, enabled $3, the trigger's start $4; UTF-16 little-endian with
 # its byte-order mark, as Task Scheduler writes its own
 fill() {
   sed -e "s|__USER__|$(literal "$user")|g" -e "s|__JAVAW__|$(literal "$(win_path "$JAVAW")")|g" \
       -e "s|__ARGUMENTS__|$(literal "$2")|g" -e "s|__REPO__|$(literal "$(win_path "$REPO")")|g" \
       -e "s|__ENABLED__|$3|g" -e "s|__LIMIT__|PT$((BUDGET + 30))M|g" -e "s|__START__|$4|g" \
-      -e 's|encoding="UTF-8"|encoding="UTF-16"|' tools/ops/mc-landing.xml > "$1.utf8" || return 1
+      -e 's|encoding="UTF-8"|encoding="UTF-16"|' "$TEMPLATE" > "$1.utf8" || return 1
   { printf '\377\376'; iconv -f UTF-8 -t UTF-16LE "$1.utf8"; } > "$1"
 }
+# whether the task runs now: a running integrator's state, before and after a registration
+running() {
+  win "$SCHTASKS" /query /tn "$TASK" /fo csv /nh 2>/dev/null | tr -d '\r' | grep -q '"Running"'
+}
+registered="$STATE/task.xml"
+survived=yes
+created=no
 if [ "$DRY" = yes ]; then
-  echo "would: fill tools/ops/mc-landing.xml (user $user, $action, in $REPO, $kept,"
-  echo "       time limit PT$((BUDGET + 30))M, priority 4) into $xml, UTF-16"
+  echo "would: fill $TEMPLATE (user $user, $action, in $REPO, $kept,"
+  echo "       time limit PT$((BUDGET + 30))M, priority 4) into $xml, UTF-16, and again with a fixed start to compare"
+  echo "would: register $TASK again, $kept, if that differs from $registered or the task is absent;"
+  echo "       else it is not registered again"
+  echo "would: ask whether $TASK runs before and after; one running before and not after is exit 1, one still running after"
+  echo "       a registration survived it, none running is survival not checked"
+  step win "$SCHTASKS" /create /tn "$TASK" /xml "$xml" /f
 else
-  fill "$xml" "-jar \"$(win_path "$INSTALLED")\" integrate" "$enabled" "$(date +%Y-%m-%dT%H:%M:%S)" || exit 1
+  fill "$xml" "$task_args" "$enabled" "$(date +%Y-%m-%dT%H:%M:%S)" || exit 1
+  # the same with a fixed start: what is compared, the start being the one part that differs each install
+  fill "$XML_DIR/compared.xml" "$task_args" "$enabled" "2000-01-01T00:00:00" || exit 1
+  if [ "$exists" -eq 0 ] && [ -f "$registered" ] && cmp -s "$XML_DIR/compared.xml" "$registered"; then
+    echo "$TASK not registered again: the template, filled, is the one last registered ($registered), $kept"
+  else
+    if running; then before=running; else before=idle; fi
+    step win "$SCHTASKS" /create /tn "$TASK" /xml "$(win_path "$xml")" /f
+    created=yes
+    cp "$XML_DIR/compared.xml" "$registered" || { echo "install-landing.sh: $registered not written" >&2; exit 1; }
+    echo "registered $TASK again, $kept"
+    if [ "$before" = idle ]; then
+      echo "no integrator ran during the registration: survival not checked"
+    elif running; then
+      echo "the running integrator is still running after the registration: it survived it"
+    else
+      echo "an integrator running before the re-registration was not running after it: ended by it, or finished on its own between the looks - see landing-task.log" >&2
+      survived=no
+    fi
+  fi
 fi
-[ "$DRY" = yes ] && echo "would: register $TASK again, $kept"
-step win "$SCHTASKS" /create /tn "$TASK" /xml "$( [ "$DRY" = yes ] && printf '%s' "$xml" || win_path "$xml")" /f
-[ "$DRY" = yes ] || echo "registered $TASK again, $kept"
 
 echo "== the five questions, answered on this machine (exit 1 if any is not yes)"
-echo "1. schtasks /create /xml takes the file: $( [ "$DRY" = yes ] && echo "asked by the step above" || echo yes)"
+if [ "$DRY" = yes ]; then
+  echo "1. schtasks /create /xml takes the file: asked by the step above"
+elif [ "$created" = yes ]; then
+  echo "1. schtasks /create /xml takes the file: yes"
+else
+  echo "1. schtasks /create /xml takes the file: yes, at the registration $registered was written from"
+fi
 said="$STATE/job-check.txt"
 check_xml="$XML_DIR/mc-landing-check.xml"
-check_args="-jar \"$(win_path "$INSTALLED")\" job-check \"$(win_path "$said")\""
+check_args="@\"$(win_path "$ARGS_FILE")\" job-check \"$(win_path "$said")\""
 if [ "$DRY" = yes ]; then
   echo "would: say whether this shell is elevated (whoami /groups, the High Mandatory Level)"
-  echo "would: fill tools/ops/mc-landing.xml again for the check task $CHECK - the task's own settings, priority"
+  echo "would: fill $TEMPLATE again for the check task $CHECK - the task's own settings, priority"
   echo "       included - with $(win_path "$JAVAW") $check_args for integrate, enabled, its start a day ahead,"
   echo "       into $check_xml"
   echo "would: register it (schtasks /create /tn $CHECK /xml $check_xml /f), run it once, and delete it and its files"
@@ -231,10 +279,13 @@ else
 fi
 
 echo "== the audit"
-"$JAVA" -jar "$INSTALLED" audit; audited=$?
+"$JAVA" @"$ARGS_FILE" audit; audited=$?
 echo "== did a window show on the desktop during the check? If one did, the task would show one every five minutes: say so."
 if [ "$audited" -ne 0 ]; then
   echo "== installed, the task $kept, but landing audit exited $audited: see above" >&2; exit 1
+fi
+if [ "$survived" != yes ]; then
+  echo "== installed, the task $kept, but an integrator running before the re-registration was not after it: see above" >&2; exit 1
 fi
 if [ "$answered" != yes ]; then
   echo "== installed, the task $kept, but a question is not yes: see above" >&2; exit 1

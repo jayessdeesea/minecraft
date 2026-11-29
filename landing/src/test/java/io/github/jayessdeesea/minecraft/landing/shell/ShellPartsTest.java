@@ -163,6 +163,72 @@ class ShellPartsTest {
         assertTrue(Files.readString(dir.resolve("verify.killed.log")).contains("Building app"));
     }
 
+    /**
+     * Before a stalled verify's kill, each JVM in its tree is dumped, and the dumps written to verify.killed.log after
+     * the log it had - the java child's threads, its main among them - and the child is still killed; a process that is
+     * no JVM is not dumped.
+     */
+    @Test
+    void aStalledVerifysJvmsAreDumpedBeforeTheKill() throws IOException {
+        Path child = dir.resolve("java.pid");
+        Path up = dir.resolve("hang.up");
+        Path main = dir.resolve("Hang.java");
+        Files.writeString(main, "class Hang { public static void main(String[] a) throws Exception {"
+                + " java.nio.file.Files.writeString(java.nio.file.Path.of(a[0]), \"up\"); Thread.sleep(120_000); } }\n");
+        String java = ScratchRepo.slash(Path.of(System.getProperty("java.home"), "bin", "java.exe"));
+        // output while the child JVM starts, so the watchdog sees it going; quiet once it is in main, a stall 2 s on
+        VerifyWatch.Limits limits = new VerifyWatch.Limits(Duration.ofSeconds(2), Duration.ofSeconds(60),
+                Duration.ofMillis(50));
+        Verifier.Run run = verifier("echo '[INFO] Building app 0.1.0-SNAPSHOT [7/7]' > \"$VERIFY_LOG\"; "
+                + ScratchRepo.NATIVE_CHILD + " '" + java + "' '" + ScratchRepo.slash(main) + "' '"
+                + ScratchRepo.slash(up) + "' & cat /proc/$!/winpid > '" + ScratchRepo.slash(child) + "'; "
+                + "while [ ! -f '" + ScratchRepo.slash(up) + "' ]; do echo . >> \"$VERIFY_LOG\"; "
+                + "\"${SystemRoot:-$SYSTEMROOT}/System32/PING.EXE\" -n 1 -w 100 192.0.2.1 > /dev/null; done; wait",
+                limits, dir.resolve("verify.log")).run(dir);
+        assertTrue(run.end() instanceof VerifyEnd.Stalled, run.end().toString());
+        long pid = Long.parseLong(Files.readString(child).strip());
+        assertFalse(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false), "the JVM killed after its dump");
+        String kept = Files.readString(dir.resolve("verify.killed.log"));
+        assertTrue(kept.startsWith("[INFO] Building app"), kept);
+        assertTrue(kept.contains("--- before the kill: 1 JVM(s)"), kept);
+        assertTrue(kept.contains("--- jcmd " + pid + " Thread.print"), kept);
+        assertTrue(kept.contains("Full thread dump"), kept);
+        assertTrue(kept.contains("Hang.main"), kept);
+        try (var left = Files.list(dir)) {
+            assertEquals(List.of(), left.filter(p -> p.getFileName().toString().startsWith("jcmd-")).toList(),
+                    "each jcmd's output file gone");
+        }
+    }
+
+    /**
+     * A stalled verify that wrote no log: its dumps are the kept log's whole, said so - never added to an earlier
+     * attempt's kept log.
+     */
+    @Test
+    void aStalledVerifyWithNoLogKeepsItsDumpsAlone() throws IOException {
+        Path killed = dir.resolve("verify.killed.log");
+        Files.writeString(killed, "an earlier attempt's log\n");
+        Verifier.Run run = verifier(ScratchRepo.NATIVE_CHILD + " wait", FAST, dir.resolve("verify.log")).run(dir);
+        assertTrue(run.end() instanceof VerifyEnd.Stalled, run.end().toString());
+        String kept = Files.readString(killed);
+        assertTrue(kept.startsWith("--- this verify's log was not kept"), kept);
+        assertTrue(kept.contains("--- before the kill: 0 JVM(s)"), kept);
+        assertFalse(kept.contains("an earlier attempt's log"), kept);
+    }
+
+    /** A java launcher by its command's file name, any case, with or without .exe; nothing else, nor no command. */
+    @Test
+    void aJvmIsAJavaLauncherByName() {
+        for (String jvm : List.of("C:\\jdk\\bin\\java.exe", "C:\\jdk\\bin\\JAVAW.EXE", "/usr/bin/java", "java")) {
+            assertTrue(ThreadDumps.isJvm(Optional.of(jvm)), jvm);
+        }
+        for (String not : List.of("C:\\Windows\\System32\\PING.EXE", "C:\\jdk\\bin\\jcmd.exe", "/usr/bin/sh",
+                "C:\\java\\mvn.cmd")) {
+            assertFalse(ThreadDumps.isJvm(Optional.of(not)), not);
+        }
+        assertFalse(ThreadDumps.isJvm(Optional.empty()));
+    }
+
     /** One that keeps writing past the stall limit and then exits is Exited, its looks seeing the log grow. */
     @Test
     void aVerifyThatKeepsWritingPastTheStallLimitIsNotEnded() {
@@ -237,12 +303,12 @@ class ShellPartsTest {
     void theConfigHasItsDefaultsAndEveryPathOverridable() {
         Properties none = new Properties();
         none.setProperty("repo", "C:/github/jayessdeesea/minecraft");
-        none.setProperty("jar.landing-change", String.format("%040x", 7));
         Config defaults = Config.of(none, Path.of("D:/home"));
         // beside the config read: home is one place
         assertEquals(Path.of("D:/home/journal.jsonl"), defaults.journal());
         assertEquals(Path.of("D:/home/integrator.lock"), defaults.lock());
         assertEquals(Path.of("D:/home/verify.log"), defaults.verifyLog());
+        assertEquals(Path.of("D:/home/landing.args"), defaults.args());
         assertEquals(Path.of("C:/mc-worktrees/landing"), defaults.worktree());
         assertEquals(List.of("schtasks", "/run", "/tn", "mc-landing"), defaults.poke());
         assertEquals(List.of("sh", "tools/ops/verify.sh"), defaults.verify());
@@ -265,6 +331,7 @@ class ShellPartsTest {
         some.setProperty("feedback.seconds", "300");
         some.setProperty("verify.progress", "D:/p.json");
         some.setProperty("verify.history", "D:/h.json");
+        some.setProperty("args", "D:/a.args");
         Config set = Config.of(some, Path.of("D:/home"));
         assertEquals(Path.of("D:/j.jsonl"), set.journal());
         assertEquals(List.of("sh", "-c", "true"), set.verify());
@@ -274,7 +341,7 @@ class ShellPartsTest {
         assertEquals(Duration.ofSeconds(300), set.feedback());
         assertEquals(Path.of("D:/p.json"), set.verifyProgress());
         assertEquals(Path.of("D:/h.json"), set.verifyHistory());
-        assertEquals(Optional.empty(), set.jarLandingChange());
+        assertEquals(Path.of("D:/a.args"), set.args());
         assertThrows(IllegalArgumentException.class, () -> Config.of(new Properties(), Path.of("D:/home")), "the repo is required");
     }
 
@@ -323,45 +390,41 @@ class ShellPartsTest {
     }
 
     /**
-     * landing install: the built jar copied to its installed place under the integrator's lock, the commit it was
-     * built from, the last landing/ change there and the directories of git, sh and mvn (tool.path) recorded in the
-     * config; held, 4 and nothing touched; bad, usage.
+     * landing install: the built jar copied beside the config as landing-<built-from>.jar under install.lock, landing.args
+     * naming it, the directories of git, sh and mvn (tool.path) recorded in the config and no jar.* key; held, 4 and
+     * nothing touched; bad, usage.
      */
     @Test
-    void installCopiesTheJarUnderTheLockAndRecordsItsCommits() throws IOException {
+    void installCopiesTheJarUnderItsLockAndNamesItInTheArgsFile() throws IOException {
         Path config = dir.resolve("state/config");
         Files.createDirectories(config.getParent());
         Files.writeString(config, "repo=" + ScratchRepo.slash(dir) + "\nlock=" + ScratchRepo.slash(dir.resolve("state/lock"))
                 + "\njournal=" + ScratchRepo.slash(dir.resolve("state/j.jsonl")) + "\n");
         Path built = dir.resolve("built.jar");
         Files.writeString(built, "a jar");
-        Path installed = dir.resolve("state/landing.jar");
         String from = String.format("%040x", 7);
-        String change = String.format("%040x", 5);
+        Path installed = dir.resolve("state/landing-" + from + ".jar");
         var said = new java.io.ByteArrayOutputStream();
         var out = new java.io.PrintStream(said, true, StandardCharsets.UTF_8);
         Map<String, String> env = Map.of("LANDING_CONFIG", config.toString());
-        String[] install = {"install", built.toString(), installed.toString(), from, change, "C:\\git\\bin", "C:\\git\\usr\\bin",
-                "C:\\maven\\bin"};
-        try (IntegratorLock.Held held = new IntegratorLock(dir.resolve("state/lock")).tryAcquire().orElseThrow()) {
+        String[] install = {"install", built.toString(), from, "C:\\git\\bin", "C:\\git\\usr\\bin", "C:\\maven\\bin"};
+        try (IntegratorLock.Held held = new IntegratorLock(dir.resolve("state/install.lock")).tryAcquire().orElseThrow()) {
             assertEquals(4, launch(install, env, Optional.empty(), out, dir), said.toString(StandardCharsets.UTF_8));
         }
         assertFalse(Files.exists(installed), "held: nothing touched");
         assertEquals(0, launch(install, env, Optional.empty(), out, dir), said.toString(StandardCharsets.UTF_8));
         assertEquals("a jar", Files.readString(installed));
         Config read = Config.load(config);
-        assertEquals(Optional.of(Sha.parse(change)), read.jarLandingChange());
+        assertEquals(Optional.of(ScratchRepo.slash(installed)), Installer.named(read.args()));
         assertEquals(List.of(Path.of("C:\\git\\bin"), Path.of("C:\\git\\usr\\bin"), Path.of("C:\\maven\\bin")), read.toolPath());
         Properties kept = new Properties();
         try (var in = Files.newBufferedReader(config)) {
             kept.load(in);
         }
-        assertEquals(from, kept.getProperty("jar.built-from"));
+        assertEquals(null, kept.getProperty("jar.built-from"));
         assertEquals(ScratchRepo.slash(dir), kept.getProperty("repo"), "the rest of the config kept");
-        assertEquals(2, launch(new String[]{"install", built.toString(), installed.toString(), "abc", change, "a", "b", "c"}, env,
-                Optional.empty(), out, dir));
-        assertEquals(2, launch(new String[]{"install", built.toString(), installed.toString(), from, change}, env,
-                Optional.empty(), out, dir));
+        assertEquals(2, launch(new String[]{"install", built.toString(), "abc", "a", "b", "c"}, env, Optional.empty(), out, dir));
+        assertEquals(2, launch(new String[]{"install", built.toString(), from}, env, Optional.empty(), out, dir));
     }
 
     /** R10: the config is LANDING_CONFIG's; else beside the jar this process runs from; else none, and that is 6. */
@@ -377,18 +440,18 @@ class ShellPartsTest {
         assertTrue(said.toString(StandardCharsets.UTF_8).contains("no config named"), said.toString(StandardCharsets.UTF_8));
     }
 
-    /** R12: a run budget with no room for one attempt - the verify, its kill, two remote calls, the margin - is refused. */
+    /** R12: a run budget with no room for one attempt - the verify, its thread dumps and kill, two remote calls, the margin - is refused. */
     @Test
     void aBudgetWithNoRoomForOneAttemptIsRefused() {
         Properties p = new Properties();
         p.setProperty("repo", "C:/r");
         p.setProperty("verify.timeout.minutes", "45");
         p.setProperty("git.remote-timeout.minutes", "10");
-        p.setProperty("run.budget.minutes", "70");
+        p.setProperty("run.budget.minutes", "71");
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> Config.of(p, Path.of("D:/home")));
         assertTrue(refused.getMessage().contains("run.budget.minutes"), refused.getMessage());
-        p.setProperty("run.budget.minutes", "71");
-        assertEquals(Duration.ofMinutes(71), Config.of(p, Path.of("D:/home")).runBudget());
+        p.setProperty("run.budget.minutes", "72");
+        assertEquals(Duration.ofMinutes(72), Config.of(p, Path.of("D:/home")).runBudget());
     }
 
     /** The directories git, sh and mvn are in on this machine, as an install would record them. */

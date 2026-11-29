@@ -176,6 +176,12 @@ public final class Job implements Children {
         }
     }
 
+    /** Every member but this process: one child runs at a time, so it is {@code root}'s tree. */
+    @Override
+    public List<ProcessHandle> members(ProcessHandle root) {
+        return others().stream().flatMap(pid -> ProcessHandle.of(pid).stream()).toList();
+    }
+
     /** What is left in the job but this process, to name in a fault. */
     public List<Long> others() {
         return members().stream().filter(pid -> pid != self).toList();

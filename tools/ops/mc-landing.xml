@@ -5,9 +5,10 @@
   One trigger: a time trigger repeating without end. It runs only while the user is logged on (an interactive token),
   and its repetition goes on from its start after a reboot, so a logon trigger would add nothing.
   The task is derived, never kept: every run of install-landing.sh fills the __NAMES__ in, writes it as UTF-16 and
-  registers it again (schtasks /create /xml /f), enabled only if it was there and enabled. Its action is javaw - the
-  JDK's windowless launcher - on the installed jar, nothing between, so its Last Result is landing's exit; landing finds
-  its own programs and config beside the jar, and keeps its log there. The time limit is the config's run budget and
+  registers it again (schtasks /create /xml /f), enabled only if it was there and enabled - but only when the filled
+  template differs from the one last registered, since which jar is installed is not in it. Its action is javaw - the
+  JDK's windowless launcher - on landing.args, the argument file that names the installed jar, nothing between, so its
+  Last Result is landing's exit; landing finds its own programs and config beside the jar, and keeps its log there. The time limit is the config's run budget and
   half an hour. It runs at normal priority, 4 - Task Scheduler's default, 7, is below normal with low I/O and memory
   priority - and its children inherit it: this file is the one home of that fact, the job sets none. The install's check
   task is this template too, with job-check for integrate and its start a day ahead, so it asks of the same settings.

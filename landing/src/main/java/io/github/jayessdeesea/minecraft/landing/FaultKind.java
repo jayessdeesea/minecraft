@@ -15,7 +15,8 @@ public enum FaultKind {
     VERIFY_TIMEOUT(Blame.ENTRY),
     /**
      * The verify wrote nothing for the stall limit and its process tree was killed: the candidate stopped, so the
-     * entry's - FAILED at the second of this or a timeout. Unreadable to a jar older than it: reinstall when nothing lands.
+     * entry's - FAILED at the second of this or a timeout. Unreadable to a jar older than it, whose waiter lands again
+     * ({@link Reinstall}).
      */
     VERIFY_STALLED(Blame.ENTRY),
     /** The verify's output held no BUILD line, or said BUILD SUCCESS and exited otherwise than 0. */

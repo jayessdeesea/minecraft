@@ -35,9 +35,11 @@ final class Pusher {
     private final PrintStream out;
     private final Fault fault;
     private final Consumer<EntryId> deleteRefs;
+    private final java.util.Optional<java.nio.file.Path> own;
 
+    /** {@code own} the jar this process runs from, which its push names to the hook. */
     Pusher(Config config, Git repo, Gather gather, Journal journal, Clock clock, Steps steps, PrintStream out, Fault fault,
-           Consumer<EntryId> deleteRefs) {
+           Consumer<EntryId> deleteRefs, java.util.Optional<java.nio.file.Path> own) {
         this.config = config;
         this.repo = repo;
         this.gather = gather;
@@ -47,6 +49,7 @@ final class Pusher {
         this.out = out;
         this.fault = fault;
         this.deleteRefs = deleteRefs;
+        this.own = own;
     }
 
     /** Steps 8 to 10: the push, a fetch, and what main says happened. */
@@ -58,7 +61,9 @@ final class Pusher {
         boolean onMain = false;
         boolean moved = false;
         try {
-            push = repo.remote().run(List.of("push", "-q", config.remote(), candidate.value() + ":refs/heads/main"));
+            // the hook asks the pushing jar's own may-push, whatever was installed since this run began
+            push = own.map(jar -> repo.with(java.util.Map.of("LANDING_JAR", jar.toString()))).orElse(repo).remote()
+                    .run(List.of("push", "-q", config.remote(), candidate.value() + ":refs/heads/main"));
         } catch (Children.NotGone e) {
             fault.say(run, FaultKind.FETCH_FAILED, id, "the push timed out, and " + e.getMessage());
             throw e;

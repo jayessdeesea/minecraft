@@ -88,12 +88,14 @@ public final class Integrator {
 
     /** How long a kill is given to prove its tree gone (the job's ten seconds). */
     static final Duration KILL = Duration.ofSeconds(10);
+    /** How long the thread dumps before a watchdog's kill may take in all, each JVM's twenty seconds within it. */
+    public static final Duration DUMPS = Duration.ofMinutes(1);
     /** What a run keeps in hand past its last attempt's worst case. */
     static final Duration BUDGET_MARGIN = Duration.ofMinutes(5);
 
     /**
      * Whether a run may start another attempt: only while what has gone ({@code elapsed}), and the attempt's worst case -
-     * a whole verify at {@code verifyTimeout}, its kill, a push and the fetch after it each at their remote time - and a
+     * a whole verify at {@code verifyTimeout}, its thread dumps and kill, a push and the fetch after it each at their remote time - and a
      * margin, fit the run's {@code budget}. The task's own time limit is the budget and a margin, so a run is never
      * stopped mid-push; out of budget, it ends and the next start takes up the queue.
      */
@@ -108,7 +110,7 @@ public final class Integrator {
     /**
      * The attempt's verify cap, decided at the check from what the run has left (operator's decision 4, amended): the
      * larger of {@code floor} ({@code verify.timeout.minutes}) and twice the expected total, if the history has one -
-     * held to what is left of the {@code budget} after {@code elapsed}, the kill, two remote calls and the margin. An
+     * held to what is left of the {@code budget} after {@code elapsed}, the dumps and the kill, two remote calls and the margin. An
      * attempt starts if and only if that is at least the floor: none, and the next start takes up the queue.
      * {@link #budgetAllows} is this with no history.
      */
@@ -129,7 +131,7 @@ public final class Integrator {
 
     /** One attempt's worst case and the margin: a budget below it has room for no attempt, and is refused. */
     public static Duration leastBudget(Duration verifyTimeout, Duration remoteTimeout) {
-        return verifyTimeout.plus(KILL).plus(remoteTimeout.multipliedBy(2)).plus(BUDGET_MARGIN);
+        return verifyTimeout.plus(DUMPS).plus(KILL).plus(remoteTimeout.multipliedBy(2)).plus(BUDGET_MARGIN);
     }
 
     /**
