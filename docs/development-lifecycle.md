@@ -28,8 +28,9 @@ ends `Done: nothing outstanding.` they close, with its worktree
 | Watch | The canary, then pass after pass | Yes | [watches/garrison.md](watches/garrison.md), step 8 on |
 
 Integration and the long validation are one step: the whole suite runs on the combined result, so a change that passes
-alone but breaks beside another isn't landed. Until the cutover ([backlog/landing-queue.md](../backlog/landing-queue.md))
-nothing stops a push to main from outside the queue; what this file says of main holds for what the queue landed.
+alone but breaks beside another isn't landed. Past the cutover, the pre-push hook refuses a push to main from outside
+the queue and the audit's I1-I3 find one that got round it ([conventions.md, "Landing a change"](conventions.md#landing-a-change));
+what this file says of main holds for what the queue landed.
 
 ## The verify is the bottleneck
 

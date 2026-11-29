@@ -24,7 +24,7 @@ MODULES = {"protocol": {"protocol"}, "command": {"command"}, "bot": {"bot", "pro
            "app": {"app", "protocol", "command", "command-ai", "bot"}}
 TEST_MODULES = dict(MODULES, app=MODULES["app"] | {"landing"})
 
-TIERS = [("Foundations", ["values", "contract", "wire", "world-model"]),
+TIERS = [("Foundations", ["values", "contract", "wire", "world-model", "telemetry"]),
          ("Getting about", ["navigation", "movement"]),
          ("Fighting", ["combat"]),
          ("Trades", ["dig-build", "craft", "stores-supply", "food-farm", "wood"]),
@@ -39,9 +39,9 @@ TIERS = [("Foundations", ["values", "contract", "wire", "world-model"]),
 AREAS = {
     "contract": "Order OrderEvent Report SoldierStatus Soldier Progress DutyOrder DutyYield Kit Script Setbacks Directive "
                 "SquadOrder Supply",
-    "movement": "Gait Mover Body Trip GateHabit Hands BodyMeasures MovementRates",
-    "combat": "ContactThresholds Contact Engagement Ballistics Strike ContactLog Quiver ReactToContact SquadContact HostileMobRegistry "
-              "WeaponStats",
+    "movement": "Gait Mover Body Trip GateHabit Hands BodyMeasures MovementRates Headway Acts",
+    "combat": "ContactThresholds Contact Engagement Ballistics Strike ContactLog Quiver ReactToContact SquadContact OffTheLip "
+              "HostileMobRegistry WeaponStats",
     "navigation": "Clearing Kept Footing Stairway AccessRoute WayOut RouteEffort PlanMemo TerrainSurveyor",
     "dig-build": "Digger Miner Breacher Staircase Clearer Filler Mason Builder Lighting Lamplighter Torchmaker "
                  "Perimeter MineHead Fixtures",
