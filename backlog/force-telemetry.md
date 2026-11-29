@@ -19,8 +19,10 @@ hours and what orders they had before; who received more than x orders in y over
 Kubernetes, still on Docker Compose for now.
 
 This is a different usage from the platoon leader's registers (`app.Registers`), and out of their scope: append-only,
-high-rate, read by analysis and the watches (backlog/watches.md's detectors are these queries on a clock), never by
-the force to decide. The registers stay as they are.
+high-rate, read by analysis and the watches, never by the force to decide. The garrison watch's assertions over the
+store (`tools/ops/telemetry/assert/`) - which exist, their thresholds and rules - are backlog/watches.md's; this
+item's are the tables, the schema, the sink, `telemetry.sh` and the operator's views and queries. The registers stay
+as they are.
 
 ## Decided (operator, 2026-11-27)
 - **A store of its own: ClickHouse,** one node, in compose beside `minecraft` and `ollama`; the same image under
@@ -61,8 +63,9 @@ join, not a union:
 2. `decision`: `[PL] wakes`, holds and discarding out.
 3. `act`, `incident` and `status`: `[Dig]`, `[Place]`, `[Contact]`, `[Casualty]`, `[Alert]`, the disconnect line and
    the SITREP's per-soldier lines out.
-4. **The views and the queries:** a per-unit, per-minute count of orders received (`SummingMergeTree`) for "more
-   than x in y", the operator's three questions and the four below as SQL files under `tools/ops/telemetry/`;
+4. **The operator's views and queries** (the watch's assertions are backlog/watches.md's): a per-unit, per-minute
+   count of orders received (`SummingMergeTree`) for "more than x in y", the operator's three questions and the four
+   below as SQL files under `tools/ops/telemetry/`;
    `[Idle]`, `[Errand]`, `[Productivity]` and `[Ledger]` out, the views replacing them.
 Each kind's readers - `round-report.sh`, `soldier.sh`, docs/watches/garrison.md, DEVELOPMENT.md, the
 `garrison-checker` and `field-tracer` briefs, the simulation tests - move in the commit that takes its line out.

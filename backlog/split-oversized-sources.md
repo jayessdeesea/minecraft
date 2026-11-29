@@ -10,9 +10,9 @@ doctrine: docs/conventions.md (source files under 1000 lines); docs/echelons/ten
 ## Why
 The operator's (2026-11-18): source files stay under 1000 lines. `ArchitectureTest.OVER_THE_LIMIT` lists the files
 over it, each capped at its length then, to shrink to under. One is left: `app.SoldierRunner`, most of it
-two methods - `orderSquad` (the squad loop, about 1300 lines) and `onJoined` (each soldier's tick, about 1200). Three
-more sit at the limit, where the next edit fails the build: `bot.DeterministicSoldier` (971), `app.ChainOfCommand`
-(999) and the test `app.SimServer` (998 - the ratchet fails a file past 1000 that isn't listed).
+two methods - `orderSquad` (the squad loop, about 1300 lines) and `onJoined` (each soldier's tick, about 1200). The test
+`app.SimServer` sits at the limit (1000 - the ratchet fails a file past 1000 that isn't listed), where the next edit
+fails the build.
 
 ## How it's worked
 One step a refactor pass (docs/conventions.md, "Refactor every sixteenth commit, between profiles"), chosen by
@@ -72,14 +72,12 @@ with the file's cap in `OVER_THE_LIMIT` lowered behind it.
    upkeep, forester, errands - so they're removed there, not moved into classes here first.
 3. **The decisions the tenets give the squad leader** - which chest, what to craft, hunt or store - move up into
    `command.DrillSquadLeader` as orders, `app.SoldierErrands` emptying as they go (backlog/soldier-order.md).
-4. **`bot.DeterministicSoldier`,** 11 lines under the limit:
+4. **`bot.DeterministicSoldier`,** 101 lines under the limit:
    - `bot.Fight` - the threat chosen, closed with, struck, evaded, covered from (`tick`'s fight half, `evade`,
      `coverFrom`, `sweepHitsSquadmate`, the shield), and its state (the target, under fire). It hands the mover a goal;
      it never walks itself.
    - `bot.Survival` - wet and afloat, the fall, stuck in a block, a bed, what it does about each before its order.
-5. **`app.ChainOfCommand`,** 2 lines under: the operator's orders (`onOperatorFarm`, `onOperatorCancel`,
-   `onOperatorMission`, `onOperatorEscort`, `onOperatorFlatten`) into a class of their own beside the echelons'
-   wiring. Its guardrails and night rules are folded into the platoon leader's one decision by
+5. **`app.ChainOfCommand`:** its guardrails and night rules are folded into the platoon leader's one decision by
    backlog/authority-and-missions.md step 5 - not split further here.
 6. **`app.SimServer`** (test), at the limit: its next growth goes into a class beside it, as its items went into
    `SimItems`.

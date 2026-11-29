@@ -234,6 +234,8 @@ public class ChainOfCommand implements DisposableBean {
             squads.put(squad.name(), new SquadCommand(squad.name(), squadLeaders.apply(squad.name()), this::transmit,
                     modelCalls, clockwork, faults));
         }
+        this.operatorOrdersReceived = new OperatorOrdersReceived(LOG, platoonLeader, squads.values(), missionVersion::incrementAndGet,
+                cause -> wake(cause, true), traces, this::traced, this::transmit, this::millis, farmMissions, () -> flatten, f -> flatten = f);
     }
 
 
@@ -418,49 +420,24 @@ public class ChainOfCommand implements DisposableBean {
         this.radio = radio;
     }
 
-    /**
-     * A new mission from a human operator (see {@code OperatorOrders}): the platoon leader takes it and
-     * re-plans at the next SITREP rather than at its routine interval, for every squad - an escort
-     * ends. Acknowledged on the radio.
-     */
+    /** A new mission from the operator: re-planned at the next SITREP, every escort ended ({@link OperatorOrdersReceived#mission}). */
     public void onOperatorMission(String operator, String mission) {
-        platoonLeader.receiveMission(mission);
-        squads.values().forEach(squad -> squad.escort(null));
-        int version = missionVersion.incrementAndGet();
-        wake("the operator's mission", true);
-        OrderTrace trace = trace(operator, "!mission " + mission, version);
-        LOG.info("[{} -> PL] MISSION ({}): {}", operator, trace.id, mission);
-        transmit("[PL -> " + operator + "] WILCO (" + trace.id + "): " + mission);
+        operatorOrdersReceived.mission(operator, mission);
     }
 
-    /**
-     * The ground the squads flatten by day (operator, 2026-11-15; command.Flatten): {@code site} in
-     * place of the last, from the next squad cycle. Acknowledged on the radio.
-     */
+    /** The ground the squads flatten by day, from the operator ({@link OperatorOrdersReceived#flatten}). */
     public void onOperatorFlatten(String operator, Flatten site) {
-        Flatten was = flatten;
-        flatten = site;
-        int version = missionVersion.incrementAndGet();
-        wake("the operator's ground to flatten", true);
-        OrderTrace trace = trace(operator, "!flatten " + site.describe(), version);
-        LOG.info("[{} -> PL] FLATTEN ({}): {}, in place of {}", operator, trace.id, site.describe(), was.describe());
-        transmit("[PL -> " + operator + "] WILCO (" + trace.id + "): flatten " + site.describe());
+        operatorOrdersReceived.flatten(operator, site);
     }
 
-    /** A farm at a chunk from the operator ({@code !farm}; command.FarmMission): its steps planned, the first under way. Acknowledged on the radio. */
+    /** A farm at a chunk from the operator ({@link OperatorOrdersReceived#farm}). */
     public void onOperatorFarm(String operator, FarmMission farm) {
-        int version = missionVersion.incrementAndGet();
-        OrderTrace trace = trace(operator, "!farm " + farm.name(), version);
-        LOG.info("[{} -> PL] FARM ({}): {} - {}", operator, trace.id, farm.name(), farm.steps().stream().map(FarmMission.Step::task).toList());
-        farmMissions.give(farm, clockwork.millis());
-        transmit("[PL -> " + operator + "] WILCO (" + trace.id + "): " + farm.name() + " - " + farm.steps().size() + " phases, the first " + farm.steps().getFirst().task());
+        operatorOrdersReceived.farm(operator, farm);
     }
 
-    /** The operator's farm mission on chunk ({@code chunkX}, {@code chunkZ}) cancelled for {@code why} (FarmMissions#cancel): the one cancelled, if one was open. Acknowledged on the radio. */
+    /** The operator's farm mission on a chunk cancelled: the one cancelled, if one was open ({@link OperatorOrdersReceived#cancel}). */
     public Optional<FarmMission> onOperatorCancel(String operator, int chunkX, int chunkZ, String why) {
-        Optional<FarmMission> cancelled = farmMissions.cancel(chunkX, chunkZ, "cancelled by " + operator + ": " + why, clockwork.millis());
-        cancelled.ifPresent(m -> transmit("[PL -> " + operator + "] WILCO (" + trace(operator, "cancel " + m.name(), missionVersion.incrementAndGet()).id + "): " + m.name() + " cancelled - " + why));
-        return cancelled;
+        return operatorOrdersReceived.cancel(operator, chunkX, chunkZ, why);
     }
 
     /**
@@ -528,20 +505,13 @@ public class ChainOfCommand implements DisposableBean {
                 "minecraft.flatten is \"x1 z1 x2 z2 y\": " + site));
     }
 
-    /** An order from the operator that isn't one: answered on the radio, with what the orders are. */
+    /** An order from the operator that isn't one ({@link OperatorOrdersReceived#unknown}). */
     public void onOperatorUnknown(String operator, String command) {
-        LOG.warn("[{} -> PL] {} - not an order", operator, command);
-        transmit("[PL -> " + operator + "] SAY AGAIN: " + command + " is not an order. Orders: " + OperatorOrders.MISSION
-                + " <what to do>, " + OperatorOrders.ESCORT + " [player], " + OperatorOrders.FLATTEN
-                + " <x1> <z1> <x2> <z2> <y> [north], " + OperatorOrders.FARM + " <x> <z> [y]; anything else is passed to the platoon leader as a remark");
+        operatorOrdersReceived.unknown(operator, command);
     }
 
     /** Operator orders being followed down the chain - each is dropped once carried out or superseded. */
     private final OperatorTraces traces = new OperatorTraces(this::millis, this::traced);
-
-    private OrderTrace trace(String operator, String order, int version) {
-        return traces.open(operator, order, version);
-    }
 
     /** A hop of an order's trace: in the log, and on the radio to the operator who gave it. */
     private void traced(String operator, String line) {
@@ -553,32 +523,14 @@ public class ChainOfCommand implements DisposableBean {
         transmit("[PL -> " + operator + "] " + line);
     }
 
-    /**
-     * Something the operator said that isn't an order: the platoon leader hears it at its next decision,
-     * brought forward - an operator who speaks up has usually seen something. Acknowledged on the radio.
-     */
+    /** Something the operator said that isn't an order ({@link OperatorOrdersReceived#remark}). */
     public void onOperatorRemark(String operator, String remark) {
-        platoonLeader.receiveRemark(remark);
-        wake("the operator's remark", true);
-        LOG.info("[{} -> PL] REMARK: {}", operator, remark);
-        transmit("[PL -> " + operator + "] ROGER: " + remark);
+        operatorOrdersReceived.remark(operator, remark);
     }
 
-    /**
-     * The operator attaches the first squad in the {@link Roster} to {@code principal} as its
-     * escort (docs/military-doctrine.md §10): until the next {@code !mission}, the platoon leader leaves
-     * it out and its squad leader's objective follows the principal. Acknowledged on the radio.
-     */
+    /** The first squad attached to {@code principal} as its escort (docs/military-doctrine.md §10; {@link OperatorOrdersReceived#escort}). */
     public void onOperatorEscort(String operator, String principal) {
-        SquadCommand escort = squads.values().iterator().next();
-        escort.escort(principal);
-        int version = missionVersion.incrementAndGet(); // a platoon leader's decision in flight may have included this squad
-        wake("an escort attached: the others are re-planned without it", true);
-        OrderTrace trace = trace(operator, "!escort " + principal, version);
-        LOG.info("[{} -> {}] ESCORT ({}): {}", operator, escort.name, trace.id, principal);
-        transmit("[" + escort.name + " -> " + operator + "] WILCO (" + trace.id + "): escorting " + principal);
-        trace.direct(escort.name, Optional.of(new Objective.Task.None()), clockwork.millis())
-                .forEach(line -> traced(operator, line));
+        operatorOrdersReceived.escort(operator, principal);
     }
 
     /** The camp's progress through the lodgment's phases, measured - the platoon leader is told, and the log when it moves. */
@@ -638,6 +590,8 @@ public class ChainOfCommand implements DisposableBean {
     /** Keeps the objectives in {@code book}: the garrison's registers. */ void keepObjectives(ObjectiveBook book) { objectiveBook = Optional.of(book); farmMissions.keptIn(book); }
     /** The operator's farm missions, a step at a time (app.FarmMissions): their step under way a guardrail over the day's work. */
     final FarmMissions farmMissions = new FarmMissions(cause -> wake(cause, true));
+    /** What each of the operator's orders does here (app.OperatorOrdersReceived); built in the constructor, once the platoon leader is set. */
+    private final OperatorOrdersReceived operatorOrdersReceived;
     final ScoutMissions scoutMissions = new ScoutMissions(cause -> wake(cause, true), this::radio, this::millis);
     /** Requests raised and settled from each cycle's SITREPs (app.RequestTracking): the soldiers' to their squad leaders, the squads' to the platoon leader. */
     private final RequestTracking requestTracking = new RequestTracking();
