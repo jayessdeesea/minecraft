@@ -52,12 +52,28 @@ software, which is normally fine", then "Batching is going to be the fix." That 
     design's commit 5 on; commits 1-4 any time. The reinstall comes first because the first `Batch` line is exit 6 to
     every `land` waiting on the old jar; without it, commit 5 installs only on an empty queue with no waiter.
 
+### Two more rules, from a file that bounced four entries (2026-11-28)
+`docs/test-map.md`'s generated regions (totals, per-tier counts) are rewritten by every change that reruns
+`tools/ops/test-map.py`, so any two changes in flight conflict there with nothing real between them: telemetry and the
+exemption bounced on it twice each, after waits of an hour and a half to three hours for their turn.
+- **A stream never commits a region derived from the tree.** The integrator regenerates each one on each member's
+  candidate, in stack order and before `Batch` is written (the candidates' shas are in `Batch`, the `Attempt`s and
+  `MayPush`'s chain), so the verified commit holds the derived text and no two entries can conflict on it. The
+  generator is the candidate tree's own, so a change to it is judged by itself, run under the verifier's cap; one
+  that fails is the entry's bounce, a reason of its own, not an integrator fault. `verify.sh` runs each generator's
+  `--check`, so the result is checked by the gate, not by the integrator alone. The derived regions are named in one
+  place, with their generators. This is the rule that removes those four bounces.
+- **An entry is checked against main whenever main moves**, not only at its turn: `git merge-tree --write-tree` per
+  queued entry, seconds each, and one that conflicts is bounced then. Under batching, Form already places every entry
+  up to `batch.max` against main, so this adds a check only for entries past it; on 2026-11-28 it would have bounced
+  the first pair 45 minutes sooner and the second pair no sooner.
+
 ### Outside this change
 A targeted rerun costs about 5 minutes early in the reactor and about 45 in `app`, set by one class; what the verify's
 time is made of is backlog/verify-time.md's.
 
-The exemption (docs-only entries landed without the suite) is queued, not yet on main; decision 9, the "every member
-exempt" row, `Verified`'s `exempt` and I2's exempt clause stand on it landing.
+The exemption (docs-only entries landed without the suite) is on main (5a0a6a39); decision 9, the "every member
+exempt" row, `Verified`'s `exempt` and I2's exempt clause build on it.
 
 ### Design (designer, 2026-11-28, on fed8c078 - the exemption - as if landed)
 

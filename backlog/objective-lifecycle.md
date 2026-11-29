@@ -120,7 +120,7 @@ claim given to `equivalence-reviewer` with the diff.
 What stays true has moved to `docs/` at landing, so a `landed` item holds only its field measure and history.
 
 ### The dispatcher's rows
-No model; under a file lock; before any start it creates `refs/dispatch/<key>` create-only, the key the event - the failed `Landing-Id` (one start
+No model; under a file lock; before any start it creates `refs/dispatch/<key>` create-only, the key the event - the failed or bounced `Landing-Id` (one start
 for an entry naming two items), an item's rework count, an item's question number - so one event never starts two
 sessions.
 
@@ -130,6 +130,8 @@ sessions.
 | in-progress | its entry failed, the first time | start triage: fix and resubmit |
 | in-progress | failed, the second time | start triage: diagnose and hand back |
 | in-progress | bounced | start a rebase; the third running is said, not started |
+| in-progress | its entries bounced twice running, the two naming a path in common (a resubmission is a new id; the item joins them) | say it once: that file is the fault, not the entry; then the rebase |
+| — | a bounced entry with no `Backlog-Item:` | nothing: its stream's, as today |
 | any | the queue halted | start nothing; say it once |
 | landed or gone | an entry failed for it | nothing: main wins |
 | — | a failed entry with no `Backlog-Item:` | nothing: its stream's, as today |

@@ -4,7 +4,10 @@ What the suite tests, where each test sits in the code's own hierarchy, and what
 adding a test, to find the level its rule belongs at and the tests already there.
 
 The tables are generated: `python -I tools/ops/test-map.py` rewrites each `generated` region from the source tree, and
-`--check` says whether they are current. The prose is not generated. The generator files a class into an area by its
+`--check` says whether they are current. A stream leaves the generated regions alone, since any two changes that
+rewrite them conflict there: they hold line and test counts, so nearly every code landing leaves them stale, and one
+docs-only commit regenerates them when no code landing is in flight, and at each refactor pass. The prose is not
+generated. The generator files a class into an area by its
 name or package (`AREAS` and `PACKAGES` in the script), and a test class under the area of its subject - the main class
 of the same name less its suffix - else of its name's prefix (`THEMES`), else of the highest-layer main class it names
 (a `?` in the appendix). A class names another when it imports it, names it fully qualified, or names it by its simple
