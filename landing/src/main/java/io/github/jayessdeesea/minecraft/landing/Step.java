@@ -1,6 +1,7 @@
 package io.github.jayessdeesea.minecraft.landing;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 /** The integrator's next step, as {@link Integrator#next} chooses it; the shell carries it out, then asks again. */
@@ -22,12 +23,18 @@ public sealed interface Step {
         }
     }
 
-    /** Attempt entry {@code id} again: {@code attempts} before it ended with no outcome - a crash, a timeout, main moved. */
-    record Reconcile(EntryId id, int attempts) implements Step {
-    }
-
-    /** Attempt entry {@code id}, the oldest request, for the first time. */
-    record Attempt(EntryId id) implements Step {
+    /**
+     * Form a batch of {@code members}, oldest first, and take it to its end: each candidate built on the one before,
+     * the {@code Batch} header and the members' {@code Attempt}s, then its probes, its landing or its charge. With
+     * {@code alone}, one entry gone alone, and why.
+     */
+    record Form(List<EntryId> members, Optional<String> alone) implements Step {
+        public Form {
+            members = List.copyOf(members);
+            if (members.isEmpty() || (alone.isPresent() && members.size() > 1)) {
+                throw new IllegalArgumentException("forming " + members + (alone.isPresent() ? " alone" : ""));
+            }
+        }
     }
 
     /** Nothing to do now: the queue is empty, or an integrator fault is being waited out {@code until}. */

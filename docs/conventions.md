@@ -156,7 +156,8 @@ tagged slow, `tools/ops/quick.sh`; the whole suite gates every landing of what r
 
 A change reaches main one way: through the landing queue (module `landing`). Work comes in streams - an idea, a
 watch's run - each in a session and a worktree of its own, serial within; streams meet only at the queue, which takes
-one entry at a time, the oldest first. The queue runs only from its installed jar (`C:/mc-state/landing/`), never from
+one entry at a time, the oldest first, each as a batch of one (`batch.max` in the config, the largest batch, is 1, and
+more is refused). The queue runs only from its installed jar (`C:/mc-state/landing/`), never from
 a worktree's own tree: a stale branch would bring its own gatekeeper.
 
 **To land**, from the stream's worktree: `sh tools/ops/commit.sh <message file> [--timeout <minutes>]` (on a branch
@@ -218,13 +219,17 @@ fetch's aside - halt the queue and fail no entry.
   every audit until then. The operator's.
 
 Where the queue's facts are, each with one writer: a request is the ref `refs/queue/<id>` (the submitter creates it,
-the integrator deletes it); attempts, verifies, failures, bounces, faults and halts are lines of
-`C:/mc-state/landing/journal.jsonl`, written only under the lock and kept whole; landed is a fact of main - the commit
-carries `Landing-Id: <id>` - and nothing is recorded after the push. An entry's state is computed from those
-(`landing.Entries.state`), never stored; a trailer on main wins. The running verify's progress is
-`verify-progress.json`, written by the lock's holder, there only while a verify runs; the last five verifies that passed
-are `verify-history.json`, written by the lock's holder after each `Verified` the suite gave. Both are witnesses: one that cannot be read
-is said once and the queue goes on without it.
+the integrator deletes it); batches, attempts, probes and their answers, verifies, failures, bounces, faults and halts
+are lines of `C:/mc-state/landing/journal.jsonl`, written only under the lock and kept whole - an entry's are its
+batch's `Batch`, its `Attempt`, the `Probe` of the whole suite and its `Probed`, then its `Verified` and the push, every
+fault from the `Batch` on naming the batch; landed is a fact of main - the commit carries `Landing-Id: <id>` - and
+nothing is recorded after the push. An entry's state is computed from those (`landing.Entries.state`), never stored; a
+trailer on main wins. A batch left open by a crash or a fault is not taken up again: the next pass forms its entry anew
+on main as it is then, so its tries and strikes are an entry's alone. `refs/landing/batch/<batch>` is the last batch's
+tip, set as it forms and gone when the next forms. The running verify's progress is `verify-progress.json`, naming its
+batch and members, written by the lock's holder, there only while a verify runs; the last five verifies that passed
+are `verify-history.json`, written by the lock's holder after each whole-suite pass. Both are witnesses: one that cannot
+be read is said once and the queue goes on without it.
 
 The invariants, K the commit of the journal's last `Cutover` (with none, the audit notes that I1 to I3 and I8's hook
 are not checked):
@@ -232,13 +237,14 @@ are not checked):
 | # | Invariant | Check |
 |---|---|---|
 | I1 | Main is linear | No commit in `K..origin/main` has two parents |
-| I2 | Every commit in `K..main` has exactly one `Landing-Id`, and the journal holds `Verified` for that id with that commit, or `Adopted` | The commit fixes its parent: verified on the main it landed on |
+| I2 | Every commit in `K..main` has exactly one `Landing-Id`, and the journal holds `Verified` for that id with that commit, or `Adopted`; the last commit of each batch's run on main had a whole-suite `Probed` pass, or every landed member of that batch is exempt | The commit fixes its parent: verified on the main it landed on; a `Verified` from before batches is held to the first clause |
 | I3 | No id is on two commits of main | Trailer scan |
 | I4 | At most one settled record an id; none for an id on main; no `Attempt` after a settled record | Journal fold |
 | I5 | Records of two integrator runs never interleave | Each record carries its run's token |
 | I6 | Main is never rewound | Each `SeenMain` is an ancestor of the next |
 | I7 | `refs/queue/*` are the unsettled ids; with the lock free and no halt, no ref sits 30 minutes with nothing journaled | Refs against the fold |
 | I8 | The pre-push hook is installed with the installed hash; the jar's last `landing/` change is main's | File hash; `git log -1 <landing.args's jar> -- landing` |
+| I9 | A batch's records are its own: every `Attempt` naming it is of a member its header lists, in order; every `Probe` names a candidate of the batch last formed; no record names a batch after a later `Batch`; `refs/landing/batch/*` is at most the last batch's | Journal fold; the refs only while no integrator is mid-step |
 
 A change under `landing/` takes effect at a reinstall (`tools/ops/install-landing.sh`), not when it lands: I8 says so
 until then. A reinstall never waits: the install writes `landing-<sha>.jar` beside the others and replaces

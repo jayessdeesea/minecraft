@@ -2,11 +2,13 @@ package io.github.jayessdeesea.minecraft.landing.shell;
 
 import io.github.jayessdeesea.minecraft.landing.Audit;
 import io.github.jayessdeesea.minecraft.landing.Commit;
+import io.github.jayessdeesea.minecraft.landing.EntryId;
 import io.github.jayessdeesea.minecraft.landing.InstalledJar;
 import io.github.jayessdeesea.minecraft.landing.JournalRecord;
 import io.github.jayessdeesea.minecraft.landing.Landings;
 import io.github.jayessdeesea.minecraft.landing.Main;
 import io.github.jayessdeesea.minecraft.landing.MainReads;
+import io.github.jayessdeesea.minecraft.landing.Policy;
 import io.github.jayessdeesea.minecraft.landing.Sha;
 import io.github.jayessdeesea.minecraft.landing.Snapshot;
 
@@ -19,10 +21,14 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * What the pure core decides over, gathered from git and the journal: the integrator's snapshot after a fetch, and the
@@ -32,6 +38,8 @@ public final class Gather {
 
     static final String QUEUE = "refs/queue/";
     static final String WITHDRAW = "refs/queue-withdraw/";
+    /** A batch's tip, set as it forms and gone when the next forms: it keeps every candidate of the batch reachable. */
+    static final String BATCH = "refs/landing/batch/";
 
     private final Git git;
     private final String remote;
@@ -86,12 +94,28 @@ public final class Gather {
         return Landings.of(git.log(tip.value()));
     }
 
-    /** The integrator's snapshot; only after a fetch that worked. */
-    public Snapshot snapshot(List<JournalRecord> journal) {
-        return snapshot(journal, mainTip());
+    /**
+     * The integrator's snapshot, only after a fetch that worked: with the paths each queued request changes on its
+     * base, a move as both its names, which say who goes alone or needs no verify - two git calls a request. A request
+     * with no parent changes nothing here: forming bounces it. Under a largest batch of 1 no member is ever stacked
+     * behind another, so who goes alone changes no pick: no path is read, and no git call is added to a pass.
+     */
+    public Snapshot forming(List<JournalRecord> journal, Policy policy) {
+        Snapshot seen = snapshot(journal, mainTip());
+        if (policy.max() == 1) {
+            return seen;
+        }
+        Map<EntryId, Set<String>> changed = new HashMap<>();
+        for (EntryId id : seen.queued()) {
+            Optional<Commit> request = git.commit(QUEUE + id).filter(c -> !c.parents().isEmpty());
+            request.ifPresent(c -> changed.put(id, Arrays.stream(git.ok("diff", "--name-only", "--no-renames", "-z",
+                    c.parents().getFirst().value(), c.sha().value()).split("\u0000")).filter(p -> !p.isEmpty())
+                    .collect(Collectors.toSet())));
+        }
+        return new Snapshot(seen.journal(), seen.landed(), seen.queued(), seen.withdrawals(), seen.now(), changed);
     }
 
-    /** The same, main read at {@code tip} already. */
+    /** A waiter's snapshot, main read at {@code tip} already: no paths, since it reads only a halt or a back-off. */
     public Snapshot snapshot(List<JournalRecord> journal, Sha tip) {
         return new Snapshot(journal, landings(tip), git.refs(QUEUE), git.refs(WITHDRAW), clock.instant());
     }
@@ -111,7 +135,7 @@ public final class Gather {
         List<String> strays = new java.util.ArrayList<>(git.strays(QUEUE));
         strays.addAll(git.strays(WITHDRAW));
         return new Audit.Input(journal, new Main(tip, k, sinceK), landings(tip), git.refs(QUEUE), confirmed,
-                noIntegratorMidStep, clock.instant(), install(config, tip), strays);
+                noIntegratorMidStep, clock.instant(), install(config, tip), strays, git.names(BATCH));
     }
 
     /**

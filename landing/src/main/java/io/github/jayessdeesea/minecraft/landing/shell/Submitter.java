@@ -13,6 +13,7 @@ import io.github.jayessdeesea.minecraft.landing.Reinstall;
 import io.github.jayessdeesea.minecraft.landing.Sha;
 import io.github.jayessdeesea.minecraft.landing.Snapshot;
 import io.github.jayessdeesea.minecraft.landing.Step;
+import io.github.jayessdeesea.minecraft.landing.Policy;
 import io.github.jayessdeesea.minecraft.landing.Waiting;
 
 import java.io.IOException;
@@ -61,11 +62,14 @@ public final class Submitter {
     private final Duration feedback;
     private final Optional<Path> own;
     private final Path args;
+    private final Policy policy;
     private final ObjectMapper json = new ObjectMapper();
 
     /** {@code own} the jar this process runs from, none from a classes directory; {@code args} the installed one's file. */
     public Submitter(Git git, String remote, Journal journal, Poke poke, Sleeper sleeper, Clock clock, RandomGenerator random,
-                     Duration poll, PrintStream out, WatchFiles progress, Duration feedback, Optional<Path> own, Path args) {
+                     Duration poll, PrintStream out, WatchFiles progress, Duration feedback, Optional<Path> own, Path args,
+                     Policy policy) {
+        this.policy = policy;
         this.git = git;
         this.gather = new Gather(git, remote, clock, sleeper, poll, out);
         this.remote = remote;
@@ -255,10 +259,10 @@ public final class Submitter {
         List<EntryId> ahead = List.of();
         if (state instanceof EntryState.Queued) {
             Snapshot snapshot = gather.snapshot(records, tip);
-            next = Optional.of(Integrator.next(snapshot));
+            next = Optional.of(Integrator.next(snapshot, policy));
             ahead = snapshot.queued().stream().filter(q -> q.compareTo(id) < 0).sorted().toList();
         }
-        return Waiting.line(id, state, records, progress.readProgress(), next, ahead, clock.instant());
+        return Waiting.line(id, state, records, progress.readProgress(), next, ahead, policy.max(), clock.instant());
     }
 
     /**

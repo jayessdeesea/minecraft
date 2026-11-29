@@ -1,6 +1,7 @@
 package io.github.jayessdeesea.minecraft.landing.shell;
 
 import io.github.jayessdeesea.minecraft.landing.Integrator;
+import io.github.jayessdeesea.minecraft.landing.Policy;
 import io.github.jayessdeesea.minecraft.landing.VerifyWatch;
 
 import java.io.IOException;
@@ -48,12 +49,14 @@ import java.util.Properties;
  * @param verifyProgress   the running verify's progress for waiters ({@code verify.progress}), there only while one runs
  * @param verifyHistory    the last five verifies that passed ({@code verify.history}), for the estimate and the cap
  * @param feedback         how often a waiter says where its entry is when nothing has changed ({@code feedback.seconds})
+ * @param policy           the operator's decisions on batching: the largest batch ({@code batch.max}, 1 - every batch
+ *                         one entry, which is all the shell forms yet; more is refused), and the flake confirm, off
  */
 public record Config(Path repo, String remote, Path worktree, Path journal, Path lock, List<String> verify,
                      VerifyWatch.Limits verifyLimits, Path verifyLog, List<String> poke, Duration poll, Optional<Path> hook,
                      String hookHash, Path args, String committerName, String committerEmail,
                      Duration gitTimeout, Duration gitRemoteTimeout, Duration runBudget, List<Path> toolPath, Path verifyProgress,
-                     Path verifyHistory, Duration feedback) {
+                     Path verifyHistory, Duration feedback, Policy policy) {
 
     public Config {
         verify = List.copyOf(verify);
@@ -125,7 +128,20 @@ public record Config(Path repo, String remote, Path worktree, Path journal, Path
                         : Path.of(p.getProperty("verify.progress")),
                 p.getProperty("verify.history") == null ? home.resolve("verify-history.json")
                         : Path.of(p.getProperty("verify.history")),
-                Duration.ofSeconds(Long.parseLong(p.getProperty("feedback.seconds", "60"))));
+                Duration.ofSeconds(Long.parseLong(p.getProperty("feedback.seconds", "60"))),
+                policy(Integer.parseInt(p.getProperty("batch.max", "1").strip())));
+    }
+
+    /**
+     * The policy for a largest batch of {@code max}, the confirm off: a batch of more than one has no held member,
+     * bisect or charge to come to yet (backlog/landing-batches.md, commit 6), so one is refused, not formed.
+     */
+    static Policy policy(int max) {
+        if (max != 1) {
+            throw new IllegalArgumentException("batch.max " + max + ": only 1 is wired - batches of more than one are "
+                    + "backlog/landing-batches.md's commit 6");
+        }
+        return new Policy(max, false);
     }
 
     /** The cap's floor, {@code verify.timeout.minutes}: what a verify may run with no history to raise it. */

@@ -8,6 +8,7 @@ import io.github.jayessdeesea.minecraft.landing.ExitCode;
 import io.github.jayessdeesea.minecraft.landing.Integrator;
 import io.github.jayessdeesea.minecraft.landing.JournalCodec;
 import io.github.jayessdeesea.minecraft.landing.JournalRecord;
+import io.github.jayessdeesea.minecraft.landing.MayPush;
 import io.github.jayessdeesea.minecraft.landing.RunToken;
 import io.github.jayessdeesea.minecraft.landing.Sha;
 
@@ -263,7 +264,8 @@ public final class Landing {
 
     private Submitter submitter(Git git) {
         return new Submitter(git, config.remote(), journal, poke, sleeper, clock, random, config.poll(), out,
-                new WatchFiles(config.verifyProgress(), config.verifyHistory(), out), config.feedback(), own, config.args());
+                new WatchFiles(config.verifyProgress(), config.verifyHistory(), out), config.feedback(), own, config.args(),
+                config.policy());
     }
 
     /**
@@ -383,8 +385,9 @@ public final class Landing {
     }
 
     /**
-     * The pre-push hook's question: an update of main may go only while an integrator holds the lock and the journal's
-     * last record is Verified for that sha on that parent. 0 yes, 1 no.
+     * The pre-push hook's question: an update of main may go only while an integrator holds the lock and the journal
+     * ends in the Verifieds of one batch's every member, pushing its last onto its base ({@link MayPush#allows}). 0 yes,
+     * 1 no.
      */
     private int mayPush(Sha sha, Sha remoteSha) {
         Optional<IntegratorLock.Held> held = lock.tryAcquire();
@@ -393,9 +396,7 @@ public final class Landing {
             out.println("refused: no integrator holds the lock - land through the queue (landing land <message file>)");
             return ExitCode.REFUSED;
         }
-        List<JournalRecord> records = journal.read();
-        boolean verified = !records.isEmpty() && records.getLast() instanceof JournalRecord.Verified v
-                && v.candidate().equals(sha) && v.parent().equals(remoteSha);
+        boolean verified = MayPush.allows(journal.read(), sha, remoteSha);
         if (!verified) {
             out.println("refused: " + sha + " on " + remoteSha + " is not the candidate last verified");
         }

@@ -136,7 +136,8 @@ final class ScratchRepo {
         return new Config(a, "origin", landingTree, state.resolve("journal.jsonl"), state.resolve("integrator.lock"),
                 verifyCommand.orElse(List.of("sh", script.toString())), verifyLimits, state.resolve("verify.log"), List.of(), poll,
                 Optional.of(hook), sha256(hook), state.resolve("landing.args"), "landing", "landing@localhost", gitTimeout, gitTimeout, runBudget,
-                List.of(), state.resolve("verify-progress.json"), state.resolve("verify-history.json"), feedback);
+                List.of(), state.resolve("verify-progress.json"), state.resolve("verify-history.json"), feedback,
+                new io.github.jayessdeesea.minecraft.landing.Policy(1, false));
     }
 
     /** How often a waiter says where its entry is when nothing has changed. */

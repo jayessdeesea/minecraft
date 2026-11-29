@@ -65,7 +65,11 @@ public final class WatchCodec {
 
     public String write(VerifyProgress p) {
         ObjectNode root = json.createObjectNode();
-        root.put("id", p.id().value());
+        // "id", the member verified - the last of those the probe holds - is what a reader from before batches needs
+        root.put("id", p.members().getLast().value());
+        p.batch().ifPresent(b -> root.put("batch", b.value()));
+        ArrayNode members = root.putArray("members");
+        p.members().forEach(m -> members.add(m.value()));
         root.put("candidate", p.candidate().value());
         root.put("started", p.started().toString());
         root.put("at", p.at().toString());
@@ -99,7 +103,17 @@ public final class WatchCodec {
                     need(e, "percent").asInt(), millis(need(e, "leftMillis")),
                     Optional.ofNullable(e.get("overMillis")).map(WatchCodec::millis), millis(need(e, "expectedMillis")),
                     need(e, "passes").asInt(), need(e, "classes").asInt()));
-            return new VerifyProgress(EntryId.parse(need(root, "id").asText()), Sha.parse(need(root, "candidate").asText()),
+            // a file from before batches names its one entry by "id": a batch of one, with no batch id
+            List<EntryId> members = new ArrayList<>();
+            if (root.hasNonNull("members")) {
+                need(root, "members").forEach(m -> members.add(EntryId.parse(m.asText())));
+            } else {
+                members.add(EntryId.parse(need(root, "id").asText()));
+            }
+            Optional<BatchId> batch = Optional.ofNullable(root.get("batch")).filter(b -> !b.isNull())
+                    .map(b -> BatchId.parse(b.asText()));
+            return new VerifyProgress(batch, members,
+                    Sha.parse(need(root, "candidate").asText()),
                     Instant.parse(need(root, "started").asText()), Instant.parse(need(root, "at").asText()),
                     Instant.parse(need(root, "lastGrew").asText()), need(root, "logBytes").asLong(),
                     millis(need(root, "stallMillis")), millis(need(root, "capMillis")),

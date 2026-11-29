@@ -3,6 +3,7 @@ package io.github.jayessdeesea.minecraft.landing;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,23 +46,31 @@ public final class Audit {
      * What the audit reads: the whole journal; main since its K, for I1 to I3; where entries landed, from all of main,
      * for I4 and I7; the request refs; the ancestry the shell confirmed of {@link #questions}; whether no integrator is
      * mid-step - false for a watch that finds the lock held, true for the integrator's own audit or with the lock
-     * free; the time; the install; and the refs under {@code refs/queue/} and {@code refs/queue-withdraw/} that name no
-     * entry, which every run skips.
+     * free; the time; the install; the refs under {@code refs/queue/} and {@code refs/queue-withdraw/} that name no
+     * entry, which every run skips; and the names under {@code refs/landing/batch/}, for I9.
      */
     public record Input(List<JournalRecord> journal, Main sinceCutover, Landings landed, Set<EntryId> queued,
                         Set<Edge> ancestors, boolean noIntegratorMidStep, Instant now, Install install,
-                        List<String> strayRefs) {
+                        List<String> strayRefs, List<String> batchRefs) {
         public Input {
             journal = List.copyOf(journal);
             queued = Set.copyOf(queued);
             ancestors = Set.copyOf(ancestors);
             strayRefs = List.copyOf(strayRefs);
+            batchRefs = List.copyOf(batchRefs);
         }
 
-        /** With no stray refs. */
+        /** With no stray refs and no batch refs. */
         public Input(List<JournalRecord> journal, Main sinceCutover, Landings landed, Set<EntryId> queued,
                      Set<Edge> ancestors, boolean noIntegratorMidStep, Instant now, Install install) {
-            this(journal, sinceCutover, landed, queued, ancestors, noIntegratorMidStep, now, install, List.of());
+            this(journal, sinceCutover, landed, queued, ancestors, noIntegratorMidStep, now, install, List.of(), List.of());
+        }
+
+        /** With no batch refs. */
+        public Input(List<JournalRecord> journal, Main sinceCutover, Landings landed, Set<EntryId> queued,
+                     Set<Edge> ancestors, boolean noIntegratorMidStep, Instant now, Install install,
+                     List<String> strayRefs) {
+            this(journal, sinceCutover, landed, queued, ancestors, noIntegratorMidStep, now, install, strayRefs, List.of());
         }
     }
 
@@ -73,7 +82,7 @@ public final class Audit {
         }
     }
 
-    /** One invariant broken - "I1" to "I8", or "HALTED" for a halt in force - and where. */
+    /** One invariant broken - "I1" to "I9", or "HALTED" for a halt in force - and where. */
     public record Violation(String invariant, String detail) {
         @Override
         public String toString() {
@@ -132,6 +141,7 @@ public final class Audit {
         neverRewound(in, found);
         refsAreTheUnsettled(in, byEntry, found, notes);
         installed(in, k.isPresent(), found);
+        batchesApart(in, found);
         if (in.journal().size() > COMPACT_PAST) {
             notes.add("the journal holds " + in.journal().size() + " records, past " + COMPACT_PAST + ": compact it");
         }
@@ -144,17 +154,27 @@ public final class Audit {
                 .forEach(c -> found.add(new Violation("I1", "merge commit " + c.sha() + " on main")));
     }
 
-    /** I2: every commit lands exactly one id, verified as that very commit - so on that parent - or is adopted. */
+    /**
+     * I2: every commit lands exactly one id, verified as that very commit - so on that parent - or is adopted; and the
+     * last commit of each batch's run on main had a whole-suite pass, or every member of the batch that landed is
+     * exempt. A Verified in no batch - every one written before batches - is held to the first clause alone.
+     */
     private static void landedVerified(Input in, List<Violation> found) {
         Set<Sha> adopted = new HashSet<>();
         Set<String> verified = new HashSet<>();
+        Map<String, JournalRecord.Verified> batched = new HashMap<>();
         for (JournalRecord record : in.journal()) {
             if (record instanceof JournalRecord.Adopted a) {
                 adopted.add(a.sha());
             } else if (record instanceof JournalRecord.Verified v) {
                 verified.add(v.id() + " " + v.candidate());
+                if (v.batch() != null) {
+                    batched.put(v.id() + " " + v.candidate(), v);
+                }
             }
         }
+        Map<BatchId, Commit> lastOnMain = new LinkedHashMap<>();
+        Map<BatchId, Boolean> exempt = new HashMap<>();
         for (Commit commit : in.sinceCutover().commits()) {
             if (adopted.contains(commit.sha())) {
                 continue;
@@ -173,6 +193,94 @@ public final class Audit {
             }
             if (!verified.contains(id + " " + commit.sha())) {
                 found.add(new Violation("I2", commit.sha() + " lands " + id + " with no Verified record for that commit"));
+            }
+            JournalRecord.Verified v = batched.get(id + " " + commit.sha());
+            if (v != null) {
+                lastOnMain.put(v.batch(), commit);
+                exempt.merge(v.batch(), v.exempt() != null, Boolean::logicalAnd);
+            }
+        }
+        Set<String> passed = wholePasses(in.journal());
+        lastOnMain.forEach((batch, commit) -> {
+            if (!exempt.get(batch) && !passed.contains(batch + " " + commit.sha())) {
+                found.add(new Violation("I2", commit.sha() + " ends batch " + batch + "'s run on main with no whole-suite "
+                        + "pass, and not every member of it that landed is exempt"));
+            }
+        });
+    }
+
+    /** Each batch's candidates that passed the whole suite: a whole Probe of one answered by a passed Probed. */
+    private static Set<String> wholePasses(List<JournalRecord> journal) {
+        Set<String> passed = new HashSet<>();
+        for (BatchLog batch : Batches.of(journal)) {
+            List<JournalRecord> records = batch.records();
+            for (int i = 0; i + 1 < records.size(); i++) {
+                if (batch.id().isPresent() && records.get(i) instanceof JournalRecord.Probe p && p.scope() == Scope.WHOLE
+                        && records.get(i + 1) instanceof JournalRecord.Probed answer && answer.passed()) {
+                    passed.add(batch.id().get() + " " + p.candidate());
+                }
+            }
+        }
+        return passed;
+    }
+
+    /**
+     * I9: a batch's records are its own and batches never interleave - every Attempt naming a batch is of a member its
+     * header lists, in the header's order; every Probe names a candidate of the batch last formed; no record names a
+     * batch once a later one is formed; and, read while no integrator is mid-step - a watch reads the journal and the
+     * refs at two moments - {@code refs/landing/batch/*} is at most the last batch's.
+     */
+    private static void batchesApart(Input in, List<Violation> found) {
+        Map<BatchId, JournalRecord.Batch> headers = new HashMap<>();
+        Map<BatchId, Integer> attempted = new HashMap<>();
+        Set<BatchId> over = new HashSet<>();
+        JournalRecord.Batch last = null;
+        for (JournalRecord record : in.journal()) {
+            record.inBatch().filter(over::contains).ifPresent(b -> found.add(new Violation("I9", record.getClass()
+                    .getSimpleName() + " at " + record.at() + " names batch " + b + " after a later batch was formed")));
+            switch (record) {
+                case JournalRecord.Batch b -> {
+                    if (last != null) {
+                        over.add(last.batch());
+                    }
+                    last = b;
+                    headers.put(b.batch(), b);
+                }
+                case JournalRecord.Attempt a when a.batch() != null -> {
+                    JournalRecord.Batch header = headers.get(a.batch());
+                    int k = attempted.merge(a.batch(), 1, Integer::sum) - 1;
+                    if (header == null) {
+                        found.add(new Violation("I9", "the Attempt of " + a.id() + " names batch " + a.batch()
+                                + ", never formed"));
+                    } else if (k >= header.members().size() || !header.members().get(k).id().equals(a.id())
+                            || !header.members().get(k).candidate().equals(a.candidate())
+                            || !header.members().get(k).parent().equals(a.parent())) {
+                        found.add(new Violation("I9", "the Attempt of " + a.id() + " as " + a.candidate() + " on "
+                                + a.parent() + " is not member " + (k + 1) + " of batch " + a.batch() + " as formed"));
+                    }
+                }
+                case JournalRecord.Probe p -> {
+                    if (last == null || last.members().stream().noneMatch(m -> m.candidate().equals(p.candidate()))) {
+                        found.add(new Violation("I9", "the Probe of " + p.candidate() + " at " + p.at() + " names no "
+                                + "candidate of the batch last formed"));
+                    }
+                }
+                default -> {
+                }
+            }
+        }
+        if (!in.noIntegratorMidStep()) {
+            return;
+        }
+        for (String name : in.batchRefs()) {
+            Optional<BatchId> batch;
+            try {
+                batch = Optional.of(BatchId.parse(name));
+            } catch (IllegalArgumentException e) {
+                batch = Optional.empty();
+            }
+            if (batch.isEmpty() || last == null || !batch.get().equals(last.batch())) {
+                found.add(new Violation("I9", "refs/landing/batch/" + name + " is not the last batch's"));
             }
         }
     }

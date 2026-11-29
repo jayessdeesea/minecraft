@@ -320,7 +320,8 @@ class IntegratorTest {
     @MethodSource("table")
     void theNextStep(java.util.List<JournalRecord> journal, Landings landed, Set<EntryId> queued, Set<EntryId> withdrawn,
                      int minutes, String expected) {
-        assertEquals(expected, line(Integrator.next(new Snapshot(journal, landed, queued, withdrawn, at(minutes)))));
+        assertEquals(expected, line(Integrator.next(new Snapshot(journal, landed, queued, withdrawn, at(minutes)),
+                new Policy(1, false)), journal, landed));
     }
 
     private static Set<EntryId> ids(int... ns) {
@@ -341,13 +342,22 @@ class IntegratorTest {
         return IntStream.range(0, n).mapToObj(i -> fault(FETCH_FAILED, 10 * i)).toArray(JournalRecord[]::new);
     }
 
-    private static String line(Step step) {
+    /**
+     * The step in the words it had before batches, at a largest batch of 1: forming a batch of one is attempting its
+     * entry again when it has attempts with no outcome, and attempting it for the first time otherwise.
+     */
+    private static String line(Step step, java.util.List<JournalRecord> journal, Landings landed) {
         return switch (step) {
             case Step.Halt h -> "Halt" + (h.record() ? ", written" : "");
             case Step.Settle s -> "Settle " + number(s.id()) + " " + EntriesTest.line(s.outcome())
                     + (s.record() ? ", written" : "");
-            case Step.Reconcile r -> "Reconcile " + number(r.id()) + " after " + r.attempts();
-            case Step.Attempt a -> "Attempt " + number(a.id());
+            case Step.Form f when f.members().size() == 1 && f.alone().isEmpty() -> {
+                EntryId id = f.members().getFirst();
+                yield Entries.state(id, journal, landed) instanceof EntryState.Verifying v
+                        ? "Reconcile " + number(id) + " after " + v.attempts() : "Attempt " + number(id);
+            }
+            case Step.Form f -> "Form " + f.members().stream().map(m -> String.valueOf(number(m))).toList()
+                    + f.alone().map(a -> " alone: " + a).orElse("");
             case Step.Idle i -> "Idle" + i.until().map(t -> " until " + clock(t)).orElse("");
         };
     }

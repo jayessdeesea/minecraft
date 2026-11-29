@@ -212,10 +212,27 @@ line that reproduces the culprit (`git checkout <candidate>` and the Maven comma
 culprit's waiting `land` exits 1 and names it; for a waiter gone, a flake or a batch with no verdict, `landing audit`
 notes each of the last 24 hours, which the garrison watch reads each pass.
 
+#### What commit 6 on must honour of the wiring (commit 5, review 2026-11-29)
+Every entry now goes the batch path as a batch of one, at `batch.max=1` (`Config` refuses any other value) and the
+confirm off; the shell is `IntegratorRun`, its crash points `Steps` 11-13.
+- An open batch is formed again on the next pass, not resumed through `Culprit.next`: resuming would write no new
+  `Attempt` for a probe again, a land again or a refused push, and tries and the waiter's "attempt N" would fall below
+  today's. Within a pass `Culprit.next` drives it. Commit 6 needs real resume for batches of more than one, and must
+  replace the rule that an entry already attempted is formed first and alone.
+- `Gather.forming` computes each queued entry's paths only above `batch.max=1`, so at 1 the `Batch` header's `alone`
+  is empty; commit 6 derives it there.
+- A batch of one's `Failed.detail` is today's text (the red `Probed`'s error lines); a batch of more than one takes
+  `Culprit`'s wording.
+- `verify-progress.json` keeps `"id"` (the batch's last member) beside `batch` and `members`, so a jar from before
+  reads it; the reader takes a file with `"id"` alone as a batch of one.
+- `Culprit.next` throws on a probe the current policy would not ask, so turning the confirm on (commit 7) must not
+  read older batches through it.
+- A batch's `Fault` with no entry still has no reader (decision 10, above).
+- Probe logs under `probes/<batch>` are not kept yet (commit 8).
+
 #### Commits, each landing through the queue and taking effect at a reinstall
 | # | Commit | Size | Risk |
 |---|---|---|---|
-| 5 | The shell wired at `batch.max=1` with the confirm off, which is what keeps outcomes as today; journal lines new; `mayPush`, `Waiting`, `VerifyProgress`, I2 and I9 | ~600 | the risky one: crash points; top-model review, one live landing as canary |
 | 6 | Batches of more than one: held, bisect, charge, no verdict going alone; docs | ~200 + ~500 scenario tests | |
 | 7 | The flake confirm and its record | ~150 | |
 | 8 | Triage: `landing state`, `refs/landing/failed`, audit notes, pruning | ~200 | |
@@ -230,14 +247,16 @@ notes each of the last 24 hours, which the garrison watch reads each pass.
 - How much of `QueueTest`, `CrashTest`, `Amendment2Test` and `ReviewRowsTest` asserts journal shapes commit 5 changes.
 
 ## Proven
-1. not proven: the shell is not wired (commit 5); the decisions' rows are `FormingTest`, `StackingTest`, `CulpritTest`
-   and `MayPushTest`.
+1. not proven: batches of more than one are commit 6's; at a batch of one the rows are `BatchOfOneTest`,
+   `BatchFormingTest` and `CrashTest`, the decisions' `FormingTest`, `StackingTest`, `CulpritTest` and `MayPushTest`.
 2. not proven: as 1; `CulpritTest`'s bisect and charge rows.
-3. not proven: I2 and I9 are commit 5's.
+3. I2 and I9: `BatchAuditTest`.
 
 ## In the field
-none yet: commits 1-4 change nothing the queue does; the rows (landings a whole-suite verify, culprits charged) are
-written with commit 5, which wires the shell.
+| What | Where | Seen when | By | Seen |
+|---|---|---|---|---|
+| A landing through the wired shell (the canary): `Batch`, `Attempt`, `Probe`, `Probed`, `Verified` with its batch in the journal, the entry on main, exit 0 | `journal.jsonl`, the waiter's exit | the first landing after the install that follows commit 5 | the next landing after the reinstall | - |
+| `landing audit` clean with I2 and I9 | `landing audit` | after that landing | the same | - |
 
 ## History
 - 2026-11-28 taken up by claude/suspicious-poincare-18081a for commits 1-4.
@@ -246,3 +265,6 @@ written with commit 5, which wires the shell.
 - 2026-11-29 commit 3 (the pure decisions) submission 1, from 5fdabe82.
 - 2026-11-29 commit 3 landed eedd83c6.
 - 2026-11-29 commit 4 (`verify.sh` scopes, `Verifier.run` takes an environment) submission 1.
+- 2026-11-29 commit 4 landed df16eadc; the install after it printed "pruned landing.jar" (decision 11 met).
+- 2026-11-29 commit 5 (the shell wired at `batch.max=1`) taken up, the operator's "Start commit 5".
+- 2026-11-29 commit 5 submission 1, reviewed twice (round 1: 2 confirmed, 1 plausible, fixed; round 2 held).

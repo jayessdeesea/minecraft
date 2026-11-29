@@ -3,9 +3,11 @@ package io.github.jayessdeesea.minecraft.landing;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Which queued entries the next batch stacks (backlog/landing-batches.md, recommendations 1, 7 and 9): oldest first, up
@@ -63,5 +65,48 @@ public final class Forming {
             members.add(q.id());
         }
         return new Pick.Stack(members, Optional.empty());
+    }
+
+    /**
+     * The entries that must go alone, and why, for {@link #pick}: one whose last batch, of more than one, came to no
+     * verdict; one whose last two batches running were flakes; and one whose request {@code changed} the gate. Each
+     * batch is read by its own records alone, as if main were still its base, since main moving under a batch says
+     * nothing of its members.
+     */
+    public static Map<EntryId, String> alone(List<BatchLog> batches, Landings landed, Policy policy,
+                                             Map<EntryId, Set<String>> changed) {
+        Map<EntryId, List<Culprit.Ending>> endings = new HashMap<>();
+        for (BatchLog batch : batches) {
+            boolean flaked = batch.records().stream().anyMatch(r -> r instanceof JournalRecord.Flake);
+            Optional<Culprit.Ending> ending = batch.size() == 1 && !flaked ? Optional.empty()
+                    : Optional.of(Culprit.next(batch, landed, batch.base(), policy))
+                    .filter(n -> n instanceof Culprit.Next.Over).map(n -> ((Culprit.Next.Over) n).ending());
+            batch.members().forEach(m -> endings.computeIfAbsent(m.id(), k -> new ArrayList<>())
+                    .add(ending.orElse(Culprit.Ending.AGAIN)));
+        }
+        Map<EntryId, String> alone = new HashMap<>();
+        endings.forEach((id, theirs) -> {
+            if (theirs.getLast() == Culprit.Ending.ALONE) {
+                alone.put(id, "in a probe with no verdict");
+            } else if (theirs.size() > 1 && theirs.getLast() == Culprit.Ending.FLAKE
+                    && theirs.get(theirs.size() - 2) == Culprit.Ending.FLAKE) {
+                alone.put(id, "in two flake batches running");
+            }
+        });
+        changed.forEach((id, paths) -> gate(paths).ifPresent(why -> alone.putIfAbsent(id, why)));
+        return alone;
+    }
+
+    /**
+     * Why a change to {@code paths} goes alone, if it does: it changes the gate - {@code tools/ops/verify.sh}, a
+     * {@code pom.xml} or a {@code junit-platform.properties} - which is then judged by itself.
+     */
+    public static Optional<String> gate(Collection<String> paths) {
+        return paths.stream().filter(Forming::gates).sorted().findFirst().map(p -> "changes the gate: " + p);
+    }
+
+    private static boolean gates(String path) {
+        String name = path.substring(path.lastIndexOf('/') + 1);
+        return path.equals("tools/ops/verify.sh") || name.equals("pom.xml") || name.equals("junit-platform.properties");
     }
 }

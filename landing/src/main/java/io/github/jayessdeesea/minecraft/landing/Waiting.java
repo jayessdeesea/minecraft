@@ -33,10 +33,12 @@ public final class Waiting {
     /**
      * The entry's line. {@code next} and {@code ahead} - the integrator's next step and the requests older than this
      * one - are read only while it is queued; {@code progress} is the running verify's, whoever's it is, and is said of
-     * this entry only if it is this entry's, of the one ahead only if it is one of {@code ahead}'s.
+     * this entry only if its batch holds it, of the ones ahead only if its batch holds one of {@code ahead}. The time
+     * this one has to wait counts the batches ahead of its own, of {@code max} at most each: the running one's time
+     * left, then a whole verify for each batch the rest ahead fill, and one for its own.
      */
     public static Said line(EntryId id, EntryState state, List<JournalRecord> journal, Optional<VerifyProgress> progress,
-                            Optional<Step> next, List<EntryId> ahead, Instant now) {
+                            Optional<Step> next, List<EntryId> ahead, int max, Instant now) {
         if (state.settled()) {
             return new Said("settled", id + " settled: " + state);
         }
@@ -49,7 +51,7 @@ public final class Waiting {
             return new Said("fault " + f.kind() + " " + f.at(), id + " [Fault] " + f.kind() + ": " + f.detail() + strikes(id, f,
                     journal));
         }
-        Optional<VerifyProgress> mine = progress.filter(p -> p.id().equals(id));
+        Optional<VerifyProgress> mine = progress.filter(p -> p.of(id));
         if (state instanceof EntryState.Verifying v) {
             if (mine.isEmpty()) {
                 Instant since = journal.stream().filter(r -> r instanceof JournalRecord.Attempt && Entries.about(r, id))
@@ -73,16 +75,19 @@ public final class Waiting {
         if (!ahead.isEmpty()) {
             String text = queued + ", " + ahead.size() + " ahead";
             String key = "queued " + ahead.size() + " ahead";
-            // only a verify of an entry ahead is the one ahead: a file of any other is no one's
-            Optional<VerifyProgress> theirs = progress.filter(p -> ahead.contains(p.id()));
+            // only a verify of a batch holding an entry ahead is the one ahead: a file of any other is no one's
+            Optional<VerifyProgress> theirs = progress.filter(p -> p.members().stream().anyMatch(ahead::contains));
             if (theirs.isPresent()) {
                 VerifyProgress p = theirs.get();
                 Duration looked = Duration.between(p.at(), now);
                 boolean lookedSaid = looked.compareTo(LOOKED) > 0;
+                long rest = ahead.stream().filter(a -> !p.of(a)).count();
+                long batches = rest / max + 1;
                 key += " " + p.maven().where() + (lookedSaid ? " unlooked" : "");
-                text += ": " + p.id() + " verifying " + Span.of(Duration.between(p.started(), now)) + ", " + p.estimate()
+                text += ": " + String.join(", ", p.members().stream().map(EntryId::value).toList()) + " verifying "
+                        + Span.of(Duration.between(p.started(), now)) + ", " + p.estimate()
                         .map(e -> e.words() + " - " + p.maven().where() + "; this one about "
-                                + Span.about(e.left().plus(e.expected().multipliedBy(ahead.size()))))
+                                + Span.about(e.left().plus(e.expected().multipliedBy(batches))))
                         .orElse(p.maven().words())
                         + (lookedSaid ? unlooked(looked) : "");
             }

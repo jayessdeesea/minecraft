@@ -254,6 +254,11 @@ public final class Git {
         return refNames(prefix).stream().filter(ref -> entry(ref.substring(prefix.length())).isEmpty()).toList();
     }
 
+    /** The names under {@code prefix} ({@code refs/landing/batch/}) of the refs there, the prefix taken off. */
+    public List<String> names(String prefix) {
+        return refNames(prefix).stream().map(ref -> ref.substring(prefix.length())).toList();
+    }
+
     private List<String> refNames(String prefix) {
         return ok("for-each-ref", "--format=%(refname)", prefix).lines().filter(ref -> !ref.isBlank()).toList();
     }

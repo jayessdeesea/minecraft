@@ -1,6 +1,10 @@
 package io.github.jayessdeesea.minecraft.landing.shell;
 
+import io.github.jayessdeesea.minecraft.landing.BatchId;
+import io.github.jayessdeesea.minecraft.landing.BatchLog;
+import io.github.jayessdeesea.minecraft.landing.Batches;
 import io.github.jayessdeesea.minecraft.landing.Bounce;
+import io.github.jayessdeesea.minecraft.landing.Culprit;
 import io.github.jayessdeesea.minecraft.landing.EntryId;
 import io.github.jayessdeesea.minecraft.landing.EntryState;
 import io.github.jayessdeesea.minecraft.landing.ExitCode;
@@ -9,8 +13,13 @@ import io.github.jayessdeesea.minecraft.landing.FaultKind;
 import io.github.jayessdeesea.minecraft.landing.Faulted;
 import io.github.jayessdeesea.minecraft.landing.Integrator;
 import io.github.jayessdeesea.minecraft.landing.JournalRecord;
+import io.github.jayessdeesea.minecraft.landing.Landings;
+import io.github.jayessdeesea.minecraft.landing.Member;
 import io.github.jayessdeesea.minecraft.landing.RunToken;
+import io.github.jayessdeesea.minecraft.landing.Scope;
 import io.github.jayessdeesea.minecraft.landing.Sha;
+import io.github.jayessdeesea.minecraft.landing.Snapshot;
+import io.github.jayessdeesea.minecraft.landing.Stacking;
 import io.github.jayessdeesea.minecraft.landing.Step;
 import io.github.jayessdeesea.minecraft.landing.Expected;
 import io.github.jayessdeesea.minecraft.landing.MavenLog;
@@ -23,6 +32,7 @@ import io.github.jayessdeesea.minecraft.landing.VerifyProgress;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -30,12 +40,13 @@ import java.util.random.RandomGenerator;
 
 /**
  * {@code landing integrate}: whoever holds the lock integrates, until the queue is empty, a back-off or a halt.
- * Each pass: 1 fetch; 2 the core's next step; for an attempt, 3 the request and stale checks, 4
- * merge-tree and commit-tree into a candidate held as a value ({@link Candidates}), 5 the Attempt journaled, 6 the candidate checked out in
- * the landing worktree and verified - or, every path it changes outside what runs ({@link io.github.jayessdeesea.minecraft.landing.Exemption}), neither - 7 the
- * Verified journaled, 8 the push, 9 a fetch and the push classified by what it
- * found ({@link Pusher}), 10 the request's refs deleted. A crash anywhere is the next run's to reconcile. Audited at the start and the
- * end.
+ * Each pass: 1 fetch; 2 the core's next step; to form a batch, for each member 3 the request and stale checks and 4
+ * merge-tree and commit-tree into a candidate held as a value ({@link Candidates}), on the member before it; 11 the
+ * {@code Batch} journaled, 5 the members' Attempts, {@code refs/landing/batch/<batch>} set to its tip; then the batch's
+ * steps as {@link Culprit#next} says them from its records - 12 a Probe journaled and its candidate checked out in the
+ * landing worktree and verified, 6, 13 its Probed; or, to land, 7 the members' Verifieds, 8 the push, 9 a fetch and the
+ * push classified by what it found ({@link Pusher}), 10 the requests' refs deleted; or the culprit charged. A crash
+ * anywhere is the next run's to reconcile. Audited at the start and the end.
  */
 public final class IntegratorRun {
 
@@ -79,14 +90,23 @@ public final class IntegratorRun {
         this.steps = steps;
         this.out = out;
         this.gather = new Gather(repo, config.remote(), clock, sleeper, config.poll(), out);
-        this.candidates = new Candidates(config, repo, gather, steps);
-        this.pusher = new Pusher(config, repo, gather, journal, clock, steps, out, this::fault, this::deleteRefs, own);
+        this.candidates = new Candidates(config, repo, steps);
+        this.pusher = new Pusher(config, repo, gather, journal, clock, steps, out, this::deleteRefs, own);
         this.watch = new WatchFiles(config.verifyProgress(), config.verifyHistory(), out);
     }
 
     private final WatchFiles watch;
     private final Candidates candidates;
     private final Pusher pusher;
+
+    /**
+     * What a pass has in hand, for the faults its catch-alls journal: the entry - the one being settled, or a batch of
+     * one's member - and the batch once its header is written; each none until known. One a run, passed down.
+     */
+    private static final class InHand {
+        EntryId entry;
+        BatchId batch;
+    }
 
     /**
      * 0 the queue empty, backing off, or a failing fetch's or repository's back-off running; 4 the lock held by another,
@@ -116,11 +136,11 @@ public final class IntegratorRun {
                 return ExitCode.OK;
             }
             RunToken run = RunToken.next(random);
-            EntryId[] working = {null};
+            InHand working = new InHand();
             try {
                 return passes(run, working);
             } catch (Git.Failed e) {
-                fault(run, FaultKind.REPO, working[0], e.getMessage());
+                fault(run, FaultKind.REPO, working, e.getMessage());
                 Integrator.haltDue(journal.read()).ifPresent(reason -> {
                     journal.append(new JournalRecord.Halted(run, clock.instant(), reason));
                     out.println("halted: " + reason);
@@ -131,21 +151,22 @@ public final class IntegratorRun {
                 boolean said = !records.isEmpty() && records.getLast() instanceof JournalRecord.Fault f
                         && f.detail().endsWith(e.getMessage());
                 if (!said) {
-                    fault(run, FaultKind.REPO, working[0], e.getMessage());
+                    fault(run, FaultKind.REPO, working, e.getMessage());
                 }
                 throw e;
             }
         }
     }
 
-    /** The passes of one run, until the queue is empty, a back-off or a halt; {@code working} the entry in hand. */
-    private int passes(RunToken run, EntryId[] working) {
+    /** The passes of one run, until the queue is empty, a back-off or a halt; {@code working} what is in hand. */
+    private int passes(RunToken run, InHand working) {
         Auditor auditor = new Auditor(gather, journal, config, clock, out);
         java.time.Instant started = clock.instant();
         boolean audited = false;
         int exit = ExitCode.OK;
         for (int pass = 0; ; pass++) {
-            working[0] = null;
+            working.entry = null;
+            working.batch = null;
             if (pass == MOST_PASSES) {
                 throw new IllegalStateException(MOST_PASSES + " passes and the queue not settled: a bug");
             }
@@ -159,12 +180,13 @@ public final class IntegratorRun {
                 audited = true;
             }
             noteMain(run);
-            Step step = Integrator.next(gather.snapshot(journal.read()));
+            Snapshot seen = gather.forming(journal.read(), config.policy());
+            Step step = Integrator.next(seen, config.policy());
             steps.reached(2);
             Optional<Expected> expected = Optional.empty();
             Optional<Integrator.Cap> cap = Optional.of(new Integrator.Cap(config.verifyTimeout(), Optional.empty()));
-            if (step instanceof Step.Attempt || step instanceof Step.Reconcile) {
-                // read once an attempt: what the verify is measured against; its cap and whether it starts at all are one
+            if (step instanceof Step.Form) {
+                // read once a batch: what its verify is measured against; its cap and whether it starts at all are one
                 // decision, from what the run has left now
                 expected = watch.readHistory().expected();
                 cap = Integrator.cap(java.time.Duration.between(started, clock.instant()), expected.map(Expected::total),
@@ -176,7 +198,7 @@ public final class IntegratorRun {
                 }
                 cap.get().held().ifPresent(out::println);
             }
-            Attempting attempting = new Attempting(expected, cap.orElseThrow().cap());
+            Attempting attempting = new Attempting(expected, cap.orElseThrow().cap(), seen.landed());
             boolean going = switch (step) {
                 case Step.Halt halt -> {
                     if (halt.record()) {
@@ -191,18 +213,13 @@ public final class IntegratorRun {
                     yield false;
                 }
                 case Step.Settle settle -> {
-                    working[0] = settle.id();
+                    working.entry = settle.id();
                     settle(run, settle);
                     yield true;
                 }
-                case Step.Reconcile again -> {
-                    working[0] = again.id();
-                    attempt(run, again.id(), attempting);
-                    yield true;
-                }
-                case Step.Attempt attempt -> {
-                    working[0] = attempt.id();
-                    attempt(run, attempt.id(), attempting);
+                case Step.Form form -> {
+                    working.entry = form.members().size() == 1 ? form.members().getFirst() : null;
+                    form(run, form, attempting, working);
                     yield true;
                 }
             };
@@ -222,11 +239,11 @@ public final class IntegratorRun {
             r = repo.remote().run(List.of("fetch", "-q", config.remote(),
                     "+refs/heads/main:refs/remotes/" + config.remote() + "/main"));
         } catch (Children.NotGone e) {
-            fault(run, FaultKind.FETCH_FAILED, about, "the fetch timed out, and " + e.getMessage());
+            fault(run, FaultKind.FETCH_FAILED, about, null, "the fetch timed out, and " + e.getMessage());
             throw e;
         }
         if (!r.ok()) {
-            fault(run, FaultKind.FETCH_FAILED, about, "the fetch exited " + r.exit() + ": " + r.err().strip());
+            fault(run, FaultKind.FETCH_FAILED, about, null, "the fetch exited " + r.exit() + ": " + r.err().strip());
         }
         return r.ok();
     }
@@ -262,36 +279,108 @@ public final class IntegratorRun {
     }
 
     /**
-     * Steps 3 to 10 for entry {@code id}. A git call that fails where nothing reads its outcome - it timed out, or the
-     * repository failed it - is the step's integrator fault about the entry: building the candidate's before the
-     * Attempt, the verify's up to the push. From the push on, main says what happened: a failed look is the push's
-     * FETCH_FAILED, and a ref deletion failing after a landing is REPO, which ends the run.
+     * What a batch's verify is measured against, and its cap - both from the history, read once a batch - and where
+     * entries landed as the pass found them.
      */
-    /** What an attempt's verify is measured against, and its cap: both from the history, read once an attempt. */
-    private record Attempting(Optional<Expected> expected, java.time.Duration cap) {
+    private record Attempting(Optional<Expected> expected, java.time.Duration cap, Landings landed) {
     }
 
-    private void attempt(RunToken run, EntryId id, Attempting attempting) {
+    /**
+     * The batch formed and taken to its end. A git call that fails where nothing reads its outcome - it timed out, or
+     * the repository failed it - is the step's integrator fault: building a candidate's before the header, about its
+     * entry; the verify's up to the push, about the batch. From the push on, main says what happened: a failed look is
+     * the push's FETCH_FAILED, and a ref deletion failing after a landing or a charge is REPO, which ends the run.
+     */
+    private void form(RunToken run, Step.Form form, Attempting attempting, InHand working) {
         FaultKind[] step = {FaultKind.CANDIDATE};
         try {
-            attempt(run, id, step, attempting);
+            form(run, form, step, attempting, working);
         } catch (Git.Failed e) {
             if (step[0] == FaultKind.REPO) {
                 throw e;
             }
-            fault(run, step[0], id, e.getMessage());
+            fault(run, step[0], working, e.getMessage());
         }
     }
 
-    private void attempt(RunToken run, EntryId id, FaultKind[] step, Attempting attempting) {
-        switch (candidates.build(id)) {
-            case Candidates.Built.Refused r -> bounce(run, id, r.bounce(), step);
-            case Candidates.Built.Failed f -> fault(run, f.kind(), id, f.detail());
-            case Candidates.Built.Made made -> {
-                journal.append(new JournalRecord.Attempt(run, clock.instant(), id, made.candidate(), made.mainTip()));
-                steps.reached(5);
-                step[0] = FaultKind.VERIFY_TAMPERED;
-                verifyAndPush(run, id, made.candidate(), made.mainTip(), step, attempting, made.exempt());
+    /**
+     * Each member's candidate on the one before it, main's tip for the first; a member bounced or faulted ends the
+     * forming with no Batch written, and the next pass forms again from what is left. Then the last batch's ref goes,
+     * the header and the Attempts are written, and the new batch's ref is set to its tip: a crash at any point leaves
+     * no ref but the last batch's.
+     */
+    private void form(RunToken run, Step.Form form, FaultKind[] step, Attempting attempting, InHand working) {
+        Sha mainTip = gather.mainTip();
+        Sha onto = mainTip;
+        List<Member> members = new ArrayList<>();
+        List<Stacking.Ahead> ahead = new ArrayList<>();
+        for (EntryId id : form.members()) {
+            switch (candidates.build(id, mainTip, onto, ahead)) {
+                case Candidates.Built.Refused r -> {
+                    bounce(run, id, r.bounce(), step);
+                    return;
+                }
+                case Candidates.Built.Failed f -> {
+                    fault(run, f.kind(), id, null, f.detail());
+                    return;
+                }
+                case Candidates.Built.Held h -> throw new IllegalStateException(id + " held in a batch of "
+                        + form.members().size() + ": only batches of one are formed yet");
+                case Candidates.Built.Made made -> {
+                    members.add(new Member(id, made.candidate(), made.parent(), made.exempt().orElse(null)));
+                    ahead.add(new Stacking.Ahead(id, made.paths()));
+                    onto = made.candidate();
+                }
+            }
+        }
+        repo.names(Gather.BATCH).forEach(name -> repo.deleteRef(Gather.BATCH + name));
+        BatchId batch = BatchId.next(clock, random);
+        journal.append(new JournalRecord.Batch(run, clock.instant(), batch, mainTip, members, form.alone().orElse(null)));
+        working.batch = batch;
+        steps.reached(11);
+        for (Member m : members) {
+            journal.append(new JournalRecord.Attempt(run, clock.instant(), m.id(), m.candidate(), m.parent(), batch));
+        }
+        steps.reached(5);
+        step[0] = FaultKind.VERIFY_TAMPERED;
+        if (!repo.createRef(Gather.BATCH + batch, onto)) {
+            throw new Git.Failed(Gather.BATCH + batch + " was already set");
+        }
+        drive(run, batch, step, attempting, working);
+    }
+
+    /**
+     * The batch's steps, as {@link Culprit#next} says them from its own records, until it lands, is charged or is over
+     * - or a probe ends in a fault, which the next pass takes up as the integrator's back-off and the strikes say. Main
+     * is the batch's base throughout: the pass reads it once.
+     */
+    private void drive(RunToken run, BatchId batch, FaultKind[] step, Attempting attempting, InHand working) {
+        for (int probes = 0; ; probes++) {
+            BatchLog log = Batches.of(journal.read()).stream().filter(b -> b.id().equals(Optional.of(batch))).findFirst()
+                    .orElseThrow(() -> new IllegalStateException("batch " + batch + " not in the journal it was written to"));
+            if (probes > 2 * log.size() + 2) {
+                throw new IllegalStateException(probes + " probes of batch " + batch + " of " + log.size() + ": a bug");
+            }
+            switch (Culprit.next(log, attempting.landed(), log.base(), config.policy())) {
+                case Culprit.Next.Probe p -> {
+                    if (!probed(run, log, p, step, attempting, working)) {
+                        return;
+                    }
+                }
+                case Culprit.Next.Land land -> {
+                    land(run, batch, log.base(), land.members(), step, working);
+                    return;
+                }
+                case Culprit.Next.Charge charge -> {
+                    charge(run, log, charge, step);
+                    return;
+                }
+                case Culprit.Next.Flake flake -> throw new IllegalStateException("a flake at " + flake.candidate()
+                        + " with the confirm off");
+                case Culprit.Next.Over over -> {
+                    out.println("batch " + batch + " over: " + over.why());
+                    return;
+                }
             }
         }
     }
@@ -300,13 +389,20 @@ public final class IntegratorRun {
      * The verify, watched: at each look the progress file is written for waiters - where the build is and, with a
      * history, the percent done and time left. Gone when the verify ends, which ends with its lines on the task's log.
      */
-    private Verifier.Run verify(EntryId id, Sha candidate, Attempting attempting) {
+    private Verifier.Run verify(BatchLog log, Culprit.Next.Probe probe, Attempting attempting) {
+        Map<String, String> scope = switch (probe.scope()) {
+            case WHOLE -> Map.of("VERIFY_SCOPE", "whole");
+            case BUILD -> Map.of("VERIFY_SCOPE", "build");
+            case TESTS -> Map.of("VERIFY_SCOPE", "tests", "VERIFY_TESTS", String.join(",", probe.tests()));
+        };
+        List<EntryId> members = log.members().stream().map(Member::id).toList();
         try {
-            return verifier.run(config.worktree(), attempting.cap(), Map.of(), w -> {
-                MavenLog log = MavenLog.of(Verifier.lines(config.verifyLog()));
-                watch.writeProgress(new VerifyProgress(id, candidate, w.started(), w.lastLook(), w.lastGrew(), w.bytes(),
-                        config.verifyLimits().stall(), attempting.cap(), log.progress(), VerifyEstimate.of(attempting.expected(),
-                        log, java.time.Duration.between(w.started(), w.lastLook()))));
+            return verifier.run(config.worktree(), attempting.cap(), scope, w -> {
+                MavenLog maven = MavenLog.of(Verifier.lines(config.verifyLog()));
+                watch.writeProgress(new VerifyProgress(log.id(), members, probe.candidate(), w.started(),
+                        w.lastLook(), w.lastGrew(), w.bytes(), config.verifyLimits().stall(), attempting.cap(),
+                        maven.progress(), VerifyEstimate.of(attempting.expected(), maven,
+                        java.time.Duration.between(w.started(), w.lastLook()))));
             });
         } finally {
             watch.clearProgress();
@@ -332,42 +428,37 @@ public final class IntegratorRun {
                 VerifyPass.of(lines, clock.instant(), candidate, watched.took())).forEach(out::println), out);
     }
 
-    private void verifyAndPush(RunToken run, EntryId id, Sha candidate, Sha mainTip, FaultKind[] step, Attempting attempting,
-                               Optional<String> exempt) {
-        if (exempt.isPresent()) {
-            // nothing the suite builds or tests: pushed as it is, and kept out of the history the verifies are measured by
-            steps.reached(6);
-            journal.append(new JournalRecord.Verified(run, clock.instant(), id, candidate, mainTip, exempt.get()));
-            out.println(id + " " + exempt.get());
-        } else if (!verified(run, id, candidate, mainTip, step, attempting)) {
-            return;
-        }
-        pusher.push(run, id, candidate, mainTip, step);
-    }
-
-    /** Steps 6 and 7: the suite on the candidate; whether it passed and its Verified is journaled. */
-    private boolean verified(RunToken run, EntryId id, Sha candidate, Sha mainTip, FaultKind[] step, Attempting attempting) {
+    /**
+     * Steps 12, 6 and 13: the Probe journaled, its candidate checked out and verified on its scope, and its Probed -
+     * whether it was answered; a fault instead is no answer. A whole-suite pass is what later verifies are measured
+     * against.
+     */
+    private boolean probed(RunToken run, BatchLog log, Culprit.Next.Probe probe, FaultKind[] step, Attempting attempting,
+                           InHand working) {
+        Sha candidate = probe.candidate();
+        journal.append(new JournalRecord.Probe(run, clock.instant(), candidate, probe.scope(), probe.tests()));
+        steps.reached(12);
         if (!tree.run(List.of("checkout", "-q", "-f", "--detach", candidate.value())).ok()
                 || !tree.run(List.of("clean", "-q", "-fd")).ok()) {
-            fault(run, FaultKind.VERIFY_TAMPERED, id, "the landing worktree could not be put on " + candidate);
+            fault(run, FaultKind.VERIFY_TAMPERED, working, "the landing worktree could not be put on " + candidate);
             return false;
         }
         Sha before = tree.resolve("HEAD").orElseThrow();
         boolean cleanBefore = clean();
         Verifier.Run verify;
         try {
-            verify = verify(id, candidate, attempting);
+            verify = verify(log, probe, attempting);
         } catch (Verifier.NoRun e) {
             // no outcome - its log not cleared, its command not started, its log not read: the integrator's; one that
             // ran says its time as any
             e.watched().ifPresent(w -> ended(attempting, candidate, w, List.of()));
-            fault(run, FaultKind.VERIFY_NO_RESULT, id, e.getMessage());
+            fault(run, FaultKind.VERIFY_NO_RESULT, working, e.getMessage());
             return false;
         } catch (Verifier.NotGone e) {
             // journaled as the kind that ended it: the entry's either way
             ended(attempting, candidate, e.watched(), List.of());
             boolean stalled = e.end() instanceof VerifyEnd.Stalled;
-            fault(run, stalled ? FaultKind.VERIFY_STALLED : FaultKind.VERIFY_TIMEOUT, id, "the verify of " + candidate
+            fault(run, stalled ? FaultKind.VERIFY_STALLED : FaultKind.VERIFY_TIMEOUT, working, "the verify of " + candidate
                     + (stalled ? " stalled" : " ran its cap") + ", and " + e.getMessage());
             throw e;
         }
@@ -377,24 +468,62 @@ public final class IntegratorRun {
         ended(attempting, candidate, new Verifier.Watched(verify.took(), verify.longestQuiet()), verify.lines());
         switch (VerifyOutcome.of(verify.lines(), verify.end(), candidate, before, after, cleanBefore, cleanAfter)) {
             case VerifyOutcome.BuildFailed f -> {
-                journal.append(new JournalRecord.Failed(run, clock.instant(), id, FailReason.BUILD_FAILED, errors(verify.lines())));
-                step[0] = FaultKind.REPO;
-                deleteRefs(id);
-                out.println(id + " failed its verify");
-                return false;
+                MavenLog maven = MavenLog.of(verify.lines());
+                journal.append(new JournalRecord.Probed(run, clock.instant(), false, maven.failed(), maven.skipped(),
+                        errors(verify.lines())));
             }
             case Faulted f -> {
-                fault(run, f.kind(), id, f.detail());
+                // a misused scope exits 2 saying why in the log, which the fault carries
+                String said = verify.lines().stream().filter(l -> l.startsWith("verify.sh: ")).map(l -> "; " + l)
+                        .reduce("", String::concat);
+                fault(run, f.kind(), working, f.detail() + said);
                 return false;
             }
             case VerifyOutcome.Verified v -> {
-                journal.append(new JournalRecord.Verified(run, clock.instant(), id, candidate, mainTip));
-                // a pass is what later verifies are measured against: read from its log once, now
-                witness("pass", () -> VerifyPass.of(verify.lines(), clock.instant(), candidate, verify.took())
-                        .ifPresent(watch::addPass), out);
+                journal.append(new JournalRecord.Probed(run, clock.instant(), true, List.of(), List.of(), List.of()));
+                if (probe.scope() == Scope.WHOLE) {
+                    // a pass is what later verifies are measured against: read from its log once, now
+                    witness("pass", () -> VerifyPass.of(verify.lines(), clock.instant(), candidate, verify.took())
+                            .ifPresent(watch::addPass), out);
+                }
             }
         }
+        steps.reached(13);
         return true;
+    }
+
+    /**
+     * Step 7 on: each member's Verified, oldest first - an exempt one saying why it ran nothing - then the push of the
+     * last onto the batch's base.
+     */
+    private void land(RunToken run, BatchId batch, Sha base, List<Member> members, FaultKind[] step, InHand working) {
+        if (members.stream().allMatch(m -> m.exemption().isPresent())) {
+            // nothing the suite builds or tests: pushed as it is, and kept out of the history the verifies are measured by
+            steps.reached(6);
+        }
+        for (Member m : members) {
+            journal.append(new JournalRecord.Verified(run, clock.instant(), m.id(), m.candidate(), m.parent(),
+                    m.exemption().orElse(null), batch));
+            m.exemption().ifPresent(e -> out.println(m.id() + " " + e));
+        }
+        pusher.push(run, members.stream().map(Member::id).toList(), members.getLast().candidate(), base, step,
+                (r, kind, detail) -> fault(r, kind, working, detail));
+    }
+
+    /**
+     * The culprit's Failed, then its refs - a deletion failing once the record is written is REPO, the run's end. A
+     * batch of one's detail is an entry's alone: its red log's last ten ERROR and BUILD lines, a line each.
+     */
+    private void charge(RunToken run, BatchLog log, Culprit.Next.Charge charge, FaultKind[] step) {
+        EntryId id = charge.culprit().id();
+        String detail = log.size() > 1 ? charge.detail() : log.records().stream()
+                .filter(r -> r instanceof JournalRecord.Probed p && !p.passed()).map(r -> (JournalRecord.Probed) r)
+                .reduce((first, second) -> second).map(p -> String.join("\n", p.errors())).orElseThrow();
+        journal.append(new JournalRecord.Failed(run, clock.instant(), id, FailReason.BUILD_FAILED, detail));
+        charge.fault().ifPresent(out::println);
+        step[0] = FaultKind.REPO;
+        deleteRefs(id);
+        out.println(id + " failed its verify");
     }
 
     /** The landing worktree's tracked files as the candidate has them. */
@@ -410,8 +539,13 @@ public final class IntegratorRun {
         out.println(id + " bounced: " + bounce.reason() + " " + bounce.named());
     }
 
-    private void fault(RunToken run, FaultKind kind, EntryId id, String detail) {
-        journal.append(new JournalRecord.Fault(run, clock.instant(), kind, id, detail));
+    /** A fault about what the pass has in hand: its entry, and its batch from the header on. */
+    private void fault(RunToken run, FaultKind kind, InHand working, String detail) {
+        fault(run, kind, working.entry, working.batch, detail);
+    }
+
+    private void fault(RunToken run, FaultKind kind, EntryId id, BatchId batch, String detail) {
+        journal.append(new JournalRecord.Fault(run, clock.instant(), kind, id, detail, batch));
         out.println("[Fault] " + kind + (id == null ? "" : " " + id) + ": " + detail);
     }
 
@@ -421,8 +555,8 @@ public final class IntegratorRun {
     }
 
     /** What a failed verify's log said of its errors, the last ten lines of them. */
-    private static String errors(List<String> lines) {
+    private static List<String> errors(List<String> lines) {
         List<String> errors = lines.stream().filter(l -> l.contains("ERROR") || l.contains("BUILD")).toList();
-        return String.join("\n", errors.subList(Math.max(0, errors.size() - 10), errors.size()));
+        return List.copyOf(errors.subList(Math.max(0, errors.size() - 10), errors.size()));
     }
 }

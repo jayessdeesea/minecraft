@@ -6,7 +6,11 @@ package io.github.jayessdeesea.minecraft.landing.shell;
  */
 public interface Steps {
 
-    /** Step {@code step} (1 fetch ... 10 the ref deleted) is done. */
+    /**
+     * Step {@code step} is done: 1 fetch, 2 the decision, 3 the stale check, 4 a candidate made, 11 the Batch journaled,
+     * 5 the Attempts, 12 a Probe, 6 its verify, 13 its Probed, 7 the Verifieds, 8 the push, 9 the fetch after it, 10
+     * the refs deleted - in that order, 3 and 4 for each member.
+     */
     default void reached(int step) {
     }
 

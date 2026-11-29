@@ -3,13 +3,18 @@ package io.github.jayessdeesea.minecraft.landing;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
 
 /**
  * The integrator's decision, one step at a time. In order: halted, attempt
  * nothing; settle what is settled - landed on main, recorded, withdrawn, or over a cap; wait out an integrator fault's
- * back-off; attempt again an entry with an attempt and no outcome; attempt the oldest request; else idle. An entry is
+ * back-off; form a batch of one of an entry with an attempt and no outcome; form the batch {@link Forming#pick} picks
+ * from the queue under the operator's {@link Policy}; else idle. Every entry goes through a batch, one of one when the
+ * largest is 1: a batch left open by an earlier pass - a crash, a fault, a stall - is never taken up again but formed
+ * anew on main as it is then, as an attempt with no outcome always was, so its entry's tries and strikes fold as they
+ * did alone. An entry is
  * charged only for what is its own: it fails at its fifth try ({@link Entries#tries}), its second verify the watchdog
  * ended - stalled or at the cap, the later one's reason - or the third time main moves under its push. The integrator's own faults are bounded by a halt, never by failing entries:
  * three running, a fetch's aside, halt the queue until the operator resumes it.
@@ -28,7 +33,7 @@ public final class Integrator {
     private Integrator() {
     }
 
-    public static Step next(Snapshot snapshot) {
+    public static Step next(Snapshot snapshot, Policy policy) {
         Optional<JournalRecord.Halted> halted = halted(snapshot.journal());
         if (halted.isPresent()) {
             return new Step.Halt(halted.get().reason(), false);
@@ -54,12 +59,20 @@ public final class Integrator {
             }
         }
         TreeSet<EntryId> queued = new TreeSet<>(snapshot.queued());
+        Map<EntryId, String> alone = Forming.alone(Batches.of(snapshot.journal()), snapshot.landed(), policy,
+                snapshot.changed());
         for (EntryId id : queued) {
-            if (Entries.state(id, snapshot.journal(), snapshot.landed()) instanceof EntryState.Verifying v) {
-                return new Step.Reconcile(id, v.attempts());
+            if (Entries.state(id, snapshot.journal(), snapshot.landed()) instanceof EntryState.Verifying) {
+                // taken up first, as it always was; a batch of one, which is every batch while the largest is 1
+                return new Step.Form(List.of(id), Optional.ofNullable(alone.get(id)));
             }
         }
-        return queued.isEmpty() ? new Step.Idle(Optional.empty()) : new Step.Attempt(queued.first());
+        List<Forming.Queued> asQueued = queued.stream().map(id -> new Forming.Queued(id,
+                Optional.ofNullable(snapshot.changed().get(id)).flatMap(Exemption::of))).toList();
+        return switch (Forming.pick(asQueued, alone, policy.max())) {
+            case Forming.Pick.Idle idle -> new Step.Idle(Optional.empty());
+            case Forming.Pick.Stack stack -> new Step.Form(stack.members(), stack.alone());
+        };
     }
 
     private static Optional<Step.Settle> settle(EntryId id, Snapshot snapshot) {

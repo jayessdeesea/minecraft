@@ -42,7 +42,8 @@ class WaitingTest {
     /** A verify of {@code entry} begun at 12:08, the integrator's look at {@code look}, the log grown at {@code grew}. */
     private static VerifyProgress progress(int entry, Instant look, Instant grew, MavenProgress maven,
                                            Optional<VerifyEstimate> estimate) {
-        return new VerifyProgress(id(entry), sha(101), at(8, 0), look, grew, 4096, Duration.ofMinutes(10),
+        return new VerifyProgress(Optional.of(Fixtures.batchId(entry)), List.of(id(entry)), sha(101), at(8, 0), look, grew, 4096,
+                Duration.ofMinutes(10),
                 Duration.ofMinutes(90), maven, estimate);
     }
 
@@ -55,7 +56,7 @@ class WaitingTest {
                                      Optional<Step> next, int ahead, Instant now) {
         // the entries ahead, for a row: 2, 3, ... - which are older is the submitter's to read from the refs
         return Waiting.line(id(1), state, journal, progress, next,
-                java.util.stream.IntStream.rangeClosed(2, ahead + 1).mapToObj(Fixtures::id).toList(), now);
+                java.util.stream.IntStream.rangeClosed(2, ahead + 1).mapToObj(Fixtures::id).toList(), 1, now);
     }
 
     /**
@@ -66,12 +67,12 @@ class WaitingTest {
     void queuedBehindAVerifyNotLookedAtForMinutes() {
         Waiting.Said s = said(new EntryState.Queued(), journal(attempt(2)),
                 Optional.of(progress(2, at(26, 0), at(25, 58), new MavenProgress(Optional.of("bot"), 5, 7, 61, 0), ON_PACE)),
-                Optional.of(new Step.Reconcile(id(2), 1)), 1, NOW);
+                Optional.of(new Step.Form(List.of(id(2)), Optional.empty())), 1, NOW);
         assertEquals(ID + " queued 30m59s, 1 ahead: " + OTHER + " verifying 23m, 68%, about 11m left - bot [5/7]; this one "
                 + "about 45m; the integrator last looked 5m ago - it may be gone; the task starts one within 5m", s.text());
         Waiting.Said fresh = said(new EntryState.Queued(), journal(attempt(2)),
                 Optional.of(progress(2, at(30, 55), at(30, 50), new MavenProgress(Optional.of("bot"), 5, 7, 61, 0), ON_PACE)),
-                Optional.of(new Step.Reconcile(id(2), 1)), 1, NOW);
+                Optional.of(new Step.Form(List.of(id(2)), Optional.empty())), 1, NOW);
         assertNotEquals(fresh.key(), s.key());
     }
 
@@ -79,7 +80,7 @@ class WaitingTest {
     @Test
     void aProgressFileOfAnEntryNotAheadIsIgnored() {
         Waiting.Said s = said(new EntryState.Queued(), journal(), Optional.of(progress(9, at(30, 55), at(30, 50), app(3, 0),
-                ON_PACE)), Optional.of(new Step.Attempt(id(2))), 1, NOW);
+                ON_PACE)), Optional.of(new Step.Form(List.of(id(2)), Optional.empty())), 1, NOW);
         assertEquals(ID + " queued 30m59s, 1 ahead", s.text());
     }
 
@@ -128,12 +129,12 @@ class WaitingTest {
     void queuedWithAnotherVerifyingAhead() {
         Waiting.Said s = said(new EntryState.Queued(), journal(attempt(2)),
                 Optional.of(progress(2, at(30, 55), at(30, 50), new MavenProgress(Optional.of("bot"), 5, 7, 61, 0), ON_PACE)),
-                Optional.of(new Step.Reconcile(id(2), 1)), 1, NOW);
+                Optional.of(new Step.Form(List.of(id(2)), Optional.empty())), 1, NOW);
         assertEquals(ID + " queued 30m59s, 1 ahead: " + OTHER + " verifying 23m, 68%, about 11m left - bot [5/7]; this one "
                 + "about 45m", s.text());
         Waiting.Said none = said(new EntryState.Queued(), journal(attempt(2)),
                 Optional.of(progress(2, at(30, 55), at(30, 50), new MavenProgress(Optional.of("bot"), 5, 7, 61, 0),
-                        Optional.empty())), Optional.of(new Step.Reconcile(id(2), 1)), 1, NOW);
+                        Optional.empty())), Optional.of(new Step.Form(List.of(id(2)), Optional.empty())), 1, NOW);
         assertEquals(ID + " queued 30m59s, 1 ahead: " + OTHER + " verifying 23m, bot [5/7], 61 test classes done, 0 failing", none.text());
     }
 
@@ -156,10 +157,10 @@ class WaitingTest {
     @Test
     void queuedNextToGo() {
         Waiting.Said s = said(new EntryState.Queued(), journal(new JournalRecord.SeenMain(RUN, at(24, 0), sha(1))),
-                Optional.empty(), Optional.of(new Step.Attempt(id(1))), 0, NOW);
+                Optional.empty(), Optional.of(new Step.Form(List.of(id(1)), Optional.empty())), 0, NOW);
         assertEquals(ID + " queued 30m59s; next to be attempted; the journal's last line is 7m old", s.text());
         assertEquals(ID + " queued 30m59s; next to be attempted; the journal is empty", said(new EntryState.Queued(), journal(),
-                Optional.empty(), Optional.of(new Step.Attempt(id(1))), 0, NOW).text());
+                Optional.empty(), Optional.of(new Step.Form(List.of(id(1)), Optional.empty())), 0, NOW).text());
     }
 
     /** An Attempt journaled and no verify of it running yet - the progress file absent, or still another's. */
@@ -215,9 +216,9 @@ class WaitingTest {
         Waiting.Said quiet = said(new EntryState.Verifying(1), j, Optional.of(progress(1, at(30, 55), at(25, 50), app(147, 0),
                 ON_PACE)), Optional.empty(), 0, NOW);
         assertNotEquals(first.key(), quiet.key());
-        Waiting.Said oneAhead = said(new EntryState.Queued(), journal(), Optional.empty(), Optional.of(new Step.Attempt(id(0))), 1,
+        Waiting.Said oneAhead = said(new EntryState.Queued(), journal(), Optional.empty(), Optional.of(new Step.Form(List.of(id(0)), Optional.empty())), 1,
                 NOW);
-        Waiting.Said twoAhead = said(new EntryState.Queued(), journal(), Optional.empty(), Optional.of(new Step.Attempt(id(0))), 2,
+        Waiting.Said twoAhead = said(new EntryState.Queued(), journal(), Optional.empty(), Optional.of(new Step.Form(List.of(id(0)), Optional.empty())), 2,
                 NOW);
         assertNotEquals(oneAhead.key(), twoAhead.key());
     }
