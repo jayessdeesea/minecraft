@@ -158,11 +158,16 @@ final class ScratchRepo {
                 verifyCommand.orElse(List.of("sh", script.toString())), verifyLimits, state.resolve("verify.log"), List.of(), poll,
                 Optional.of(hook), sha256(hook), state.resolve("landing.args"), "landing", "landing@localhost", gitTimeout, gitTimeout, runBudget,
                 List.of(), state.resolve("verify-progress.json"), state.resolve("verify-history.json"), feedback,
-                policy);
+                new io.github.jayessdeesea.minecraft.landing.Policy(batchMax, confirm));
     }
 
-    /** The operator's batching decisions: batching off, as the queue ran before batches, unless a row says otherwise. */
-    io.github.jayessdeesea.minecraft.landing.Policy policy = new io.github.jayessdeesea.minecraft.landing.Policy(1, false);
+    /** The largest batch: batching off, as the queue ran before batches, unless a row says otherwise. */
+    int batchMax = 1;
+    /**
+     * Whether a whole red naming failing classes is rerun on them before anyone is charged: on, as the config has it,
+     * unless a row tests what the queue did with it off.
+     */
+    boolean confirm = true;
 
     /** How often a waiter says where its entry is when nothing has changed. */
     Duration feedback = Duration.ofSeconds(60);
@@ -176,7 +181,8 @@ final class ScratchRepo {
                 "repo=" + slash(c.repo()), "worktree=" + slash(c.worktree()), "journal=" + slash(c.journal()),
                 "lock=" + slash(c.lock()), "verify=" + verify, "verify.log=" + slash(c.verifyLog()), "poke=",
                 "hook=" + slash(c.hook().orElseThrow()), "hook.hash=" + c.hookHash(),
-                "args=" + slash(c.args()), "batch.max=" + c.policy().max()) + "\n";
+                "args=" + slash(c.args()), "batch.max=" + c.policy().max(),
+                "batch.confirm=" + c.policy().confirm()) + "\n";
         Path file = root.resolve("config");
         write(file, text);
         return file;

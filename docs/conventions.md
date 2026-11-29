@@ -157,7 +157,8 @@ tagged slow, `tools/ops/quick.sh`; the whole suite gates every landing of what r
 A change reaches main one way: through the landing queue (module `landing`). Work comes in streams - an idea, a
 watch's run - each in a session and a worktree of its own, serial within; streams meet only at the queue, which takes
 what is queued as a batch, the oldest first, up to `batch.max` in the config (8, the default and the most; 1 turns
-batching off, every entry a batch of one). The queue runs only from its installed jar (`C:/mc-state/landing/`), never from
+batching off, every entry a batch of one), and reruns a red's failing classes before it charges anyone unless
+`batch.confirm=false` (default `true`; off, a flake charges an innocent). The queue runs only from its installed jar (`C:/mc-state/landing/`), never from
 a worktree's own tree: a stale branch would bring its own gatekeeper.
 
 **To land**, from the stream's worktree: `sh tools/ops/commit.sh <message file> [--timeout <minutes>]` (on a branch
@@ -172,16 +173,22 @@ A batch stacks its members, each its own commit with its own `Landing-Id`, on th
 its tip is verified with the whole suite, and a pass lands them all, main linear. A member clean on main but in conflict
 with one ahead of it is held for the next batch (`Held`, the files and the members ahead named), no try. An entry that
 changes the gate (`tools/ops/verify.sh`, a `pom.xml`, a `junit-platform.properties`) goes alone, and so does one whose
-last batch came to no verdict; a leading run of exempt entries is a batch of its own, with no verify. A red tip is
-bisected over the members' prefixes on the classes that failed - on a build alone when it named none - and the first
-red prefix's last member is the culprit: it fails, exit 1, and the rest join the next batch with the whole suite,
-uncharged. A red on other classes mid-bisect is red all the same. With no verdict - the watchdog ended a probe, a run
+last batch came to no verdict or whose last two batches running were flakes; a leading run of exempt entries is a batch
+of its own, with no verify. A red tip naming failing classes is first rerun on them, the same tip (the confirm, under
+the whole verify's stall limit and cap floor): a pass is a flake - a `Flake` journaled, no one charged, no strike or
+try, and the members formed again with whoever queued meanwhile. A red that stands, or a red naming no class (nothing to
+rerun), is bisected over the members' prefixes on the classes that failed - on a build alone when it named none - and
+the first red prefix's last member is the culprit: it fails, exit 1, and the rest join the next batch with the whole
+suite, uncharged. A red on other classes mid-bisect is red all the same, with no confirm there. With no verdict - the watchdog ended a probe, a run
 died mid-probe, or the tip red naming no class builds - no member is charged: a fault names the batch
 (`NO_VERDICT` where no probe's fault said it) and each member goes next alone, where red is final. Main moving under a
 batch's push charges no member either; three running halt the queue. A member withdrawn mid-search ends the batch and
 the rest re-form. The search is `landing.Culprit`'s, read from the journal, so a batch a crash left open after its first
-probe is taken up where it was; one with no probe yet is formed again. A batch of one is an entry alone, as before
-batches: red is charged at once, and its tries and strikes fold as they always did. A worktree has one landing in flight: `land` run again while it is unsettled
+probe is taken up where it was; one with no probe yet is formed again. Whether a batch confirmed is read from its
+probes, so one formed under either setting of `batch.confirm` is taken up under the other. A batch of one is an entry
+alone, as before batches, but for the confirm: a red that stands, or names no class, is charged at once - at once with
+no confirm when it went alone - and its tries and strikes fold as they always did. One left open past its whole red is
+taken up in its confirm; any other left open is formed again, a new attempt. A worktree has one landing in flight: `land` run again while it is unsettled
 waits on it again, and what was changed meanwhile is the next landing's. After a landing a branch is brought up by
 rebase only, never a merge.
 
@@ -210,7 +217,7 @@ on the task's log, naming the modules over their own; it ends nothing.
 | Exit | The answer | Then |
 |---|---|---|
 | 0 | Landed, and nothing more in the worktree | The branch is the landed commit. |
-| 1 | Failed: the verify failed - in a batch, it is the culprit - stalled or ran past its cap twice, main moved under its push three times, or five attempts had no outcome | The commit stays where it is - nothing is taken back. Fix and land again. |
+| 1 | Failed: the verify failed - red again on a rerun of its failing classes, or with no rerun: none named, the entry gone alone, or `batch.confirm=false`; in a batch, it is the culprit - stalled or ran past its cap twice, main moved under its push three times, or five attempts had no outcome | The commit stays where it is - nothing is taken back. Fix and land again. |
 | 2 | Usage, or nothing to land: the change is main's already | |
 | 3 | Bounced or withdrawn: it conflicts with main (the files named), carries a change that landed since its base, holds a merge commit, has a message with a `Landing-Id` already in it, or is malformed; or the replay onto its last landed change could not be made | Rebase onto `origin/main`, land again. |
 | 4 | Halted: the queue attempts nothing; the entry stays queued | The operator's to resume. |
@@ -218,7 +225,8 @@ on the task's log, naming the modules over their own; it ends nothing.
 | 6 | Landing itself failed - not installed, a fetch, anything thrown; the entry, if any, may still be queued | `landing state <id>`. Never read as 1. |
 
 The table is `landing.ExitCode`'s. An entry is charged only for its own faults; the integrator's - three running, a
-fetch's aside, main moving under a batch's push among them - halt the queue and fail no entry.
+fetch's aside, main moving under a batch's push among them - halt the queue and fail no entry, and a flake is no one's:
+its waiter waits on.
 
 `landing <command>` is `java @C:/mc-state/landing/landing.args <command>`: the args file names the installed
 `landing-<sha>.jar`, its one home.
@@ -237,13 +245,13 @@ fetch's aside, main moving under a batch's push among them - halt the queue and 
 Where the queue's facts are, each with one writer: a request is the ref `refs/queue/<id>` (the submitter creates it,
 the integrator deletes it); batches, attempts, probes and their answers, verifies, failures, bounces, faults and halts
 are lines of `C:/mc-state/landing/journal.jsonl`, written only under the lock and kept whole - a batch's are its
-`Batch`, each member's `Attempt`, its `Probe`s and their `Probed`s, then each member's `Verified` and the push, or the
-culprit's `Failed`; a `Held` before its `Batch`; every fault from the `Batch` on naming the batch, and, in a batch of
+`Batch`, each member's `Attempt`, its `Probe`s and their `Probed`s, then each member's `Verified` and the push, the
+culprit's `Failed`, or a `Flake` (the tip red whole and passed on its failing classes); a `Held` before its `Batch`; every fault from the `Batch` on naming the batch, and, in a batch of
 more than one, no entry; landed is a fact of main - the commit carries `Landing-Id: <id>` - and
 nothing is recorded after the push. An entry's state is computed from those (`landing.Entries.state`), never stored; a
-trailer on main wins. An `Attempt` in a batch of more than one is no try. A batch of one left open by a crash or a
-fault is not taken up again: the next pass forms its entry anew on main as it is then, so its tries and strikes are an
-entry's alone. `refs/landing/batch/<batch>` is the last batch's
+trailer on main wins. An `Attempt` in a batch of more than one is no try, nor one a `Flake` ended. A batch of one left
+open by a crash or a fault is not taken up again, but in its confirm: the next pass forms its entry anew on main as it
+is then, so its tries and strikes are an entry's alone. `refs/landing/batch/<batch>` is the last batch's
 tip, set as it forms and gone when the next forms. The running verify's progress is `verify-progress.json`, naming its
 batch and members, written by the lock's holder, there only while a verify runs; the last five verifies that passed
 are `verify-history.json`, written by the lock's holder after each whole-suite pass. Both are witnesses: one that cannot

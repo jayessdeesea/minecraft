@@ -10,11 +10,12 @@ import java.util.TreeSet;
 /**
  * The integrator's decision, one step at a time. In order: halted, attempt
  * nothing; settle what is settled - landed on main, recorded, withdrawn, or over a cap; wait out an integrator fault's
- * back-off; take up a batch of more than one an earlier pass left open - a crash, a fault, a back-off - where its
- * records leave it; form a batch of one of an entry attempted alone with no outcome; form the batch {@link Forming#pick}
- * picks from the queue under the operator's {@link Policy}; else idle. A batch of one left open is never taken up again
- * but formed anew on main as it is then, as an attempt with no outcome always was, so its entry's tries and strikes
- * fold as they did alone; with the largest batch 1 every batch is, so the queue is as it was before batches. A batch
+ * back-off; take up a batch an earlier pass left open - a crash, a fault, a back-off - where its records leave it;
+ * form a batch of one of an entry attempted alone with no outcome, a flake aside; form the batch {@link Forming#pick}
+ * picks from the queue under the operator's {@link Policy}; else idle. A batch of one left open is formed anew on main
+ * as it is then, as an attempt with no outcome always was, so its entry's tries and strikes fold as they did alone -
+ * but past its whole red into the flake confirm, where it is taken up, its whole verify spent; with the largest batch 1
+ * every batch is one, so the queue is as it was before batches but for the confirm. A batch
  * of more than one is formed anew only when it has no probe yet, nothing spent on it; once over, its members are
  * picked again with the rest of the queue, alone where its end says so. An entry is
  * charged only for what is its own: it fails at its fifth try ({@link Entries#tries}), its second verify the watchdog
@@ -63,7 +64,7 @@ public final class Integrator {
         }
         TreeSet<EntryId> queued = new TreeSet<>(snapshot.queued());
         List<BatchLog> batches = Batches.of(snapshot.journal());
-        if (policy.max() > 1 && !batches.isEmpty() && resumes(batches.getLast(), snapshot, policy)) {
+        if (!batches.isEmpty() && resumes(batches.getLast(), snapshot, policy)) {
             return new Step.Resume(batches.getLast().id().orElseThrow());
         }
         Map<EntryId, String> alone = Forming.alone(batches, snapshot.landed(), policy, snapshot.changed());
@@ -83,12 +84,17 @@ public final class Integrator {
     }
 
     /**
-     * Whether batch {@code last}, of more than one, is taken up where it was: once it has a probe - before one nothing is
-     * spent, so it is formed again with whoever queued since - and while {@link Culprit#next} on main as it is now says
-     * a step to take, or says no verdict that no fault naming the batch has said yet.
+     * Whether batch {@code last} is taken up where it was. One of more than one, while batching is on: once it has a
+     * probe - before one nothing is spent, so it is formed again with whoever queued since - and while
+     * {@link Culprit#next} on main as it is now says a step to take, or says no verdict that no fault naming the batch
+     * has said yet. One of one, at any largest batch, only past its whole red with failing classes: the confirm due,
+     * answered or faulted by the integrator, and what it comes to not yet written - the whole verify is spent, and a new
+     * attempt would spend it again. Any other batch of one left open is formed again, as an attempt with no outcome
+     * always was.
      */
     private static boolean resumes(BatchLog last, Snapshot snapshot, Policy policy) {
-        if (last.size() == 1 || last.records().stream().noneMatch(r -> r instanceof JournalRecord.Probe)) {
+        if (last.size() == 1 ? !confirming(last, snapshot, policy)
+                : policy.max() == 1 || last.records().stream().noneMatch(r -> r instanceof JournalRecord.Probe)) {
             return false;
         }
         // its own records first: only a batch they leave open asks where main is
@@ -103,11 +109,23 @@ public final class Integrator {
                 && !(said instanceof JournalRecord.Fault f && f.inBatch().equals(last.id()));
     }
 
-    /** Whether entry {@code id}'s last batch was of one - its try alone - or it is in none. */
+    /** Whether batch of one {@code one} is past its whole red into the confirm, and not over ({@link #resumes}). */
+    private static boolean confirming(BatchLog one, Snapshot snapshot, Policy policy) {
+        Culprit.Next next = Culprit.next(one, snapshot.landed(), one.base(), policy);
+        // a batch of one has nothing to bisect: any probe of it on named tests is its confirm
+        return next instanceof Culprit.Next.Probe p && p.scope() == Scope.TESTS || !(next instanceof Culprit.Next.Over)
+                && one.records().stream().anyMatch(r -> r instanceof JournalRecord.Probe p && p.scope() == Scope.TESTS);
+    }
+
+    /**
+     * Whether entry {@code id}'s last batch was of one - its try alone - and not a flake, or it is in none. A flake is
+     * over, no one's: its entry is picked again with the rest of the queue.
+     */
     private static boolean lastAlone(EntryId id, List<BatchLog> batches) {
         for (int i = batches.size() - 1; i >= 0; i--) {
             if (batches.get(i).member(id).isPresent()) {
-                return batches.get(i).size() == 1;
+                return batches.get(i).size() == 1
+                        && batches.get(i).records().stream().noneMatch(r -> r instanceof JournalRecord.Flake);
             }
         }
         return true;

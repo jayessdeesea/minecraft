@@ -38,9 +38,9 @@ public sealed interface Step {
     }
 
     /**
-     * Take batch {@code batch} of more than one, left open by an earlier pass - a crash, a fault, a back-off - on from
-     * where its records leave it, as {@link Culprit#next} reads them: its probes, its landing or its charge; or, a probe
-     * with no answer, say it came to no verdict.
+     * Take batch {@code batch}, left open by an earlier pass - a crash, a fault, a back-off - on from where its records
+     * leave it, as {@link Culprit#next} reads them: its probes, its flake, its landing or its charge; or, a probe with
+     * no answer, say it came to no verdict. A batch of one is taken up only in its confirm ({@link Integrator#next}).
      */
     record Resume(BatchId batch) implements Step {
     }

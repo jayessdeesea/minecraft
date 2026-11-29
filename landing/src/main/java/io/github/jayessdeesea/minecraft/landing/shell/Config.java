@@ -50,7 +50,8 @@ import java.util.Properties;
  * @param verifyHistory    the last five verifies that passed ({@code verify.history}), for the estimate and the cap
  * @param feedback         how often a waiter says where its entry is when nothing has changed ({@code feedback.seconds})
  * @param policy           the operator's decisions on batching: the largest batch ({@code batch.max}, 8; 1 to 8, 1 every
- *                         batch one entry, as before batches), and the flake confirm, off
+ *                         batch one entry, as before batches), and the flake confirm ({@code batch.confirm}, true;
+ *                         false bisects or charges a red at once, so a flake charges an innocent)
  */
 public record Config(Path repo, String remote, Path worktree, Path journal, Path lock, List<String> verify,
                      VerifyWatch.Limits verifyLimits, Path verifyLog, List<String> poke, Duration poll, Optional<Path> hook,
@@ -129,22 +130,33 @@ public record Config(Path repo, String remote, Path worktree, Path journal, Path
                 p.getProperty("verify.history") == null ? home.resolve("verify-history.json")
                         : Path.of(p.getProperty("verify.history")),
                 Duration.ofSeconds(Long.parseLong(p.getProperty("feedback.seconds", "60"))),
-                policy(Integer.parseInt(p.getProperty("batch.max", Integer.toString(LARGEST_BATCH)).strip())));
+                policy(Integer.parseInt(p.getProperty("batch.max", Integer.toString(LARGEST_BATCH)).strip()),
+                        confirm(p.getProperty("batch.confirm", "true").strip())));
     }
 
     /** The largest batch the operator decided (backlog/landing-batches.md, decision 1): the default, and the most. */
     static final int LARGEST_BATCH = 8;
 
     /**
-     * The policy for a largest batch of {@code max}, 1 to {@link #LARGEST_BATCH} - 1 turning batching off - and the
-     * confirm off: a red naming failing classes is bisected on them at once, the flake confirm being commit 7's.
+     * The policy for a largest batch of {@code max}, 1 to {@link #LARGEST_BATCH} - 1 turning batching off - and
+     * {@code confirm}, whether a whole red naming failing classes is rerun on them before anyone is charged (decision
+     * 3: on, since detecting no flake charges an innocent for one).
      */
-    static Policy policy(int max) {
+    static Policy policy(int max, boolean confirm) {
         if (max < 1 || max > LARGEST_BATCH) {
             throw new IllegalArgumentException("batch.max " + max + ": the largest batch is 1 to " + LARGEST_BATCH
                     + ", 1 turning batching off");
         }
-        return new Policy(max, false);
+        return new Policy(max, confirm);
+    }
+
+    /** {@code batch.confirm}: true or false and nothing else, so a typo never turns the confirm off. */
+    private static boolean confirm(String value) {
+        return switch (value) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException("batch.confirm " + value + ": true or false");
+        };
     }
 
     /** The cap's floor, {@code verify.timeout.minutes}: what a verify may run with no history to raise it. */

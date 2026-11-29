@@ -5,7 +5,6 @@ import io.github.jayessdeesea.minecraft.landing.BounceReason;
 import io.github.jayessdeesea.minecraft.landing.FailReason;
 import io.github.jayessdeesea.minecraft.landing.FaultKind;
 import io.github.jayessdeesea.minecraft.landing.JournalRecord;
-import io.github.jayessdeesea.minecraft.landing.Policy;
 import io.github.jayessdeesea.minecraft.landing.Scope;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -40,7 +39,9 @@ class BatchesOfMoreTest {
 
     private static ScratchRepo world(Path dir, long seed) {
         ScratchRepo s = new ScratchRepo(dir, seed);
-        s.policy = new Policy(8, false);
+        s.batchMax = 8;
+        // the bisect as these rows test it: a red goes straight to it (the confirm's rows are ConfirmShellTest's)
+        s.confirm = false;
         s.verify = ScratchRepo.SCOPED;
         return s;
     }
@@ -354,7 +355,7 @@ class BatchesOfMoreTest {
     @Test
     void atALargestBatchOfOneEachEntryIsABatchOfOne() {
         ScratchRepo s = world(dir, 613);
-        s.policy = new Policy(1, false);
+        s.batchMax = 1;
         String a = queue(s, s.a, "x", "1\nA\n3\n", "A edits x");
         String b = queue(s, s.b, "y", "yb\n", "B edits y");
         assertEquals(0, s.integrate(), s.printed());

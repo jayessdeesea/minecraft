@@ -83,6 +83,13 @@ class BatchAuditTest {
                         false, "[I2]"),
                 Arguments.of(journal(stacked(1, 1), probe(101, Scope.TESTS, "a.ATest"), passed(), verified(1, 1)), ids(),
                         NO_REFS, false, "[I2]"),
+                // a flake's confirm and its record, then the entry landed on a whole pass of a batch of its own: clean;
+                // a confirm that passed is no whole-suite pass to land on
+                Arguments.of(journal(stacked(1, 1), probe(101, Scope.WHOLE), red("a.ATest"), probe(101, Scope.TESTS,
+                        "a.ATest"), passed(), Fixtures.flake(101, "a.ATest"), stacked(2, 1), probe(101, Scope.WHOLE),
+                        passed(), verified(1, 2)), ids(), NO_REFS, false, "[]"),
+                Arguments.of(journal(stacked(1, 1), probe(101, Scope.WHOLE), red("a.ATest"), probe(101, Scope.TESTS,
+                        "a.ATest"), passed(), verified(1, 1)), ids(), NO_REFS, false, "[I2]"),
                 // or every landed member of that batch is exempt
                 Arguments.of(journal(stackedExempt(1, Set.of(1), 1), exempt(1, 1)), ids(), NO_REFS, false, "[]"),
                 // a pass before batches is the first clause's alone

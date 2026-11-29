@@ -108,15 +108,15 @@ class BatchFormingTest {
         assertEquals(new Step.Form(List.of(id(2)), Optional.of("changes the gate: pom.xml")), step);
     }
 
-    /** The largest batch is 8 unless the config says 1 to 8; the confirm stays off (decision 1; commit 7's is the flake). */
+    /** The largest batch is 8 unless the config says 1 to 8 (decision 1); the confirm is ConfirmTest's. */
     @Test
-    void thePolicyIsABatchOfUpToEightWithTheConfirmOff() {
+    void thePolicyIsABatchOfUpToEight() {
         Properties p = new Properties();
         p.setProperty("repo", "C:/r");
-        assertEquals(new Policy(8, false), Config.of(p, Path.of("C:/home")).policy());
+        assertEquals(new Policy(8, true), Config.of(p, Path.of("C:/home")).policy());
         for (int max = 1; max <= 8; max++) {
             p.setProperty("batch.max", Integer.toString(max));
-            assertEquals(new Policy(max, false), Config.of(p, Path.of("C:/home")).policy());
+            assertEquals(new Policy(max, true), Config.of(p, Path.of("C:/home")).policy());
         }
         for (String refused : List.of("0", "9", "-1")) {
             p.setProperty("batch.max", refused);

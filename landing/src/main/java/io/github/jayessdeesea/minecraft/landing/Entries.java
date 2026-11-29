@@ -48,15 +48,22 @@ public final class Entries {
      * nothing after it) and its own faults count; the integrator's faults are bounded by the halt, not here. An Attempt
      * in a batch of more than one is no try: what such a batch comes to charges its culprit alone, and one with no
      * verdict sends its members alone. A batch of one is the entry alone, as an Attempt in no batch is, and counts as
-     * one always did; so does an Attempt naming a batch the journal never formed, not known to be in more than one.
+     * one always did, but for a flake at its candidate, which is no one's; so does an Attempt naming a batch the journal
+     * never formed, not known to be in more than one.
      */
     static int tries(EntryId id, List<JournalRecord> journal) {
         int tries = 0;
         boolean open = false;
+        Sha tried = null;
         Map<BatchId, Integer> sizes = new HashMap<>();
         for (JournalRecord record : journal) {
             if (record instanceof JournalRecord.Batch b) {
                 sizes.put(b.batch(), b.members().size());
+            }
+            if (open && record instanceof JournalRecord.Flake f && f.candidate().equals(tried)) {
+                // a flake is no one's: the try it ended is taken back
+                tries--;
+                open = false;
             }
             if (!about(record, id)) {
                 continue;
@@ -65,6 +72,7 @@ public final class Entries {
                 boolean shared = a.inBatch().map(b -> sizes.getOrDefault(b, 1) > 1).orElse(false);
                 tries += shared ? 0 : 1;
                 open = !shared;
+                tried = a.candidate();
             } else if (record instanceof JournalRecord.Fault f) {
                 if (open && f.kind().blame() == FaultKind.Blame.INTEGRATOR) {
                     tries--;

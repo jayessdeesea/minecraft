@@ -225,8 +225,10 @@ public final class IntegratorRun {
                     yield true;
                 }
                 case Step.Resume resume -> {
-                    // only a batch of more than one is resumed: its faults name the batch and no entry
+                    // a batch of more than one's faults name the batch and no entry; a batch of one's keep its entry
                     working.batch = resume.batch();
+                    working.entry = Batches.of(seen.journal()).stream().filter(b -> b.id().equals(Optional.of(resume.batch())))
+                            .filter(b -> b.size() == 1).map(b -> b.members().getFirst().id()).findFirst().orElse(null);
                     out.println("batch " + resume.batch() + " taken up where it was");
                     guarded(run, FaultKind.VERIFY_TAMPERED, working, s -> drive(run, resume.batch(),
                             seen.main().orElseThrow(), s, attempting, working));
@@ -368,11 +370,11 @@ public final class IntegratorRun {
     }
 
     /**
-     * The batch's steps, as {@link Culprit#next} says them from its own records, until it lands, is charged or is over
-     * - or a probe ends in a fault, which the next pass takes up as the integrator's back-off and the strikes say. Main
-     * is {@code mainTip} throughout: the pass reads it once. In a batch of more than one, a member's withdrawal asked
-     * once its search is under way ends the batch before its next probe, its charge or its landing, for the next pass
-     * to settle and re-form the rest; a batch of one is as it was alone. No verdict in a batch of
+     * The batch's steps, as {@link Culprit#next} says them from its own records, until it lands, is charged, is a
+     * flake or is over - or a probe ends in a fault, which the next pass takes up as the integrator's back-off and the
+     * strikes say. Main is {@code mainTip} throughout: the pass reads it once. A member's withdrawal asked once its
+     * search is under way ends the batch before its next probe - a batch of one's confirm - and, in a batch of more than
+     * one, before its charge or its landing, for the next pass to settle and re-form the rest. No verdict in a batch of
      * more than one is said once, a fault naming the batch, unless the probe's own fault said it.
      */
     private void drive(RunToken run, BatchId batch, Sha mainTip, FaultKind[] step, Attempting attempting, InHand working) {
@@ -384,7 +386,7 @@ public final class IntegratorRun {
             }
             switch (Culprit.next(log, attempting.landed(), mainTip, config.policy())) {
                 case Culprit.Next.Probe p -> {
-                    // the pass's snapshot read the withdrawals before its first probe; a batch of one has no other
+                    // the pass's snapshot read the withdrawals before its first probe; a batch of one's other is its confirm
                     if (probes > 0 && withdrawn(log)) {
                         return;
                     }
@@ -406,8 +408,11 @@ public final class IntegratorRun {
                     }
                     return;
                 }
-                case Culprit.Next.Flake flake -> throw new IllegalStateException("a flake at " + flake.candidate()
-                        + " with the confirm off");
+                case Culprit.Next.Flake flake -> {
+                    // no one charged: the batch is over, read so at the next step, and its members form again
+                    journal.append(new JournalRecord.Flake(run, clock.instant(), flake.candidate(), flake.tests()));
+                    out.println("a flake at " + flake.candidate() + ": red whole, passed on " + flake.tests());
+                }
                 case Culprit.Next.Over over -> {
                     if (over.ending() == Culprit.Ending.ALONE && !(log.records().getLast() instanceof JournalRecord.Fault f
                             && f.inBatch().equals(log.id()))) {

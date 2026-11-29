@@ -59,7 +59,7 @@ public final class Waiting {
                 return new Said("attempt " + v.attempts(), id + " attempt " + v.attempts() + " since " + CLOCK.format(since)
                         + "; no verify running yet");
             }
-            return verifying(id, v.attempts(), mine.get(), now);
+            return verifying(id, v.attempts(), mine.get(), confirming(mine.get(), journal), now);
         }
         String queued = id + " queued " + Span.of(Duration.between(id.submitted(), now));
         if (next.orElse(null) instanceof Step.Halt h) {
@@ -98,7 +98,7 @@ public final class Waiting {
         return new Said("queued next", queued + "; next to be attempted; " + last);
     }
 
-    private static Said verifying(EntryId id, int attempts, VerifyProgress p, Instant now) {
+    private static Said verifying(EntryId id, int attempts, VerifyProgress p, Optional<Integer> confirming, Instant now) {
         Duration quiet = Duration.between(p.lastGrew(), now);
         Duration looked = Duration.between(p.at(), now);
         boolean quietSaid = quiet.compareTo(p.stall().dividedBy(2)) > 0;
@@ -110,13 +110,29 @@ public final class Waiting {
         // a member of a batch of more than one says which, and where in it: its culprit search probes prefixes
         String batch = p.members().size() > 1 ? p.batch().map(b -> ", batch " + b).orElse("") + ", "
                 + (p.members().indexOf(id) + 1) + " of " + p.members().size() : "";
-        String text = id + " verifying, attempt " + attempts + batch + ", " + Span.of(Duration.between(p.started(), now))
+        String confirm = confirming.map(n -> ", confirming a red on " + n + (n == 1 ? " class" : " classes")).orElse("");
+        String text = id + " verifying, attempt " + attempts + batch + confirm + ", "
+                + Span.of(Duration.between(p.started(), now))
                 + ": " + where
                 + "; last output " + Span.of(quiet) + " ago"
                 + (quietSaid ? "; quiet " + Span.of(quiet) + " - ended at " + Span.of(p.stall()) : "")
                 + (lookedSaid ? unlooked(looked) : "");
-        return new Said("verifying " + attempts + " " + p.maven().where() + (quietSaid ? " quiet" : "")
+        return new Said("verifying " + attempts + (confirming.isPresent() ? " confirming" : "") + " " + p.maven().where()
+                + (quietSaid ? " quiet" : "")
                 + (lookedSaid ? " unlooked" : ""), text);
+    }
+
+    /**
+     * The classes the running verify reruns, when it is its batch's flake confirm: the last probe of its candidate on
+     * named tests, that candidate its batch's tip - no bisect probes the tip.
+     */
+    private static Optional<Integer> confirming(VerifyProgress p, List<JournalRecord> journal) {
+        Optional<Sha> tip = journal.stream()
+                .filter(r -> r instanceof JournalRecord.Batch b && p.batch().equals(Optional.of(b.batch())))
+                .map(r -> ((JournalRecord.Batch) r).members().getLast().candidate()).reduce((a, b) -> b);
+        return journal.stream().filter(r -> r instanceof JournalRecord.Probe).map(r -> (JournalRecord.Probe) r)
+                .reduce((a, b) -> b).filter(probe -> probe.scope() == Scope.TESTS && probe.candidate().equals(p.candidate())
+                        && tip.equals(Optional.of(p.candidate()))).map(probe -> probe.tests().size());
     }
 
     /** A verify's integrator not looking for over a minute: it may be gone, and the task starts another. */

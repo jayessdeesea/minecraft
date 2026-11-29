@@ -17,8 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Every entry goes through the batch path as a batch of one at {@code batch.max=1} with the confirm off
- * (backlog/landing-batches.md, commit 5): its journal is {@code Batch}, the {@code Attempt} naming it, the {@code Probe}
+ * Every entry goes through the batch path as a batch of one at {@code batch.max=1} (backlog/landing-batches.md, commit
+ * 5), its red naming no class, so the confirm reruns nothing (ConfirmShellTest's): its journal is {@code Batch}, the {@code Attempt} naming it, the {@code Probe}
  * of the whole suite and its {@code Probed}, then the {@code Verified} naming it and the push - and its outcome, exit,
  * strikes and tries are what they were alone. {@code refs/landing/batch/<batch>} is set at forming and gone when the next
  * forms.

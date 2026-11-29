@@ -13,7 +13,9 @@ import java.util.Optional;
  * stands is bisected over the members' prefixes on those classes - on a build when the red named none, once the tip
  * is shown not to build - and the first red prefix's last member is the culprit, charged alone: a red there on other
  * classes is red all the same. A batch of one has nothing to bisect, so a red is charged at once, as an entry alone
- * always was, but for the confirm.
+ * always was, but for the confirm. Whether the run that took a batch past its whole red confirmed is read from the probe
+ * after it - the tip rerun on the failing classes is the confirm, which no bisect probes - so a batch formed under
+ * either setting reads under the other; with nothing after the red, the setting now decides.
  *
  * <p>A batch's records are read in order and the first that ends it stands: a charge, a withdrawal, a flake, or a probe
  * with no verdict - the watchdog's end, a run that died mid-probe, a red tip that builds. A record after that, such as a
@@ -132,6 +134,8 @@ public final class Culprit {
         final Map<Sha, String> reds = new HashMap<>();
         Next due;
         Phase phase = Phase.WHOLE;
+        /** The tip's whole red while the probe after it is unread, when either setting of the confirm asks one. */
+        ProbeOutcome.Red confirmable;
         Scope scope;
         List<String> tests = List.of();
         int good;
@@ -150,7 +154,13 @@ public final class Culprit {
 
         /** The search after probe {@code p} came to {@code outcome}; the over it comes to, if it ends the batch. */
         Optional<Next.Over> answer(JournalRecord.Probe p, ProbeOutcome outcome) {
-            if (!(due instanceof Next.Probe want) || !want.equals(new Next.Probe(p.candidate(), p.scope(), p.tests()))) {
+            if (!asked(p) && confirmable != null) {
+                // the step after a whole red is the confirm's setting when the batch ran it, which may not be today's:
+                // read as the other setting would have it, so turning the confirm on or off strands no batch
+                whole(confirmable, !policy.confirm());
+            }
+            confirmable = null;
+            if (!asked(p)) {
                 throw new IllegalStateException("a probe of " + p.candidate() + " on " + p.scope() + " " + p.tests()
                         + " where " + due + " was due");
             }
@@ -186,21 +196,16 @@ public final class Culprit {
             }
         }
 
+        private boolean asked(JournalRecord.Probe p) {
+            return due instanceof Next.Probe want && want.equals(new Next.Probe(p.candidate(), p.scope(), p.tests()));
+        }
+
         private void red(ProbeOutcome.Red red) {
             switch (phase) {
                 case WHOLE -> {
-                    if (members.size() == 1 && (alone || !policy.confirm() || red.failing().isEmpty())) {
-                        charge(0);
-                    } else if (red.failing().isEmpty()) {
-                        phase = Phase.BUILD;
-                        due = probe(tip(), Scope.BUILD, List.of());
-                    } else if (policy.confirm()) {
-                        phase = Phase.CONFIRM;
-                        tests = red.failing();
-                        due = probe(tip(), Scope.TESTS, tests);
-                    } else {
-                        bisect(Scope.TESTS, red.failing());
-                    }
+                    whole(red, policy.confirm());
+                    // a red the confirm would rerun, or the setting off would not: what follows says which ran
+                    confirmable = alone || red.failing().isEmpty() ? null : red;
                 }
                 case CONFIRM -> bisect(Scope.TESTS, tests);
                 case BUILD -> bisect(Scope.BUILD, List.of());
@@ -208,6 +213,22 @@ public final class Culprit {
                     bad = (good + bad) >>> 1;
                     step();
                 }
+            }
+        }
+
+        /** The step after the tip's whole red, {@code confirm} whether a red naming failing classes is rerun on them. */
+        private void whole(ProbeOutcome.Red red, boolean confirm) {
+            if (members.size() == 1 && (alone || !confirm || red.failing().isEmpty())) {
+                charge(0);
+            } else if (red.failing().isEmpty()) {
+                phase = Phase.BUILD;
+                due = probe(tip(), Scope.BUILD, List.of());
+            } else if (confirm) {
+                phase = Phase.CONFIRM;
+                tests = red.failing();
+                due = probe(tip(), Scope.TESTS, tests);
+            } else {
+                bisect(Scope.TESTS, red.failing());
             }
         }
 

@@ -247,10 +247,24 @@ probe is bounded by tries - an all-exempt batch whose push is refused also goes 
 - A batch's no-entry `OUTSIDE_PUSH` counts toward the halt of three with the integrator's own faults, and starts no
   back-off; `Waiting` reads a batch's faults with no strikes, and a later `Probe` of the batch supersedes one.
 
+#### What commit 8 must honour of the confirm (commit 7, review 2026-11-29)
+`batch.confirm` (default true; false is commit 6 exactly) reruns a red tip's failing classes on the tip; a pass is a
+`Flake`, no one charged and no try, the members re-formed with the queue; a batch of one not marked alone is confirmed
+too. A switch of the setting with a batch open re-plans the one step after the whole red under the other setting, with
+no journal field: a bisect never probes the tip, so the reading is unambiguous.
+- A `land` waiting on a jar from before the confirm, its entry still queued, exits 6 when a `Flake` or a confirm in a
+  batch of more than one is written; its entry stays queued (DEVELOPMENT.md).
+- The confirm's cap, like a bisect probe's, is the whole verify's, not what is left of `run.budget`: a whole verify and
+  its confirm past the task's limit is killed mid-confirm and formed again as a try.
+- The alone mark is lost when an alone batch ends with no outcome (a crash or an integrator fault): two more flakes
+  are needed to mark it again. Tries and the halt at three bound it; commit 6's no-verdict mark is the same.
+- An entry that changes the gate always goes alone, so it is never confirmed, at `batch.max=1` too.
+- Flakes are not yet surfaced: `landing audit`'s notes of the last 24 hours (a flake, a batch with no verdict, a gone
+  waiter) are commit 8's.
+
 #### Commits, each landing through the queue and taking effect at a reinstall
 | # | Commit | Size | Risk |
 |---|---|---|---|
-| 7 | The flake confirm and its record | ~150 | |
 | 8 | Triage: `landing state`, `refs/landing/failed`, audit notes, pruning | ~200 | |
 
 #### Unsure
@@ -274,6 +288,7 @@ probe is bounded by tries - an all-exempt batch whose push is refused also goes 
 | A landing through the wired shell (the canary): `Batch`, `Attempt`, `Probe`, `Probed`, `Verified` with its batch in the journal, the entry on main, exit 0 | `journal.jsonl`, the waiter's exit | the first landing after the install that follows commit 5 | the next landing after the reinstall | - |
 | `landing audit` clean with I2 and I9 | `landing audit` | after that landing | the same | - |
 | A batch of more than one landing on one whole-suite verify | `journal.jsonl`: a `Batch` of k members, one `Probe` whole, k `Verified` | two or more queued at a turn, after the install following commit 6 | any landings | - |
+| A flake confirmed and not charged: a red whole `Probed`, a tests-scope `Probe` on its classes passing, a `Flake`, the members re-formed | `journal.jsonl` | the first flaky red after the install following commit 7 | any landings | - |
 | A red batch charging only its culprit, the rest landing next uncharged | `journal.jsonl`: bisect `Probe`s, one `Failed`, the rest's `Verified` in the next batch | the first red batch | any landings | - |
 
 ## History
@@ -296,3 +311,8 @@ probe is bounded by tries - an all-exempt batch whose push is refused also goes 
   one window applied on the operator's word, with no third round). The live check of commit 5's path: `Probe` whole and `Probed` (failing the class,
   `app` skipped) written as designed.
 - 2026-11-29 commit 6 submission 2, with the `ProcessTree` fix.
+- 2026-11-29 commit 6 landed a439a057 on its whole-suite `Probe` and `Probed` pass - the live check of commit 5's path,
+  both halves now seen (the red half at submission 1). Installed as landing-a439a057.jar, `batch.max` unset so 8, audit
+  clean.
+- 2026-11-29 commit 7 (the flake confirm) taken up, the operator's "Start commit 7 when 6 lands".
+- 2026-11-29 commit 7 submission 1, reviewed twice (round 1: code held, 1 confirmed install-path fault and 2 doc faults fixed in docs; round 2 held).

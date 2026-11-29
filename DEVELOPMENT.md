@@ -298,8 +298,11 @@ remember across a restart - each camp wall's layout - is kept under `minecraft.s
   `landing.args` (after the cutover), and any other jar no process holds is pruned (a `kept, a process runs from it`
   line names those that are not). Run it from a shell that is
   not elevated; again after a change under `landing/` lands, a JDK moves, or `run.budget.minutes` changes. A jar from
-  before batches of more than one cannot read a journal written after them (a `NO_VERDICT` fault), so the install is
-  not rolled back past them. It asks five questions only the scheduler can answer, the fifth that the task runs at
+  before batches of more than one cannot read a journal written after them (a `NO_VERDICT` fault), nor one from before
+  the flake confirm a journal holding a `Flake` or a confirm's probe in a batch of more than one (a batch of one whose
+  confirm was red and charged it reads), so the install is not rolled back past either. For the same reason a `land`
+  still waiting on a jar from before the confirm, when such a record is written, exits 6 (an `IllegalStateException`,
+  not the reinstall's exit 5); its entry stays queued, and `land` run again waits on it from the installed jar. It asks five questions only the scheduler can answer, the fifth that the task runs at
   normal priority, through a check task made from the same template. It worked when its last line is
   `== installed, the task enabled: every question yes, the audit clean` - or `the task disabled`, on a first install or
   when the task was disabled, which it keeps. At the first verify after an install, read the priority of the whole tree
