@@ -285,7 +285,10 @@ remember across a restart - each camp wall's layout - is kept under `minecraft.s
   the combat matrices, nearly all of the suite's time - for the loop while a change is being made.
 - `verify.sh` is the whole suite as the gate runs it - from clean classes, every module, offline. It prints the failures
   and the `BUILD` line; Maven's whole output goes to the file `VERIFY_LOG` names, else to a temp file gone when it exits.
-  Its exit is Maven's.
+  Its exit is Maven's, or 2 on a misused scope. `VERIFY_SCOPE=build` builds every module and runs no test;
+  `VERIFY_SCOPE=tests` still builds every module and runs only the test classes `VERIFY_TESTS` names, comma-separated,
+  simple or fully qualified names alike. Any other scope, or `tests` naming no class, is a misuse: said on stderr and in
+  `VERIFY_LOG`, before anything is cleaned.
 - `install-landing.sh [--dry-run]` installs the landing queue from `origin/main` into `C:/mc-state/landing/` - the jar
   as `landing-<sha>.jar` beside the others and `landing.args` naming it, its `config` (written by the tool alone, what
   is there kept), `land.sh` - makes the worktree `C:/mc-worktrees/landing` and registers the scheduled task

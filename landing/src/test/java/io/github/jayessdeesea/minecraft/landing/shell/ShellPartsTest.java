@@ -117,6 +117,17 @@ class ShellPartsTest {
         assertEquals(new VerifyEnd.Exited(3), run.end());
     }
 
+    /** A run's environment reaches the verify's process; VERIFY_LOG stays the verifier's own. */
+    @Test
+    void aRunsEnvironmentReachesTheVerify() {
+        Path log = dir.resolve("verify.log");
+        Verifier.Run run = verifier("echo \"$VERIFY_SCOPE $VERIFY_TESTS\" > \"$VERIFY_LOG\"", SLOW, log)
+                .run(dir, SLOW.cap(), Map.of("VERIFY_SCOPE", "tests", "VERIFY_TESTS", "A,B"), w -> { });
+        assertEquals(List.of("tests A,B"), run.lines());
+        assertThrows(IllegalArgumentException.class, () -> verifier("exit 0", SLOW, log)
+                .run(dir, SLOW.cap(), Map.of("VERIFY_LOG", "elsewhere"), w -> { }));
+    }
+
     @Test
     void aVerifyThatWritesNoLogHasNoLines() {
         Verifier.Run run = verifier("echo '[INFO] BUILD SUCCESS'", SLOW, dir.resolve("verify.log")).run(dir);
@@ -237,7 +248,7 @@ class ShellPartsTest {
         Verifier.Run run = verifier("i=0; while [ $i -lt 6 ]; do echo line $i >> \"$VERIFY_LOG\"; i=$((i + 1)); "
                 + "\"${SystemRoot:-$SYSTEMROOT}/System32/PING.EXE\" -n 1 -w 100 192.0.2.1 > /dev/null; done; "
                 + "echo '[INFO] BUILD SUCCESS' >> \"$VERIFY_LOG\"", FAST, dir.resolve("verify.log"))
-                .run(dir, FAST.cap(), w -> sizes.add(w.bytes()));
+                .run(dir, FAST.cap(), Map.of(), w -> sizes.add(w.bytes()));
         assertEquals(new VerifyEnd.Exited(0), run.end(), sizes.toString());
         assertTrue(run.took().compareTo(Duration.ofSeconds(1)) > 0, "it ran past the stall limit: " + run.took());
         assertEquals("[INFO] BUILD SUCCESS", run.lines().getLast());
@@ -251,7 +262,7 @@ class ShellPartsTest {
         Verifier.Run run = verifier("while true; do echo line >> \"$VERIFY_LOG\"; "
                 // a native pause, as Maven's java is - an MSYS sleep's fork stub escapes the tree and holds the dir
                 + "\"${SystemRoot:-$SYSTEMROOT}/System32/PING.EXE\" -n 1 -w 100 192.0.2.1 > /dev/null; done", FAST,
-                dir.resolve("verify.log")).run(dir, Duration.ofSeconds(3), w -> { });
+                dir.resolve("verify.log")).run(dir, Duration.ofSeconds(3), Map.of(), w -> { });
         VerifyEnd.Capped capped = (VerifyEnd.Capped) run.end();
         assertTrue(capped.ran().compareTo(Duration.ofSeconds(3)) >= 0, capped.toString());
         assertTrue(Files.exists(dir.resolve("verify.killed.log")));

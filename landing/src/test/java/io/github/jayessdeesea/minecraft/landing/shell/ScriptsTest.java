@@ -430,4 +430,100 @@ class ScriptsTest {
         assertTrue(ran.out().contains("no surefire reports under " + ScratchRepo.slash(reports)), ran.out());
         assertFalse(ran.out().contains("churn x size"), "the slowest alone: " + ran.out());
     }
+
+    /** verify.sh's run: its exit, its stderr, whether the module's classes were cleaned, and Maven's arguments. */
+    private record Verified(int exit, String err, boolean cleaned, String mvn) {
+    }
+
+    /**
+     * verify.sh in a scratch repo of its own, a fake {@code mvn} first on the PATH writing its arguments to mvn-args and
+     * exiting MVN_EXIT, and a module's classes there to be cleaned; no VERIFY_ variable but those given.
+     */
+    private Verified verifySh(Map<String, String> more) throws IOException, InterruptedException {
+        Path repo = dir.resolve("repo");
+        Files.createDirectories(repo.resolve("tools/ops"));
+        Files.copy(OPS.resolve("verify.sh"), repo.resolve("tools/ops/verify.sh"));
+        Path classes = Files.createDirectories(repo.resolve("m/target/classes"));
+        Files.writeString(classes.resolve("A.class"), "");
+        Path bin = Files.createDirectories(dir.resolve("bin"));
+        Files.writeString(bin.resolve("mvn"), "#!/bin/sh\necho \"$*\" > '" + ScratchRepo.slash(dir.resolve("mvn-args"))
+                + "'\nexit \"${MVN_EXIT:-0}\"\n");
+        Path init = dir.resolve("init.sh");
+        Files.writeString(init, "cd '" + ScratchRepo.slash(repo) + "' && git init -q .\n");
+        assertEquals(0, sh(init, Map.of(), "").exit());
+        ProcessBuilder builder = new ProcessBuilder("sh", repo.resolve("tools/ops/verify.sh").toString())
+                .directory(repo.toFile()).redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        Map<String, String> env = builder.environment();
+        env.keySet().removeIf(k -> k.toUpperCase(java.util.Locale.ROOT).startsWith("VERIFY_"));
+        String path = env.keySet().stream().filter(k -> k.equalsIgnoreCase("PATH")).findFirst().orElse("PATH");
+        env.put(path, bin + java.io.File.pathSeparator + env.getOrDefault(path, ""));
+        env.putAll(more);
+        Process p = builder.start();
+        p.getOutputStream().close();
+        String err = new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertTrue(p.waitFor(120, TimeUnit.SECONDS));
+        Path args = dir.resolve("mvn-args");
+        return new Verified(p.exitValue(), err, !Files.exists(classes),
+                Files.exists(args) ? Files.readString(args).strip() : "not run");
+    }
+
+    /** verify.sh's scope is Maven's arguments: unset or whole the whole suite, build no tests, tests the ones named. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            // VERIFY_SCOPE, VERIFY_TESTS ('-' unset) -> Maven's arguments
+            "-     | -       | -o verify -fae",
+            "whole | -       | -o verify -fae",
+            "whole | A       | -o verify -fae",
+            "build | -       | -o verify -fae -DskipTests",
+            "tests | A,p.q.B | -o verify -fae -Dtest=A,p.q.B -Dsurefire.failIfNoSpecifiedTests=false"})
+    void verifyShRunsTheScopesCommand(String scope, String tests, String mvn) throws IOException, InterruptedException {
+        Map<String, String> env = new java.util.HashMap<>();
+        if (!scope.equals("-")) {
+            env.put("VERIFY_SCOPE", scope);
+        }
+        if (!tests.equals("-")) {
+            env.put("VERIFY_TESTS", tests);
+        }
+        assertEquals(new Verified(0, "", true, mvn), verifySh(env));
+    }
+
+    /** verify.sh's exit is Maven's. */
+    @Test
+    void verifyShExitsAsMavenDoes() throws IOException, InterruptedException {
+        assertEquals(1, verifySh(Map.of("MVN_EXIT", "1")).exit());
+    }
+
+    /** A scope verify.sh does not know, or tests naming none, is a misuse: 2, said on stderr, nothing cleaned or run. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            // VERIFY_SCOPE, VERIFY_TESTS ('-' unset)
+            "bogus | -",
+            "WHOLE | -",
+            "tests | -",
+            "tests | ''",
+            "tests | ' '",
+            "tests | ','",
+            "tests | ', ,'"})
+    void verifyShRefusesAMisusedScope(String scope, String tests) throws IOException, InterruptedException {
+        Map<String, String> env = new java.util.HashMap<>(Map.of("VERIFY_SCOPE", scope));
+        if (!tests.equals("-")) {
+            env.put("VERIFY_TESTS", tests);
+        }
+        Verified v = verifySh(env);
+        assertEquals(2, v.exit(), v.toString());
+        assertTrue(v.err().contains("VERIFY_"), v.err());
+        assertFalse(v.cleaned(), "classes kept");
+        assertEquals("not run", v.mvn());
+    }
+
+    /** A misuse is also said in VERIFY_LOG, the one output the queue's verifier reads. */
+    @Test
+    void verifyShSaysAMisuseInTheLog() throws IOException, InterruptedException {
+        Path log = dir.resolve("state/verify.log");
+        Files.createDirectories(log.getParent());
+        Verified v = verifySh(Map.of("VERIFY_SCOPE", "bogus", "VERIFY_LOG", ScratchRepo.slash(log)));
+        assertEquals(2, v.exit(), v.toString());
+        assertTrue(Files.exists(log) && Files.readString(log).strip().equals(v.err().strip()),
+                (Files.exists(log) ? Files.readString(log) : "no log") + " / " + v.err());
+    }
 }

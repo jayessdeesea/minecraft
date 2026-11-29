@@ -24,6 +24,7 @@ import java.io.PrintStream;
 import java.nio.file.Files;
 import java.time.Clock;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.random.RandomGenerator;
 
@@ -301,7 +302,7 @@ public final class IntegratorRun {
      */
     private Verifier.Run verify(EntryId id, Sha candidate, Attempting attempting) {
         try {
-            return verifier.run(config.worktree(), attempting.cap(), w -> {
+            return verifier.run(config.worktree(), attempting.cap(), Map.of(), w -> {
                 MavenLog log = MavenLog.of(Verifier.lines(config.verifyLog()));
                 watch.writeProgress(new VerifyProgress(id, candidate, w.started(), w.lastLook(), w.lastGrew(), w.bytes(),
                         config.verifyLimits().stall(), attempting.cap(), log.progress(), VerifyEstimate.of(attempting.expected(),

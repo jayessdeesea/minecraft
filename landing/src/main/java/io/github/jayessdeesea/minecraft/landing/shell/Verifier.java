@@ -134,12 +134,19 @@ public final class Verifier {
     }
 
     public Run run(Path worktree) {
-        return run(worktree, limits.cap(), w -> {
+        return run(worktree, limits.cap(), Map.of(), w -> {
         });
     }
 
-    /** The verify, capped at {@code cap}; {@code looked} is told each watch that found it going. */
-    public Run run(Path worktree, Duration cap, Consumer<VerifyWatch> looked) {
+    /**
+     * The verify, capped at {@code cap}, with {@code runEnv} - this run's variables, such as {@code VERIFY_SCOPE} - set
+     * over the configured ones; {@code looked} is told each watch that found it going. {@code VERIFY_LOG} is the
+     * verifier's own, the log it reads and watches: a run naming it is refused.
+     */
+    public Run run(Path worktree, Duration cap, Map<String, String> runEnv, Consumer<VerifyWatch> looked) {
+        if (runEnv.keySet().stream().anyMatch(name -> name.equalsIgnoreCase("VERIFY_LOG"))) {
+            throw new IllegalArgumentException("VERIFY_LOG is the verifier's own, not a run's: " + runEnv);
+        }
         VerifyWatch.Limits watch = limits.withCap(cap);
         try {
             Files.createDirectories(log.toAbsolutePath().getParent());
@@ -150,6 +157,7 @@ public final class Verifier {
         ProcessBuilder builder = new ProcessBuilder(command).directory(worktree.toFile())
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD);
         Programs.set(builder.environment(), env);
+        Programs.set(builder.environment(), runEnv);
         // forward slashes: one path both Windows and the verify's sh read alike
         builder.environment().put("VERIFY_LOG", log.toAbsolutePath().toString().replace('\\', '/'));
         Process p;

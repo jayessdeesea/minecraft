@@ -48,9 +48,10 @@ software, which is normally fine", then "Batching is going to be the fix." That 
 8. Targeted runs keep the whole verify's stall limit and floor until measured.
 9. A leading run of exempt entries lands first as its own batch, with no verify.
 10. Main moved under a batch's push charges no member; three running halt the queue.
-11. Order: thread dumps, then the reinstall that never waits (backlog/landing-queue.md, Left 1 and 2), then commit 5 on;
-    commit 4 any time. The reinstall comes first because the first `Batch` line is exit 6 to every `land` waiting on
-    the old jar; without it, commit 5 installs only on an empty queue with no waiter.
+11. Order: thread dumps and the reinstall that never waits (backlog/landing-queue.md, on main), then commit 5 on. A `land`
+    waiting on a jar from before `landing.args` answers 6 at the first `Batch` line, and one on a later jar 5; so
+    commit 5 installs only after an install has printed "pruned ...landing.jar", which is the second install after the
+    cutover, once `$STATE/task.xml` exists (backlog/landing-queue.md, In the field).
 
 ### Two more rules, from a file that bounced four entries (2026-11-28)
 `docs/test-map.md`'s generated regions (totals, per-tier counts) are rewritten by every change that reruns
@@ -123,6 +124,9 @@ What commit 5 on must honour of the decisions, where they settle what the design
   journals a fault for them is commit 5's. A batch of one red with no failing class is charged at once. A refused
   push with main unmoved is `Land` again, with no new verify. On a batch of one folded from a pre-batch `Attempt`, a
   `Verified` or `Fault` not after a `Probe` is not an answer: it probes again.
+- A misused `VERIFY_SCOPE` exits 2 with its line on stderr and in `$VERIFY_LOG`; `VerifyOutcome` reads it as
+  `VERIFY_NO_RESULT` and the fault's detail does not carry the line, so the fault should. A `tests` scope naming only
+  classes that don't exist builds green with no test run: the caller must not read that as a verdict.
 - `MayPush.allows` is yes only when the journal's last records are the `Verified`s of every member of one batch, in
   order, chained from its base, pushing the tip on that base; records before them are not read, so a re-land after a
   crash passes.
@@ -211,15 +215,14 @@ notes each of the last 24 hours, which the garrison watch reads each pass.
 #### Commits, each landing through the queue and taking effect at a reinstall
 | # | Commit | Size | Risk |
 |---|---|---|---|
-| 4 | `verify.sh` scopes; `Verifier.run` takes an environment | ~80 | `-Dtest` across the reactor, proven by hand |
 | 5 | The shell wired at `batch.max=1` with the confirm off, which is what keeps outcomes as today; journal lines new; `mayPush`, `Waiting`, `VerifyProgress`, I2 and I9 | ~600 | the risky one: crash points; top-model review, one live landing as canary |
 | 6 | Batches of more than one: held, bisect, charge, no verdict going alone; docs | ~200 + ~500 scenario tests | |
 | 7 | The flake confirm and its record | ~150 | |
 | 8 | Triage: `landing state`, `refs/landing/failed`, audit notes, pruning | ~200 | |
 
 #### Unsure
-- Whether surefire's `-Dtest` takes the fully qualified names `MavenLog` records, across a reactor: not run.
-- How long a build-scope or small tests-scope probe takes from clean classes: unmeasured.
+- How long a tests-scope probe takes on a class late in `app`: a build-scope probe from clean classes took ~25 s of
+  Maven time and a two-class tests-scope probe (one in `bot`, one in `app`) ~30 s, by hand on 2026-11-28.
 - A failed entry landed again unchanged costs its batch a bisect each time; a guard needs its `Landing-Source` in the
   journal. Not designed.
 - Whether git's gc can prune a candidate mid-batch: `refs/landing/batch/<id>` holds the tip, and so every candidate
@@ -241,3 +244,5 @@ written with commit 5, which wires the shell.
 - 2026-11-29 commit 1 (Candidates and Pusher out of IntegratorRun) submission 1, landed 4621f612.
 - 2026-11-29 commit 2 (the reader) submission 1, landed a657a0f9.
 - 2026-11-29 commit 3 (the pure decisions) submission 1, from 5fdabe82.
+- 2026-11-29 commit 3 landed eedd83c6.
+- 2026-11-29 commit 4 (`verify.sh` scopes, `Verifier.run` takes an environment) submission 1.
