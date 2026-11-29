@@ -9,6 +9,7 @@ import io.github.jayessdeesea.minecraft.command.Risk;
 import io.github.jayessdeesea.minecraft.command.SquadLeader;
 import io.github.jayessdeesea.minecraft.command.SquadOrder;
 import io.github.jayessdeesea.minecraft.command.ai.SquadLeaderPrompts;
+import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
@@ -48,6 +49,13 @@ class PaceTest {
         assertEquals(0, Pace.RULES.reportGapMillis());
         assertEquals(0, Pace.RULES.wakeGapMillis());
         assertFalse(Pace.RULES.queued(), "where it's asked for");
+    }
+
+    /** A decision's row names what decided by its pace: a queued one a model's. */
+    @Test
+    void aPaceNamesItsDecider() {
+        assertEquals(Decision.Decider.MODEL, Pace.MODEL.decider());
+        assertEquals(Decision.Decider.RULES, Pace.RULES.decider());
     }
 
     /** By what the configuration's choice makes of each leader (minecraft.*.decides-with), and nothing else. */

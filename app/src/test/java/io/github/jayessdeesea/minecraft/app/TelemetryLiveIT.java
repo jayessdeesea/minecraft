@@ -3,6 +3,7 @@ package io.github.jayessdeesea.minecraft.app;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
+import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
 import org.junit.jupiter.api.BeforeEach;
@@ -101,7 +102,7 @@ class TelemetryLiveIT {
             assertEquals(0, sink.lost());
         }
         List<JsonNode> versions = query("SELECT version, name FROM force.schema_version ORDER BY version", Map.of());
-        assertEquals(List.of(1, 2, 3, 4), versions.stream().map(v -> v.get("version").asInt()).distinct().toList(), "every file recorded: " + versions);
+        assertEquals(List.of(1, 2, 3, 4, 5), versions.stream().map(v -> v.get("version").asInt()).distinct().toList(), "every file recorded: " + versions);
 
         List<JsonNode> back = query("SELECT * FROM force.activity WHERE run = {run:String}", Map.of("run", run));
         assertEquals(1, back.size(), back.toString());
@@ -177,6 +178,37 @@ class TelemetryLiveIT {
         assertEquals(120_000, hers.get("not_fallen_ms").asInt());
         assertEquals(50, hers.get("units_left").asInt());
         assertEquals("Fortifying[]", hers.get("report").asText());
+    }
+
+    /** A decision goes in a row, what it was shown and chose as JSON, the orders it issued an array. */
+    @Test
+    void aDecisionGoesInWithItsIssuedAnArray() throws Exception {
+        String run = "it-" + UUID.randomUUID();
+        Decision d = EventRowsTest.DUSK;
+        Stamp s = d.stamp();
+        Decision sent = new Decision(new Stamp(System.currentTimeMillis(), s.worldTick(), s.dayTick(), s.echelon(), "PL-" + run, s.squad(), s.orderId()),
+                d.decider(), d.trigger(), d.tookMillis(), d.outcome(), d.rule(), d.shown(), d.chose(), d.issued());
+        try (ClickHouseSink sink = sink(run, 7)) {
+            sink.accept(sent);
+            assertInstanceOf(StoreHealth.Landed.class, sink.flush());
+            assertEquals(0, sink.lost());
+        }
+        List<JsonNode> back = query("SELECT * FROM force.decision WHERE run = {run:String}", Map.of("run", run));
+        assertEquals(1, back.size(), back.toString());
+        JsonNode r = back.getFirst();
+        assertEquals("PL-" + run, r.get("unit").asText());
+        assertEquals("OP-2", r.get("order_id").asText());
+        assertEquals("rules", r.get("decider").asText());
+        assertEquals("dusk; Bravo has no objective", r.get("trigger").asText());
+        assertEquals(3, r.get("took_ms").asInt());
+        assertEquals("issued", r.get("outcome").asText());
+        assertEquals("", r.get("rule").asText());
+        assertEquals(List.of("T-7", "T-8"), JSON.convertValue(r.get("issued"), List.class));
+        EventRows.Row row = EventRows.row(sent, run);
+        assertEquals(row.values().get("shown").asText(), r.get("shown").asText());
+        assertEquals(row.values().get("chose").asText(), r.get("chose").asText());
+        assertEquals(List.of("T-8"), query("SELECT issued[2] AS second FROM force.decision WHERE run = {run:String}", Map.of("run", run))
+                .stream().map(x -> x.get("second").asText()).toList(), "an array the store indexes");
     }
 
     /** A span the wall clock stepped back across - its end before its start - goes in as it was, and so does its batch. */

@@ -2,6 +2,7 @@ package io.github.jayessdeesea.minecraft.app;
 
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
+import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
 import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
@@ -121,6 +122,48 @@ class EventRowsTest {
         assertEquals("OP-1", row.values().get("parent_id").asText());
         assertEquals("Food for the force", row.values().get("intent").asText());
         assertEquals("{}", row.values().get("params").asText());
+    }
+
+    /** The platoon leader's decision at dusk under the operator's order: two squads shown, Bravo given a new task. */
+    static final Decision DUSK = new Decision(new Stamp(at("2026-11-27T12:00:05.250Z"), 123_456, 12_000, Echelon.PLATOON, "PL", "", "OP-2"),
+            Decision.Decider.RULES, "dusk; Bravo has no objective", 3, Decision.Outcome.ISSUED, "",
+            Map.of("squads", 2, "edge", true), Map.of("Bravo", "Build a patrol base"), List.of("T-7", "T-8"));
+
+    @Test
+    void aDecisionIsARowOfTheDecisionTableColumnForColumnItsIssuedAnArray() {
+        EventRows.Row row = EventRows.row(DUSK, "field801");
+        assertEquals("decision", row.table());
+        assertEquals("{\"ts\":\"2026-11-27T12:00:05.250Z\",\"run\":\"field801\",\"world_tick\":123456,\"day_tick\":12000,"
+                        + "\"echelon\":\"platoon\",\"unit\":\"PL\",\"squad\":\"\",\"order_id\":\"OP-2\",\"decider\":\"rules\","
+                        + "\"trigger\":\"dusk; Bravo has no objective\",\"took_ms\":3,\"outcome\":\"issued\",\"rule\":\"\","
+                        + "\"shown\":\"{\\\"edge\\\":true,\\\"squads\\\":2}\",\"chose\":\"{\\\"Bravo\\\":\\\"Build a patrol base\\\"}\","
+                        + "\"issued\":[\"T-7\",\"T-8\"]}",
+                row.values().toString());
+    }
+
+    /** Every map in a row is sorted, at every depth: a squad's own map in {@code shown} too, however it was built. */
+    @Test
+    void aNestedMapInShownComesOutSorted() {
+        Map<String, Object> alpha = new java.util.LinkedHashMap<>();
+        alpha.put("standing", "Build the keep");
+        alpha.put("soldiers", 4);
+        alpha.put("report", "Moving[]");
+        alpha.put("progress", "");
+        Decision d = new Decision(DUSK.stamp(), DUSK.decider(), DUSK.trigger(), 1, Decision.Outcome.HOLDS, "", Map.of("squads", Map.of("Alpha", alpha)),
+                Map.of(), List.of());
+        assertEquals("{\"squads\":{\"Alpha\":{\"progress\":\"\",\"report\":\"Moving[]\",\"soldiers\":4,\"standing\":\"Build the keep\"}}}",
+                EventRows.row(d, "field801").values().get("shown").asText());
+    }
+
+    @Test
+    void aDecisionThatIssuedNothingHasAnEmptyArray() {
+        Decision holds = new Decision(DUSK.stamp(), Decision.Decider.MODEL, "dawn", 1_500, Decision.Outcome.HOLDS, "", Map.of(), Map.of(), List.of());
+        EventRows.Row row = EventRows.row(holds, "field801");
+        assertEquals("model", row.values().get("decider").asText());
+        assertEquals("holds", row.values().get("outcome").asText());
+        assertTrue(row.values().get("issued").isArray());
+        assertEquals(0, row.values().get("issued").size());
+        assertEquals("{}", row.values().get("shown").asText());
     }
 
     @Test

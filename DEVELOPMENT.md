@@ -369,7 +369,9 @@ What isn't a line of the log any more is a row of the force's telemetry (docs/ar
 a soldier's activity - what it was on, from when, what it changed to and whether that was a return within ten seconds
 to the one it had just left (`bot.ActivityTrack`) - is a row of `force.activity`; each order's life - the operator's
 missions, the platoon leader's tasks, the squad leaders' FRAGOs and CANTCOs, the soldiers' taskings in their squads'
-registers - a row of `force.order_event`; each read with `tools/ops/telemetry.sh`.
+registers - a row of `force.order_event`; each decision of the platoon leader's, and each of a squad leader's that
+gives an order or changes its CANTCO - what woke it, what it was shown and chose, the orders it issued - a row of
+`force.decision`; each read with `tools/ops/telemetry.sh`.
 In a squad simulation each event is an `[Event]` line of its scenario's log, its row as JSON.
 
 A soldier rejoins where it last logged out, so a squad that last ran a scenario starts on the

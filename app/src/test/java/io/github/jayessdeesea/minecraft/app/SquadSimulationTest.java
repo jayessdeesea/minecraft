@@ -16,6 +16,8 @@ import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.Resource;
 import io.github.jayessdeesea.minecraft.command.Subsistence;
 import io.github.jayessdeesea.minecraft.command.TaskRegister;
+import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
+import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
 import io.github.jayessdeesea.minecraft.protocol.PlayerPosition;
 import org.apache.logging.log4j.ThreadContext;
 import org.junit.jupiter.api.AfterEach;
@@ -619,11 +621,12 @@ class SquadSimulationTest {
                 ? SimServer.DIRT : flat(x, y, z), 1000);
         Roster roster = new Roster("Alpha:Alice,Bob,Carol,Dana");
         java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        LoggedEvents events = new LoggedEvents("simulation");
         SimSquad.of(clock, server, roster)
                 .orders(st -> {
             asked.incrementAndGet();
             return new Objective("Build the keep", Keep.CENTRE, "The main base's keep", new Objective.Task.Keep());
-        }).leaders(DrillSquadLeader::new).home("")
+        }).leaders(DrillSquadLeader::new).home("").events(events)
                 .connector(new PlayerPosition(-14.5, GROUND + 1, 0.5), List.of(
                         new int[]{36, SimServer.ITEM_WOODEN_SWORD, 1}, new int[]{37, SimServer.ITEM_BREAD, 64},
                         new int[]{38, SimServer.itemNamedOrMinus("stone_pickaxe"), 1},
@@ -632,10 +635,12 @@ class SquadSimulationTest {
 
         clock.advance(8 * 60_000);
 
-        List<String> wakes = Files.readAllLines(Path.of("target/sim/aQuietDaysWorkWakesThePlatoonLeaderOnlyForWhatNeedsIt.log")).stream()
-                .filter(l -> l.contains("[PL] wakes:")).toList();
+        List<Decision> wakes = events.recorded().of(Decision.class).stream().filter(d -> d.stamp().echelon() == Echelon.PLATOON).toList();
         assertEquals(1, wakes.size(), "woken once, for the squad with no objective: " + wakes);
-        assertTrue(wakes.getFirst().contains("has no objective"), wakes.toString());
+        assertTrue(wakes.getFirst().trigger().contains("has no objective"), wakes.toString());
+        // A decision that throws writes no row: none did, so no second wake hides behind one row.
+        List<String> log = Files.readAllLines(Path.of("target/sim/aQuietDaysWorkWakesThePlatoonLeaderOnlyForWhatNeedsIt.log"));
+        assertEquals(List.of(), log.stream().filter(l -> l.contains("[Fault] PL's decision") || l.contains("[PL] no decision")).toList());
     }
 
     /**

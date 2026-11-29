@@ -164,7 +164,7 @@ never supposed to creep in.
 
 The events are values of `command.telemetry`. `bot` decides when a span of a soldier's activity closes
 (`bot.ActivityTrack.span`); the shell builds the event from it (`app.SoldierState` builds the `Activity`, `app.OrderEvents`
-each `OrderEvent`) and hands it
+each `OrderEvent` and `Decision`) and hands it
 to the force's journal (`app.ForceJournal`, one a chain of command), which stamps it - the time, the world's ticks,
 the echelon, unit and squad - and gives it to one sink, injected as `forceEvents` (`app.Telemetry`): ClickHouse in the
 garrison (`app.ClickHouseSink`, by `minecraft.telemetry.store`), memory in a test, each its own. A squad simulation's
@@ -203,6 +203,13 @@ force reads the store to decide. A fact that is an event is not a log line.
   (`command.TaskRegister`'s changes), is taken off with a detachment stood down, and is interrupted when a fight or a
   recovery takes the soldier off it. An order
   given over the radio is still said there; what the order does after is a row, not a line of the log.
+- **A decision is `decision`** (`command.telemetry.Decision`): a row each time the platoon leader decides - its
+  trigger the causes that woke it, discarded when the mission changed while it decided (an operator's order, or an
+  escort ended), under the operator's order it was asked under - and when a squad leader gives an order or its CANTCO
+  comes or goes (`SquadCommand.decisionRow`), never for an order that stands. A decision that throws writes no row:
+  the standing orders are kept and `[PL] no decision` said. `shown` is what it was shown; `chose`, the why: the platoon leader's draft for each squad against what was
+  given, a squad leader's fields of its order that differ from the one that stood, and its report; `issued` the ids
+  of the orders it gave. `rule` is empty until the deciders name the rule that fired.
 - **Read by queries**, `tools/ops/telemetry/<name>.sql`, run by `tools/ops/telemetry.sh` (DEVELOPMENT.md).
 
 ## Maven module layout

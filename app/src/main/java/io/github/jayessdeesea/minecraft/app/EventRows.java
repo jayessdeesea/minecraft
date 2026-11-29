@@ -2,25 +2,29 @@ package io.github.jayessdeesea.minecraft.app;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
+import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
 import io.github.jayessdeesea.minecraft.command.telemetry.ForceEvent;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
 
 import java.time.Instant;
 import java.util.Locale;
-import java.util.TreeMap;
 
 /**
  * Each of the force's events as a row of its table in the store, through Jackson: a column a field, in the table's
  * order; times as ISO-8601 instants (the store parses them with {@code date_time_input_format=best_effort}); names of
- * kinds in lower case; what's particular to an event, an activity's {@code detail} or an order event's {@code params},
- * one JSON string, its keys sorted.
+ * kinds in lower case; what's particular to an event, an activity's {@code detail}, an order event's {@code params}, a
+ * decision's {@code shown} and {@code chose}, one JSON string, the keys of every map in it sorted; a decision's
+ * {@code issued} an array.
  */
 final class EventRows {
 
-    private static final ObjectMapper JSON = new ObjectMapper();
+    /** Every map it writes sorted by its keys, at every depth. */
+    private static final ObjectMapper JSON = new ObjectMapper().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
 
     private EventRows() {
     }
@@ -34,6 +38,7 @@ final class EventRows {
         return switch (event) {
             case Activity a -> new Row("activity", activity(a, run));
             case OrderEvent o -> new Row("order_event", orderEvent(o, run));
+            case Decision d -> new Row("decision", decision(d, run));
         };
     }
 
@@ -68,7 +73,7 @@ final class EventRows {
         row.put("y", a.at().y());
         row.put("z", a.at().z());
         try {
-            row.put("detail", JSON.writeValueAsString(new TreeMap<>(a.detail())));
+            row.put("detail", JSON.writeValueAsString(a.detail()));
         } catch (JsonProcessingException e) {
             throw new IllegalArgumentException("an activity's detail isn't JSON: " + a.detail(), e);
         }
@@ -86,12 +91,35 @@ final class EventRows {
         row.put("intent", o.intent());
         row.put("age_ms", o.ageMillis());
         try {
-            row.put("params", JSON.writeValueAsString(new TreeMap<>(o.params())));
+            row.put("params", JSON.writeValueAsString(o.params()));
         } catch (JsonProcessingException e) {
             throw new IllegalArgumentException("an order event's params aren't JSON: " + o.params(), e);
         }
         return row;
     }
+
+    private static ObjectNode decision(Decision d, String run) {
+        ObjectNode row = stamped(d.stamp(), run);
+        row.put("decider", lower(d.decider()));
+        row.put("trigger", d.trigger());
+        row.put("took_ms", d.tookMillis());
+        row.put("outcome", lower(d.outcome()));
+        row.put("rule", d.rule());
+        try {
+            row.put("shown", JSON.writeValueAsString(d.shown()));
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException("what a decision was shown isn't JSON: " + d.shown(), e);
+        }
+        try {
+            row.put("chose", JSON.writeValueAsString(d.chose()));
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException("what a decision chose isn't JSON: " + d.chose(), e);
+        }
+        ArrayNode issued = row.putArray("issued");
+        d.issued().forEach(issued::add);
+        return row;
+    }
+
 
     /** The columns every table has, from the stamp, and the run the sink adds. */
     private static ObjectNode stamped(Stamp stamp, String run) {

@@ -21,16 +21,17 @@ nobody's job.
   scoreboard. With it go the two "the general"s in `squad-leader-system-prompt.md` (unedited till then: an unmeasured
   prompt edit isn't safe, docs/prompting.md) and the tenet "Thinks in few round trips" (docs/echelons/tenets.md).
 - **Wakes.** The platoon leader's decision changing only on events is backlog/authority-and-missions.md step 5, which
-  continues what's built (`[PL] wakes: <cause>`). Wanted, and not in that step's list: a site entering PAUSE or
-  RECONSTITUTE (backlog/sites.md), a level behind its due day at dusk, deaths over a threshold in a day, the
-  information requirements the platoon leader sets itself, and a CANTCO carrying what the drills tried.
+  continues what's built (each wake a `decision` row, its causes the trigger). Wanted, and not in that step's list:
+  a site entering PAUSE or RECONSTITUTE (backlog/sites.md), a level behind its due day at dusk, deaths over a
+  threshold in a day, the information requirements the platoon leader sets itself, and a CANTCO carrying what the
+  drills tried.
 - **Replacements after deaths** are the platoon sergeant's and aren't built; nor do the equipment ladder and the ore
   pool sit with it yet (docs/echelons/platoon-sergeant/decisions.md, "Still elsewhere").
 - **The README's "What it is"** names the platoon sergeant, and each element below as it lands.
 
 ## Done when
 - The squad leader's model, prompt and configuration key are gone, the data above in the scoreboard.
-- Each wake above has its cause in a `[PL] wakes:` line, in the squad simulation.
+- Each wake above has its cause in a platoon leader's `decision` trigger, in the squad simulation.
 - A dead soldier's replacement is kitted by the platoon sergeant's rule, in the squad simulation.
 - Live: a full day, the platoon leader woken only at dawn and on escalations, the platoon on schedule.
 

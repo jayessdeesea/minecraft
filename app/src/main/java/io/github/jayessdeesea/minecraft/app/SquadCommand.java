@@ -12,6 +12,7 @@ import io.github.jayessdeesea.minecraft.command.SquadLeader;
 import io.github.jayessdeesea.minecraft.command.SquadOrder;
 import io.github.jayessdeesea.minecraft.command.TerrainSurvey;
 import io.github.jayessdeesea.minecraft.command.TimeOfDay;
+import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
 import io.github.jayessdeesea.minecraft.command.telemetry.RecordedEvents;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -314,7 +315,7 @@ final class SquadCommand {
             cantcosAnswered = cantcos;
             contactsUnanswered = Set.of();
             contactsAnswered = contacts;
-            decide(squad, ground.get(), now);
+            decide(squad, ground.get(), newSoldierContact ? "contact" : newSoldierCantco ? "cantco" : "routine", now);
         }
     }
 
@@ -355,18 +356,23 @@ final class SquadCommand {
         return "Escort and protect " + principal;
     }
 
-    private void decide(List<SoldierStatus> squad, Supplier<TerrainSurvey> terrain, long now) {
+    /**
+     * Asks the squad leader on its thread, for {@code reason} - a contact report, a soldier's CANTCO, or a routine look -
+     * or for a new objective, whenever one has come by its own read of it, which is what the decision answers.
+     */
+    void decide(List<SoldierStatus> squad, Supplier<TerrainSurvey> terrain, String reason, long now) {
         if (!busy.compareAndSet(false, true)) {
             return;
         }
         lastDecisionMillis = now;
         boolean answersObjective = newObjective;
         newObjective = false;
+        String trigger = answersObjective ? "objective" : reason;
         Pace.Deciding deciding = pace.deciding(name + "'s squad leader", modelCalls, faults);
         deciding.run(thread, () -> {
             deciding.started();
             try {
-                give(squad, terrain, answersObjective);
+                give(squad, terrain, answersObjective, trigger);
             } catch (RuntimeException e) {
                 deciding.failed(e, () -> LOG.error("[{}] no decision - squad keeps its last order: {}", name, e.getMessage(), e));
             } finally {
@@ -379,14 +385,18 @@ final class SquadCommand {
     /**
      * Asks the squad leader, and gives the squad its order - if it is one. An order that stands ({@link Pace#stands})
      * is neither said, issued nor given again: the squad loop works each order object's plan changes once, and the same
-     * order a second time would be worked again. Its CANTCO goes up with each order said, and when it first has one.
+     * order a second time would be worked again. Its CANTCO goes up with each order said, and when it first has one. The
+     * decision is a row when it is an order given, or its CANTCO comes or goes ({@link #decisionRow}).
      */
-    private void give(List<SoldierStatus> squad, Supplier<TerrainSurvey> terrain, boolean answersObjective) {
+    private void give(List<SoldierStatus> squad, Supplier<TerrainSurvey> terrain, boolean answersObjective, String trigger) {
+        long started = clockwork.millis();
         TerrainSurvey survey = terrain.get();
         squadLeader.decide(squad, survey).ifPresent(decided -> {
-            boolean stands = pace.stands(decided, order, answersObjective);
+            SquadOrder standing = order;
+            boolean said = cantcoSaid;
+            boolean stands = pace.stands(decided, standing, answersObjective);
+            Optional<String> frago = stands ? Optional.empty() : Optional.of(orders.frago(name, decided, clockwork.millis()));
             if (!stands) {
-                orders.frago(name, decided, clockwork.millis());
                 radio.accept("[" + name + " -> squad] FRAGO: " + decided.formation() + " to " + DayWorkRules.at(decided.objective())
                         + ", " + decided.risk() + " risk" + soldierRisk(decided) + ". Intent: " + decided.intent());
             }
@@ -400,6 +410,10 @@ final class SquadCommand {
                 order = decided;
             }
             lastFragoMillis = clockwork.millis(); // the order confirmed is the order given: an order's trace waits on this
+            if (decisionRow(stands, up instanceof Report.Cantco, said).isPresent()) {
+                orders.squadDecided(name, pace.decider(), trigger, clockwork.millis() - started, squad, survey, Optional.ofNullable(standing), decided, up,
+                        frago, clockwork.millis());
+            }
         });
     }
 
@@ -418,6 +432,15 @@ final class SquadCommand {
     private static String soldierRisk(SquadOrder order) {
         return order.soldierRisk().entrySet().stream().sorted(Map.Entry.comparingByKey())
                 .map(e -> ", " + e.getKey() + " at " + e.getValue() + " risk").collect(Collectors.joining());
+    }
+
+    /**
+     * Whether a squad leader's decision is a row, and what it came to: an order given is issued; under an order that
+     * stands, its CANTCO raised or cleared holds - {@code cantcoNow} against {@code cantcoSaid}, how it stood at the last
+     * decision; an order that stands with its CANTCO as it was is no row, as it is no line on the net.
+     */
+    static Optional<Decision.Outcome> decisionRow(boolean stands, boolean cantcoNow, boolean cantcoSaid) {
+        return !stands || cantcoNow != cantcoSaid ? Optional.of(Decision.outcome(false, stands ? 0 : 1)) : Optional.empty();
     }
 
     /** Stops the squad leader's thread - a decision in flight is abandoned. */

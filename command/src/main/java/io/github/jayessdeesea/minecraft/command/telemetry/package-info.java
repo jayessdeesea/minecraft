@@ -3,7 +3,8 @@
  * (docs/architecture.md, Telemetry). {@code bot} decides when a span of a soldier's activity closes
  * ({@code bot.ActivityTrack#span}); the shell ({@code app.SoldierState}) builds the
  * {@link io.github.jayessdeesea.minecraft.command.telemetry.Activity} from it, {@code app.OrderEvents} each
- * {@link io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent} of an order's life, and the force's journal stamps each event
+ * {@link io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent} of an order's life and each
+ * {@link io.github.jayessdeesea.minecraft.command.telemetry.Decision} that issues orders, and the force's journal stamps each event
  * and gives it to one {@link io.github.jayessdeesea.minecraft.command.telemetry.EventSink}. Nothing in the force reads
  * them back to decide. Plain Java only, like the rest of {@code command}.
  */

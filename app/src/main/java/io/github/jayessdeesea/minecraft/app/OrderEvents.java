@@ -3,9 +3,14 @@ package io.github.jayessdeesea.minecraft.app;
 import io.github.jayessdeesea.minecraft.command.Objective;
 import io.github.jayessdeesea.minecraft.command.Plan;
 import io.github.jayessdeesea.minecraft.command.Progress;
+import io.github.jayessdeesea.minecraft.command.Report;
+import io.github.jayessdeesea.minecraft.command.SoldierStatus;
 import io.github.jayessdeesea.minecraft.command.SquadOrder;
+import io.github.jayessdeesea.minecraft.command.SquadStatus;
 import io.github.jayessdeesea.minecraft.command.TaskRegister;
+import io.github.jayessdeesea.minecraft.command.TerrainSurvey;
 import io.github.jayessdeesea.minecraft.command.WorkArea;
+import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
 import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent.Event;
@@ -16,13 +21,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Each order's life, a row a transition, to the force's journal (docs/architecture.md, Telemetry): the operator's
  * missions, the platoon leader's tasks, the squad leaders' FRAGOs and the soldiers' taskings - each given its id where
- * it is issued ({@link ForceJournal#nextId}), and an issued row naming the order above it. One a chain of command.
+ * it is issued ({@link ForceJournal#nextId}), and an issued row naming the order above it - and the platoon and squad
+ * leaders' decisions that issue them. One a chain of command.
  *
  * <p>What it keeps is the order each squad is under - the platoon leader's task, or the operator's mission for an
  * escort - with how its progress last stood, to name a FRAGO's and a tasking's parent and the order a squad's report is
@@ -115,21 +120,72 @@ final class OrderEvents {
     /** {@code squad}'s leader gave it {@code decided} at {@code now}, under the order the squad is under: issued, and its id. */
     String frago(String squad, SquadOrder decided, long now) {
         String id = journal.nextId(Level.FRAGO);
-        Map<String, Object> params = new HashMap<>();
-        params.put("x", decided.objective().x());
-        params.put("y", decided.objective().y());
-        params.put("z", decided.objective().z());
-        params.put("formation", decided.formation().name());
-        params.put("interval", decided.interval().name());
-        params.put("risk", decided.risk().name());
-        Map<String, String> soldierRisk = new TreeMap<>();
-        decided.soldierRisk().forEach((soldier, risk) -> soldierRisk.put(soldier, risk.name()));
-        params.put("soldier_risk", soldierRisk);
-        params.put("rearm", decided.rearm());
-        params.put("changes", decided.changes().stream().map(Object::toString).toList());
         journal.record(new OrderEvent(journal.stamp(now, Echelon.SQUAD, squad, squad, id), Event.ISSUED, Level.FRAGO, squad, "move",
-                Optional.ofNullable(squadUnder.get(squad)).map(Under::id).orElse(""), "", decided.intent(), 0, params));
+                Optional.ofNullable(squadUnder.get(squad)).map(Under::id).orElse(""), "", decided.intent(), 0, fields(decided)));
         return id;
+    }
+
+    /** What a squad leader's order says, field by field: a FRAGO's params, and what a decision chose of it. */
+    private static Map<String, Object> fields(SquadOrder order) {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("x", order.objective().x());
+        fields.put("y", order.objective().y());
+        fields.put("z", order.objective().z());
+        fields.put("formation", order.formation().name());
+        fields.put("interval", order.interval().name());
+        fields.put("risk", order.risk().name());
+        Map<String, String> soldierRisk = new HashMap<>();
+        order.soldierRisk().forEach((soldier, risk) -> soldierRisk.put(soldier, risk.name()));
+        fields.put("soldier_risk", soldierRisk);
+        fields.put("rearm", order.rearm());
+        fields.put("changes", order.changes().stream().map(Object::toString).toList());
+        return fields;
+    }
+
+    /**
+     * The platoon leader's decision under the operator's order {@code orderId}, if one was open, woken for {@code causes}:
+     * the squads it was shown, what it drafted for each against what was given - none for a squad that holds, nothing
+     * given at all when {@code discarded} - and the tasks it issued.
+     */
+    void platoonDecided(String orderId, Decision.Decider decider, List<String> causes, long took, List<SquadStatus> shown, boolean edge,
+                        List<Objective> drafted, Map<String, Optional<Objective>> decided, List<String> issued, boolean discarded, long now) {
+        Map<String, Object> squads = new HashMap<>();
+        Map<String, Object> chose = new HashMap<>();
+        for (int i = 0; i < shown.size(); i++) {
+            SquadStatus squad = shown.get(i);
+            squads.put(squad.squadName(), Map.of("report", squad.report().toString(), "soldiers", squad.soldiers().size(),
+                    "standing", squad.standing().map(Objective::mission).orElse(""),
+                    "progress", squad.progress().map(p -> p.state().name()).orElse("")));
+            Map<String, Object> choice = new HashMap<>();
+            choice.put("drafted", drafted.get(i).mission());
+            Optional.ofNullable(decided.get(squad.squadName())).ifPresent(given -> choice.put("given", given.map(Objective::mission).orElse("")));
+            chose.put(squad.squadName(), choice);
+        }
+        journal.record(new Decision(journal.stamp(now, Echelon.PLATOON, "PL", "", orderId), decider, String.join("; ", causes), took,
+                Decision.outcome(discarded, issued.size()), "", Map.of("squads", squads, "edge", edge), chose, issued));
+    }
+
+    /**
+     * {@code squad}'s leader's decision under the order the squad is under, for {@code trigger}: the soldiers and the ground
+     * it was shown, what of {@code decided} differs from the {@code standing} order and the report it sent up, and the
+     * FRAGO it issued, if it gave one.
+     */
+    void squadDecided(String squad, Decision.Decider decider, String trigger, long took, List<SoldierStatus> soldiers, TerrainSurvey survey,
+                      Optional<SquadOrder> standing, SquadOrder decided, Report up, Optional<String> frago, long now) {
+        Map<String, String> reports = new HashMap<>();
+        soldiers.forEach(s -> reports.put(s.name(), s.report().toString()));
+        Map<String, Object> was = standing.map(OrderEvents::fields).orElse(Map.of());
+        Map<String, Object> chose = new HashMap<>();
+        fields(decided).forEach((field, value) -> {
+            if (!value.equals(was.get(field))) {
+                chose.put(field, value);
+            }
+        });
+        chose.put("report", up.toString());
+        journal.record(new Decision(journal.stamp(now, Echelon.SQUAD, squad, squad, Optional.ofNullable(squadUnder.get(squad)).map(Under::id).orElse("")),
+                decider, trigger, took, Decision.outcome(false, frago.isPresent() ? 1 : 0), "",
+                Map.of("soldiers", reports, "terrain_reachable", survey.samples().stream().filter(TerrainSurvey.Sample::reachable).count(),
+                        "terrain_samples", survey.samples().size()), chose, frago.map(List::of).orElse(List.of())));
     }
 
     /** {@code squad}'s leader reports it can't carry out the order it is under, for {@code reason}. */

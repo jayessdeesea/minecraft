@@ -146,8 +146,8 @@ public class ChainOfCommand implements DisposableBean {
      * dusk and dusk near, a squad with no objective, an escort attached or ended - at once - and a
      * squad's task finished or stalled, its Class I RED, or its squad leader's CANTCO, once its pace's
      * gap since the last decision has passed: none for rules, a minute for a model ({@link Pace}). Contact
-     * is the squad's drill to handle, and wakes nobody. Each wake is logged with its cause
-     * ({@code [PL] wakes:}). Otherwise it sleeps, and the platoon runs on its standing orders.
+     * is the squad's drill to handle, and wakes nobody. Each wake's causes are its decision's trigger
+     * ({@link OrderEvents#platoonDecided}). Otherwise it sleeps, and the platoon runs on its standing orders.
      */
     private final java.util.Set<String> wakeCauses = java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<>());
     private volatile boolean wakeAtOnce;
@@ -734,11 +734,6 @@ public class ChainOfCommand implements DisposableBean {
         squads.values().forEach(SquadCommand::stop);
     }
 
-    /** Day or night as a decision was told it, for the log line that records the decision. */
-    static String phase(TimeOfDay time) {
-        return time == null ? "time unknown" : time.dark() ? "night" : "day";
-    }
-
     /** The time of day the server last sent, if it has. */
     public Optional<TimeOfDay> time() {
         return Optional.ofNullable(time);
@@ -858,14 +853,17 @@ public class ChainOfCommand implements DisposableBean {
             return;
         }
         boolean edge;
+        List<String> causes;
         synchronized (wakeCauses) {
-            LOG.info("[PL] wakes: {}", String.join("; ", wakeCauses));
+            causes = List.copyOf(wakeCauses);
             edge = wakeCauses.contains("dusk") || wakeCauses.contains("dawn");
             wakeCauses.clear();
         }
         wakeAtOnce = false;
         lastPlatoonLeaderMillis = now;
         int missionAsked = missionVersion.get();
+        // The operator's order it's asked under, taken now: one that supersedes it while it decides closes its trace.
+        Optional<String> orderAsked = traces.following(missionAsked);
         Pace.Deciding deciding = pace.deciding("PL", modelCalls, faults);
         deciding.onItsThread(platoonLeaderThread, () -> {
             deciding.started();
@@ -881,6 +879,7 @@ public class ChainOfCommand implements DisposableBean {
                 platoonLeader.receiveDayWork(new DayWork(shortfall, Optional.ofNullable(stores), flatten(), keepLevel, keepBlocksLeft,
                         PlatoonSergeant.unarmed(statuses), phaseNow, phaseToNext, ripeWheat));
                 List<Objective> objectives;
+                boolean drafted = true; // false when it threw: a fault, and no decision's row
                 try {
                     objectives = platoonLeader.decide(forThePlatoonLeader(statuses, edge));
                 } catch (RuntimeException e) {
@@ -892,12 +891,16 @@ public class ChainOfCommand implements DisposableBean {
                     }
                     LOG.error("[PL] no decision - the standing orders go through the rules as they stand: {}", e.getMessage(), e);
                     objectives = statuses.stream().map(st -> st.standing().orElseThrow()).toList();
+                    drafted = false;
                 }
+                long took = clockwork.millis() - started;
                 if (missionVersion.get() != missionAsked) {
-                    LOG.info("[PL] discarding a decision made under superseded orders");
+                    if (drafted) {
+                        orders.platoonDecided(orderAsked.or(() -> traces.following(missionAsked)).orElse(""), pace.decider(), causes, took, statuses, edge, objectives, Map.of(), List.of(), true,
+                                clockwork.millis());
+                    }
                     return; // the order that superseded it woke the platoon leader: the next SITREP asks again
                 }
-                long millis = clockwork.millis() - started;
                 Map<String, Optional<Objective>> decided = new LinkedHashMap<>();
                 List<ResourceSite> woods = woodSightings.seen(statuses.stream().flatMap(s -> s.resources().stream()).toList(), clockwork.millis());
                 List<Objective> byDay = new ArrayList<>();
@@ -905,13 +908,13 @@ public class ChainOfCommand implements DisposableBean {
                     byDay.add(PhaseGuardrails.steady(PhaseGuardrails.noMineBeforeBuildup(byDay(objectives.get(i), statuses.get(i), shortfall, woods), phaseNow,
                             statuses.get(i).squadName(), toShortfall(PlatoonSergeant.Shortfall.FOOD, statuses.get(i), woods, flattenBuilders)), statuses.get(i)));
                 }
+                List<String> issued = new ArrayList<>();
                 List<Objective> dayWork = scoutMissions.guarded(farmMissions.guarded(guarded(byDay, statuses, shortfall, woods), statuses, farmSquad, scoutMissions.scouting(), sheltering()), statuses, farmSquad, farmMissions::on);
                 for (int i = 0; i < statuses.size(); i++) {
                     String name = statuses.get(i).squadName();
                     Objective given = WorkArea.attach(sheltered(grounded(dayWork.get(i), statuses.get(i).soldiers()), statuses.get(i)),
                             Optional.ofNullable(foothold).flatMap(Foothold::dump));
                     if (squads.get(name).objective().filter(given::equals).isPresent()) {
-                        LOG.info("[PL -> {}] ({} ms, {}) holds: {}", name, millis, phase(time), given.mission());
                         objectiveBook.ifPresent(b -> b.held(name, given, clockwork.millis()));
                         // The feedback not taken: the squad said its task is finished or stuck, and it was kept.
                         statuses.get(i).progress().filter(p -> p.state() != Progress.State.UNDER_WAY)
@@ -930,7 +933,7 @@ public class ChainOfCommand implements DisposableBean {
                         LOG.warn("[Request] the platoon leader's order for {} doesn't answer its Class I RED: {} ({})", name, given.mission(),
                                 OrderTrace.taskName(given.task()));
                     }
-                    orders.task(name, given, traces.following(missionAsked), answeredAt);
+                    issued.add(orders.task(name, given, orderAsked.or(() -> traces.following(missionAsked)), answeredAt));
                     transmit("[PL -> " + name + "] OPORD: " + given.mission() + " at " + at(given.location())
                             + task(given) + ". Intent: " + given.intent());
                     squads.get(name).receiveObjective(given);
@@ -938,6 +941,10 @@ public class ChainOfCommand implements DisposableBean {
                 }
                 long decidedAt = clockwork.millis();
                 traces.decided(missionAsked, decided, decidedAt);
+                if (drafted) {
+                    orders.platoonDecided(orderAsked.or(() -> traces.following(missionAsked)).orElse(""), pace.decider(), causes, took, statuses, edge, objectives, decided, issued, false,
+                            decidedAt);
+                }
             } catch (RuntimeException e) {
                 deciding.failed(e, () -> LOG.error("[PL] no decision - keeping the current objectives: {}", e.getMessage(), e));
             } finally {

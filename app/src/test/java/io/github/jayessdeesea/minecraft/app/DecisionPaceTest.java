@@ -20,6 +20,8 @@ import io.github.jayessdeesea.minecraft.command.Stockpile;
 import io.github.jayessdeesea.minecraft.command.TerrainSurvey;
 import io.github.jayessdeesea.minecraft.command.TimeOfDay;
 import io.github.jayessdeesea.minecraft.command.ai.SquadLeaderPrompts;
+import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
+import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
@@ -150,6 +152,20 @@ class DecisionPaceTest {
         return events.recorded().of(OrderEvent.class).stream().filter(e -> e.event() == event && e.level() == level).toList();
     }
 
+    /** The decisions so far of the leaders at {@code echelon}. */
+    private List<Decision> decisions(Echelon echelon) {
+        return events.recorded().of(Decision.class).stream().filter(d -> d.stamp().echelon() == echelon).toList();
+    }
+
+    /**
+     * That the platoon leader's decisions all ran in the scenario's log: none threw, to a fault or to the standing
+     * orders - a decision that throws writes no row, so a count of rows alone would miss a wake whose decision threw.
+     */
+    private static void noPlatoonLeaderFault(String scenario) throws java.io.IOException {
+        List<String> log = logOf(scenario);
+        assertEquals(0, count(log, "[Fault] PL's decision") + count(log, "[PL] no decision"), "no decision of the platoon leader's threw");
+    }
+
     private static SoldierStatus soldier(String name, double x, Report report) {
         return new SoldierStatus(name, new Position(x, 64, 0), new Order.Idle(), report, Optional.empty());
     }
@@ -262,6 +278,11 @@ class DecisionPaceTest {
         assertEquals(List.of("T-1"), tasks.stream().map(t -> t.stamp().orderId()).toList(), "one task");
         assertEquals("F-1", fragos.getFirst().stamp().orderId());
         assertEquals("T-1", fragos.getFirst().parentId(), "the FRAGO under the squad's task");
+        List<Decision> squad = decisions(Echelon.SQUAD);
+        assertEquals(1, squad.size(), "one squad leader's decision, none while the order stands: " + squad);
+        assertEquals(Decision.Outcome.ISSUED, squad.getFirst().outcome());
+        assertEquals(List.of("F-1"), squad.getFirst().issued(), "the FRAGO it issued");
+        assertEquals("T-1", squad.getFirst().stamp().orderId(), "decided under the squad's task");
     }
 
     /**
@@ -330,7 +351,10 @@ class DecisionPaceTest {
             assertEquals(1, count(net, "[Alpha -> squad] FRAGO"), "one order, at its start: " + net);
             assertEquals(false, chain.currentOrder("Alpha").orElseThrow().rearm());
             assertEquals(1, count(logOf(scenario), "contact report:"), "one contact report");
-            assertEquals(1, count(logOf(scenario), "[PL] wakes:"), "the platoon leader woken for the squad with no objective, and by no contact");
+            List<Decision> platoon = decisions(Echelon.PLATOON);
+            assertEquals(1, platoon.size(), "the platoon leader woken for the squad with no objective, and by no contact: " + platoon);
+            assertTrue(platoon.getFirst().trigger().contains("has no objective"), platoon.getFirst().trigger());
+            noPlatoonLeaderFault(scenario);
 
             // Bob was last in contact in the ninth of those seconds: the squad's contact is over ten seconds after that.
             cycles(chain, 8);
@@ -365,7 +389,7 @@ class DecisionPaceTest {
 
     /**
      * NOT the wanted answer, today's: with no gap, a squad's task reported done and under way on alternate seconds wakes
-     * the platoon leader each time it's done - a decision, its resource surveys, a "holds" line and a feedback warning,
+     * the platoon leader each time it's done - a decision, its resource surveys, a decision that holds and a feedback warning,
      * five times in ten seconds. Pinned so the number is known; a report that flickers is fixed where it's made, not by a wait.
      */
     @Test
@@ -383,8 +407,10 @@ class DecisionPaceTest {
             }
 
             assertEquals(5, platoonLeader.askedAt.size() - asked, "woken each time the task reads done");
-            assertEquals(1 + 5, count(logOf(scenario), "[PL] wakes:"));
-            assertEquals(5, count(logOf(scenario), ") holds: "), "a 'holds' line each time");
+            List<Decision> platoon = decisions(Echelon.PLATOON);
+            assertEquals(1 + 5, platoon.size(), platoon.toString());
+            assertEquals(5, platoon.stream().filter(d -> d.outcome() == Decision.Outcome.HOLDS).count(), "holding each time: " + platoon);
+            noPlatoonLeaderFault(scenario);
             assertEquals(5, count(logOf(scenario), "[Feedback]"));
             assertEquals(1, orders(OrderEvent.Event.DONE, OrderEvent.Level.TASK).size(), "the task done once: a SITREP measuring nothing leaves it done");
         } finally {
@@ -443,13 +469,19 @@ class DecisionPaceTest {
             net.clear();
             decided[0] = 0;
             flickering[0] = true;
+            int squadBefore = decisions(Echelon.SQUAD).size();
 
             cycles(chain, 10);
 
             assertEquals(5, count(net, "[Alpha -> PL] CANTCO"), "sent up each time it comes: " + net);
             assertEquals(5, orders(OrderEvent.Event.CANTCO, OrderEvent.Level.TASK).size(), "a CANTCO of the squad's task each time");
             assertEquals(5, platoonLeader.askedAt.size() - asked, "and the platoon leader woken each time");
-            assertEquals(1 + 5, count(logOf(scenario), "[PL] wakes:"));
+            assertEquals(1 + 5, decisions(Echelon.PLATOON).size());
+            noPlatoonLeaderFault(scenario);
+            List<Decision> squad = decisions(Echelon.SQUAD).subList(squadBefore, decisions(Echelon.SQUAD).size());
+            assertEquals(10, squad.size(), "a decision each time its CANTCO is raised or cleared: " + squad);
+            assertTrue(squad.stream().allMatch(d -> d.outcome() == Decision.Outcome.HOLDS && d.issued().isEmpty()), squad.toString());
+            assertEquals(5, squad.stream().filter(d -> String.valueOf(d.chose().get("report")).startsWith("Cantco")).count(), "5 raised: " + squad);
             assertEquals(0, count(net, "FRAGO"), "the order itself stands: " + net);
         } finally {
             org.apache.logging.log4j.ThreadContext.remove("scenario");
@@ -606,6 +638,67 @@ class DecisionPaceTest {
 
         assertEquals(List.of(0L, 8_000L, 28_000L), askedAt.stream().map(at -> at - askedAt.getFirst()).toList(),
                 "on its objective; on the contact, 8 s after; then its look - not on the contact's return");
+    }
+
+    /** A platoon leader by rules that, while it decides, has {@code during} happen once it's set. */
+    private static final class Interrupted extends Scripted implements DecidesByRules {
+        Runnable during;
+
+        Interrupted(SimClock clock) {
+            super(clock);
+        }
+
+        @Override
+        public List<Objective> decide(List<SquadStatus> squads) {
+            Runnable now = during;
+            during = null;
+            if (now != null) {
+                now.run();
+            }
+            return super.decide(squads);
+        }
+    }
+
+    /** An operator's order that arrives while the platoon leader decides discards the decision, a row under the order it was asked under. */
+    @Test
+    void aDecisionDiscardedByAnOrderArrivingIsARowUnderTheOrderItWasAskedUnder() {
+        Interrupted platoonLeader = new Interrupted(clock);
+        ChainOfCommand chain = chain(platoonLeader, DrillSquadLeader::new);
+        cycles(chain, 3);
+        chain.onOperatorMission("Op", "hold the crossing");
+        platoonLeader.during = () -> chain.onOperatorMission("Op", "dig in at the crossing");
+
+        cycles(chain, 3);
+
+        List<Decision> discarded = decisions(Echelon.PLATOON).stream().filter(d -> d.outcome() == Decision.Outcome.DISCARDED).toList();
+        assertEquals(1, discarded.size(), decisions(Echelon.PLATOON).toString());
+        assertEquals("OP-1", discarded.getFirst().stamp().orderId(), "asked under the first order, superseded as it decided");
+        assertEquals(List.of(), discarded.getFirst().issued());
+    }
+
+    /** A decision that throws is a fault, not a decision: the standing orders kept go through the rules, and no row is written. */
+    @Test
+    void aDecisionThatThrowsWritesNoRow() throws java.io.IOException {
+        String scenario = "aDecisionThatThrowsWritesNoRow";
+        org.apache.logging.log4j.ThreadContext.put("scenario", scenario);
+        try {
+            Interrupted platoonLeader = new Interrupted(clock);
+            ChainOfCommand chain = chain(platoonLeader, DrillSquadLeader::new);
+            cycles(chain, 5);
+            int asked = platoonLeader.askedAt.size();
+            List<Decision> before = decisions(Echelon.PLATOON);
+            platoonLeader.during = () -> {
+                throw new IllegalStateException("no answer");
+            };
+
+            cycle(chain, new Report.Moving(), DONE);
+
+            assertEquals(asked, platoonLeader.askedAt.size(), "asked, and it threw before it answered");
+            assertEquals(1, count(logOf(scenario), "[PL] no decision"), "the standing orders kept");
+            assertEquals(before, decisions(Echelon.PLATOON), "and no row");
+        } finally {
+            org.apache.logging.log4j.ThreadContext.remove("scenario");
+        }
     }
 
     /** A model platoon leader's wait, as it was: a request wakes it a minute after its last decision, not before. */

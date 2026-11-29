@@ -5,6 +5,7 @@ import io.github.jayessdeesea.minecraft.command.PlatoonLeader;
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.SquadLeader;
 import io.github.jayessdeesea.minecraft.command.SquadOrder;
+import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
 
 import java.util.Optional;
 import java.util.concurrent.Executor;
@@ -56,6 +57,11 @@ record Pace(long periodMillis, long reportGapMillis, long wakeGapMillis, boolean
     /** The one place a decider's kind becomes its pace. */
     private static Pace by(Object leader) {
         return leader instanceof DecidesByRules ? RULES : MODEL;
+    }
+
+    /** What decides at this pace, as a decision's row names it: a model's is queued, a rule's isn't. */
+    Decision.Decider decider() {
+        return queued ? Decision.Decider.MODEL : Decision.Decider.RULES;
     }
 
     /**

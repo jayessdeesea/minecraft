@@ -314,8 +314,9 @@ on a squad's task finished or stalled, its Class I RED, or its squad leader's CA
 that carries it, or for a model in its place once a minute has passed since its last decision
 ([architecture.md](../../architecture.md#latency-architecture--why-the-hierarchy-is-stratified-by-timescale-not-just-rank)).
 Contact wakes nobody: it's the squad's to handle, and live, a new
-contact every few seconds at night asked the platoon leader every ten. Each wake is a log line with
-its cause, `[PL] wakes: dusk near`; a day with nothing asked has only dawn's. At dusk and dawn it's shown
+contact every few seconds at night asked the platoon leader every ten. Each decision it makes is a
+`decision` row whose trigger is its causes, `dusk near` (docs/architecture.md, Telemetry); a day with nothing asked has only
+dawn's. At dusk and dawn it's shown
 no standing order to keep: the last phase's work lapses, and every squad is given the next
 (`ChainOfCommand.forThePlatoonLeader`; live, at each dawn it kept the night's mining for every squad). Its
 prompt ends counting and naming the reply asked for - one objective for each squad, in the order listed, the
