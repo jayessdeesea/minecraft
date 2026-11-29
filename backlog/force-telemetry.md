@@ -47,21 +47,17 @@ as they are.
 
 ## What's built and what's left
 The store, its sink, `activity`, `order_event` - with the order ids and the task register's typed changes -
-`decision`, `incident` and `status` are built, and `[State]`, `[Register]`, `[Verify]`, the OPORD, FRAGO and squad
+`decision`, `incident`, `status` and `act` are built, and `[State]`, `[Register]`, `[Verify]`, the OPORD, FRAGO and squad
 CANTCO lines, the platoon leader's wakes, holds and discarding lines, `[Contact]`, `[Casualty]`, `[Alert]`, the
-disconnect line, a fault's alarms and recovery, and the SITREP's per-soldier lines are out of the log
+disconnect line, a fault's alarms and recovery, the SITREP's per-soldier lines, `[Dig]`, `[Place]` and the lines for
+a blow, an arrow loosed, a meal, a craft made and a take are out of the log
 (docs/architecture.md, Telemetry). Designs for what's left are kept under `C:/mc-state/garrison/telemetry-handoff/`
 until each lands.
 
-The tables split by the shape of the fact, the echelon a column, so "the orders before a soldier went idle" is one
-join, not a union:
+What's left:
 
-| Table | Shape | Holds | Step |
-|---|---|---|---|
-| `act` | point | a block dug or placed with its tool, an item taken, crafted or eaten, an attack | 1 |
-
-1. `act`: `[Dig]`, `[Place]` and the other action lines out.
-   `bot.OffTheLip`'s `[Contact]` and `[Alert]` lines (it landed after the design) become incidents with it.
+1. `bot.OffTheLip`'s `[Contact]` and `[Alert]` lines become incidents, through the note-and-drain `ContactLog` has
+   (it landed after step 4's design); until then a watch reading only the store misses a soldier stuck on a lip.
 2. **The operator's views and queries** (the watch's assertions are backlog/watches.md's): a per-unit, per-minute
    count of orders received (`SummingMergeTree`) for "more than x in y", the operator's three questions and the four
    below as SQL files under `tools/ops/telemetry/`;
@@ -69,7 +65,8 @@ join, not a union:
 Each kind's readers - `round-report.sh`, `soldier.sh`, docs/watches/garrison.md, DEVELOPMENT.md, the
 `garrison-checker` and `field-tracer` briefs, the simulation tests - move in the commit that takes its line out.
 Out of this item: the `[Mission]` lines and a mission's lifecycle, whose id belongs on the register's row
-(backlog/authority-and-missions.md); squad task spans in `activity`; naming the rule a decision fired.
+(backlog/authority-and-missions.md); squad task spans in `activity`; naming the rule a decision fired; an act
+confirmed by the server's block or inventory update, so a refused one isn't counted.
 
 ## Done when
 1. `docker compose up -d` brings up the store with its schema; the garrison writes the six tables, and a squad
@@ -85,15 +82,15 @@ Out of this item: the `[Mission]` lines and a mission's lifecycle, whose id belo
 ## In the field
 | Signal | Read from | Expect | Window | Revert when |
 |---|---|---|---|---|
-| rows a minute per table | `telemetry.sh` over `force.*`, by run | each table written while the garrison runs; `activity` a span a soldier a minute at least | the first hour after a deploy | a table the code writes stays empty for an hour with soldiers on |
+| rows a minute per table | `telemetry.sh table-rates run=<run> hours=1` | each table written while the garrison runs; `activity` a span a soldier a minute at least | the first hour after a deploy | a table the code writes missing from it for an hour with soldiers on |
 | events lost | the `[Telemetry]` lost and unwritable lines, the dawn review's telemetry faults | none, the store up | each dawn | events lost while the store answers |
 | log bytes an hour | the hourly log files' sizes | below 13.1 MB, falling with each step | a day after each step lands | none: a measure, not a revert |
 
 ## Proven
 1. proven: `TelemetryLiveIT` against a scratch store (schema applied, rows round-tripped, every query run);
    `ActivityEventsSimulationTest`, `FarmMissionSimulationTest`, `DecisionPaceTest` (activity, order_event,
-   decision, incident and status in a simulation's sink, a death and its five minutes before) | not proven for
-   `act` until it lands.
+   decision, incident, status and act in a simulation's sink, a death and its five minutes before);
+   `PlacementAuditTest`, `FarmDutiesSimulationTest` (digs, places and takes as acts).
 2. not proven: the queries over a day's live run - after the next deploy.
 3. not proven: the log's size - measured a day after each step lands.
 4. not proven: the live check reading the queries - round-report.sh and soldier.sh read them; a live check hasn't.
@@ -119,3 +116,8 @@ Out of this item: the `[Mission]` lines and a mission's lifecycle, whose id belo
   (the operator's orders out of ChainOfCommand, room for the order events); `93612fe7` (`order_event`).
 - 2026-11-29: landed `3581fc49` (`decision`); `incident` and `status` submitted - the simulated server now sends a death
   before health 0, as the real one does, so simulations see their deaths.
+- 2026-11-29: landed `1eb4c7c7` (`incident`, `status`); `act` submitted, with `table-rates.sql` so the field's first
+  row is read by one query.
+- 2026-11-29: `act` submission 1 (20261129T053845Z-4af806f8, from `ea135d88`) failed in the `landing` module's tests,
+  which it doesn't touch; the module's 779 tests pass on the same tree rebased onto `cdc4c9a7`, and the verify's log was
+  overwritten before the test was named. Submitted again unchanged.

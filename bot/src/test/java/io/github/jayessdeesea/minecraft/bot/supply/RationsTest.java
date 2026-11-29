@@ -3,12 +3,14 @@ package io.github.jayessdeesea.minecraft.bot.supply;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry.ItemClass;
+import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.IntStream;
 
@@ -209,5 +211,23 @@ class RationsTest {
 
         assertFalse(rations.active());
         assertEquals(List.of("swap 20 to hotbar 6", "select 6", "eat", "select 0"), calls);
+    }
+
+    /** A meal eaten is the routine's act - the food eaten, one, the food level after; one interrupted or failed is none. */
+    @Test
+    void aMealEatenIsAnActAndOneInterruptedOrFailedIsNone() {
+        Rations rations = new Rations("Alice", session, inventory);
+        run(rations, MEAL_TICKS + 5, true);
+        assertEquals(List.of(new Act.Note(Act.Kind.EAT, ItemClassRegistry.nameOf(itemOf(ItemClass.FOOD)).orElseThrow(), "", "", 1, Optional.empty(),
+                "RATIONS", Map.of("food", 20))), rations.takeActs());
+        assertEquals(List.of(), rations.takeActs(), "taken once");
+
+        food = 14;
+        run(rations, 3, true);
+        run(rations, 1, false); // a hostile came near
+        assertEquals(List.of(), rations.takeActs(), "interrupted: nothing eaten");
+        noFood = true;
+        run(rations, Rations.EAT_TICKS + 3, true);
+        assertEquals(List.of(), rations.takeActs(), "failed: nothing eaten");
     }
 }

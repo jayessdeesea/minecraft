@@ -1,11 +1,14 @@
 package io.github.jayessdeesea.minecraft.bot.craft;
 
+import io.github.jayessdeesea.minecraft.bot.Acts;
+import io.github.jayessdeesea.minecraft.bot.Hands;
 import io.github.jayessdeesea.minecraft.bot.craft.Crafter.Outcome;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry.ItemClass;
 import io.github.jayessdeesea.minecraft.bot.world.Workstation;
 import io.github.jayessdeesea.minecraft.command.Position;
+import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -23,7 +26,8 @@ class CrafterTest {
     private static final Position SOLDIER = new Position(0.5, 64, 0.5);
 
     private final FakeCraftingServer server = new FakeCraftingServer();
-    private final Crafter crafter = new Crafter("Dana", server.session, server.inventory, new HashMap<>());
+    private final Acts.Kept acts = new Acts.Kept(Hands.Routine.TORCHMAKER);
+    private final Crafter crafter = new Crafter("Dana", server.session, server.inventory, new HashMap<>(), acts);
     private int tick;
 
     CrafterTest() {
@@ -52,6 +56,13 @@ class CrafterTest {
         assertEquals(0, server.logged("placed"), "nothing put down");
         assertTrue(tick > 5 * 200, "five smelts, 200 ticks each - nothing moved on early");
         assertEquals(0, server.inventory.heldHotbarSlot(), "its weapon back in hand");
+        java.util.List<Act.Note> made = acts.takeActs();
+        assertEquals(java.util.List.of(FakeCraftingServer.itemOf(ItemClass.PLANKS, 0), FakeCraftingServer.itemOf(ItemClass.STICK, 0),
+                        FakeCraftingServer.itemOf(ItemClass.TORCH, 0)).stream().map(io.github.jayessdeesea.minecraft.bot.Acts::itemName).toList(),
+                made.stream().map(Act.Note::item).distinct().toList(), "each craft an act, by the item's registry name: " + made);
+        assertEquals(20, made.stream().filter(n -> n.item().equals("torch")).mapToInt(Act.Note::count).sum(), "the torches it made: " + made);
+        assertTrue(made.stream().allMatch(n -> n.kind() == Act.Kind.CRAFT && n.routine().equals("TORCHMAKER") && n.at().isEmpty()
+                && n.detail().containsKey("recipe")), "crafts of the routine it crafts for: " + made);
     }
 
     /**
@@ -165,7 +176,7 @@ class CrafterTest {
         claims.put(theirs, "Eli");
         server.stations.put(theirs, Workstation.FURNACE);
         server.stations.put(new BlockPos(-2, 64, 0), Workstation.FURNACE);
-        Crafter dana = new Crafter("Dana", server.session, server.inventory, claims);
+        Crafter dana = new Crafter("Dana", server.session, server.inventory, claims, new Acts.Kept(Hands.Routine.ARMOURER));
         server.client = dana::onContainer;
         server.give(9, ItemClass.LOG, 4);
 

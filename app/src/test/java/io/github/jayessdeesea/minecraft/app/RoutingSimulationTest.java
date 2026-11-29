@@ -190,7 +190,7 @@ class RoutingSimulationTest {
      * Up onto a hill on the camp's ground, a stair 12 blocks along: walked, not built (operator, 2026-11-21: a block left
      * round the camp for navigation is a debt never paid off). Live (field615), soldiers built 46 steps on the camp's
      * ground in thirteen minutes, staircases up its hill - not by this: with a stair to walk, the walk is taken. Each
-     * step's [Place] line says whether a walk round was there.
+     * step's act says whether a walk round was there.
      */
     @Test
     void onTheCampsGroundASoldierWalksUpTheStairRatherThanBuildOne() {

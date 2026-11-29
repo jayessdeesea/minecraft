@@ -6,6 +6,7 @@ import io.github.jayessdeesea.minecraft.bot.SoldierActivity;
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.SoldierStatus;
 import io.github.jayessdeesea.minecraft.command.TaskRegister;
+import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
 import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
@@ -26,7 +27,7 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * One soldier's state between ticks, built with its connection: a soldier that reconnects starts it empty. Each
  * field says who writes it; what's read across threads is one value, swapped whole. The one home of a soldier's
- * stamp ({@link #stamp}): its events - its activity's spans, what befalls it, its SITREP - are stamped here.
+ * stamp ({@link #stamp}): its events - its activity's spans, what befalls it, what it does, its SITREP - are stamped here.
  *
  * <p>The home the runner's maps keyed by a soldier's name move into, a routine family at a time
  * (backlog/soldier-state-machine.md); its tasking and its activity are the first of it.
@@ -139,6 +140,15 @@ final class SoldierState {
         OptionalDouble was = before.map(b -> OptionalDouble.of(b.health())).orElse(OptionalDouble.empty());
         Incident.dealt(was, after.health()).ifPresent(dealt -> incident(journal, now, new Incident.Note(Incident.Kind.DAMAGE, "hurt", "",
                 Optional.ofNullable(at), OptionalDouble.of(after.health()), List.of(), 0, Map.of("before", was.getAsDouble(), "dealt", dealt))));
+    }
+
+    /**
+     * {@code note}, what it did at {@code now} - a block dug or placed, a blow, an item eaten, crafted or taken - stamped as
+     * its own; one with no place of its own is where its tick last stood it. Any thread's: its session's, its tick's.
+     */
+    void act(ForceJournal journal, long now, Act.Note note) {
+        Position stood = at;
+        journal.record(new Act(stamp(journal, now), stood == null ? note : note.at(stood)));
     }
 
     /** {@code note}, what befell it at {@code now} - an alert, a disconnect - stamped as its own. */

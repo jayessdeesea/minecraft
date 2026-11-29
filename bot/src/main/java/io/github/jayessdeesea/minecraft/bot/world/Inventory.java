@@ -161,6 +161,17 @@ public final class Inventory {
         return total;
     }
 
+    /** How many of each item of {@code itemClass} the pack and hotbar hold, by item id: what of a class came or went, item by item. */
+    public synchronized java.util.Map<Integer, Integer> countsOf(ItemClassRegistry.ItemClass itemClass) {
+        java.util.Map<Integer, Integer> held = new java.util.HashMap<>();
+        for (int slot = MAIN_FIRST; slot <= HOTBAR_LAST; slot++) {
+            if (ItemClassRegistry.classOf(itemIds[slot]).equals(Optional.of(itemClass))) {
+                held.merge(itemIds[slot], counts[slot], Integer::sum);
+            }
+        }
+        return held;
+    }
+
     /** What's carried, by counted class - "LOG x2, PLANKS x4" - for logs explaining a failure. */
     public synchronized String summary() {
         Map<ItemClassRegistry.ItemClass, Integer> totals = new EnumMap<>(ItemClassRegistry.ItemClass.class);

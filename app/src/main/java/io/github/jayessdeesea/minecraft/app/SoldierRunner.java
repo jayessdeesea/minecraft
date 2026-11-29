@@ -1944,8 +1944,9 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
     }
 
     private final SurfaceCache surfaces = new SurfaceCache();
-    /** Every block a soldier puts above sea level, said by what put it (operator, 2026-11-21: audit it). */
-    private final PlacementAudit placementAudit = new PlacementAudit(() -> clockwork.millis(), (x, y, z) -> chunkCache.describeAt(x, y, z));
+    /** Every block a soldier digs or puts, every blow and arrow, an act of its own (operator, 2026-11-21: audit it). */
+    private final PlacementAudit placementAudit = new PlacementAudit(() -> clockwork.millis(), chunkCache::nameAt, id -> entityTracker.typeOf(id).orElse(""),
+            (soldier, act) -> state(soldier).ifPresent(s -> s.act(SoldierRunner.this.chainOfCommand.journal(), clockwork.millis(), act)));
     /** Whether {@code at} is under the ground: the column's surface, a second or two old, more than {@link #UNDERGROUND} over it. */
     private boolean underground(Position at) {
         return surfaces.underground(world, at, UNDERGROUND, clockwork.millis());
@@ -6063,7 +6064,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             }
         });
         stashing.set(depositor);
-        Fitter storeFitter = new Fitter(name, session, inventory, furnaces);
+        Fitter storeFitter = new Fitter(name, session, inventory, furnaces, new io.github.jayessdeesea.minecraft.bot.Acts.Kept(Hands.Routine.DEPOSITOR)); // the depositor's hands
         storeFitters.put(name, storeFitter);
         depositors.put(name, depositor);
         depositorRef.set(depositor);
@@ -6137,7 +6138,6 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             }
             soldier.holding(CampGround.held(chainOfCommand.foothold().map(Foothold::camp), WALL_RADIUS)); // its routes leave no step on the camp's ground that a way round spares
             soldier.tick(world).ifPresent(target -> {
-                LOG.info("{} attacks entity {}", name, target);
                 if (soldier.takeKnockbackHit()) { // its sprint before the hit, not after; the server stops it with the hit (Strike)
                     session.setSprinting(true);
                     sprintingSent.set(false);
@@ -6591,10 +6591,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             turns.put(Hands.Routine.HUNTER, turn(hunter::active, free -> hunter.tick(status.position(), huntGround,
                     Hunter.radius(food), quarry, world, free && huntWanted,
                     WeaponStats.melee(eating == null ? Optional.empty() : eating.weapon()).ticksToCharge())
-                    .ifPresent(target -> {
-                        LOG.info("{} strikes the animal it hunts, entity {}", name, target);
-                        session.attack(target);
-                    })));
+                    .ifPresent(session::attack)));
             turns.put(Hands.Routine.HERDER, chainOfCommand.scoutMissions.turn(name, unitOf(name, definition.squad()), session, inventory, status.position(), world, threatened));
             turns.put(Hands.Routine.ARMOURER, turn(armourer::active,
                     free -> armourer.tick(status.position(), world, free ? craftable : Set.of(), threatened, workshop, dutyBook.table(name))));
@@ -6901,6 +6898,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             }
             hands.ifPresentOrElse(h -> handsHeld.put(name, h), () -> handsHeld.remove(name));
             state.observe(chainOfCommand.journal(), clockwork.millis(), status, hands, soldier.takeContacts());
+            Stream.of(rations, run, armourer, torchmaker, depositor, storeFitter).forEach(r -> r.takeActs().forEach(a -> state.act(chainOfCommand.journal(), clockwork.millis(), a)));
             // Stand-to: hands free, the soldier wears the best armour it carries and holds its best
             // weapon - not the seeds or the dirt its last job left in its hand.
             if (hands.isEmpty() && standTo.merge(name, -1, Integer::sum) <= 0) {
@@ -7089,7 +7087,6 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             // position, so the server has the aim the arrow flies on.
             if (soldier.takeLoose()) {
                 session.releaseUseItem();
-                LOG.info("{} looses an arrow", name);
                 drawingSent.set(false);
             }
             if (soldier.drawing() != drawingSent.get()) {

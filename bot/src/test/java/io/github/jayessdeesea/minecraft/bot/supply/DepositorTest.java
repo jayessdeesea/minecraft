@@ -4,6 +4,7 @@ import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry.ItemClass;
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.Stockpile;
+import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -109,6 +110,42 @@ class DepositorTest {
         assertEquals(64, server.inventory.count(ItemClass.COBBLESTONE), "one stack makes up the 40");
         assertEquals(0, server.inventory.count(ItemClass.LOG), "nothing else taken");
         assertEquals(List.of(new Stockpile(10, 64, 0)), seen);
+        assertEquals(List.of(new Act.Note(Act.Kind.TAKE, ItemClassRegistry.nameOf(itemOf(ItemClass.COBBLESTONE)).orElseThrow(), "", "", 64, Optional.empty(), "DEPOSITOR",
+                java.util.Map.of("carrying", 64, "chest", List.of(0, 64, 0), "chest_logs", 10, "chest_stone", 64, "chest_rations", 0))),
+                depositor.takeActs(), "the draw an act");
+        assertEquals(List.of(), depositor.takeActs(), "taken once");
+    }
+
+    /** What it gained or spent on the walk to the chest isn't the draw's: only what it took out at the chest is the act's count. */
+    @Test
+    void aDrawCountsWhatCameOutOfTheChestNotTheWalk() {
+        server.chestItems[0] = itemOf(ItemClass.COBBLESTONE);
+        server.chestCounts[0] = 64;
+        server.inventory.setSlot(9, new int[]{itemOf(ItemClass.COBBLESTONE), 10});
+        for (int i = 0; i < 3; i++) {
+            server.tick();
+            depositor.tickDraw(FAR, Optional.of(CHEST), ItemClass.COBBLESTONE, 40, true);
+        }
+        server.inventory.setSlot(9, new int[]{itemOf(ItemClass.COBBLESTONE), 3}); // seven put as steps on the way
+        for (int i = 0; i < 10; i++) {
+            server.tick();
+            depositor.tickDraw(BESIDE, Optional.of(CHEST), ItemClass.COBBLESTONE, 40, true);
+        }
+        assertEquals(67, server.inventory.count(ItemClass.COBBLESTONE));
+        assertEquals(List.of(64), depositor.takeActs().stream().map(Act.Note::count).toList(), "the stack out of the chest, not 67 - 10");
+    }
+
+    /** A chest run dry - none of what it draws in it - is no take. */
+    @Test
+    void aDrawFromAChestWithNoneOfItIsNoTake() {
+        server.chestItems[1] = itemOf(ItemClass.LOG);
+        server.chestCounts[1] = 10;
+        for (int i = 0; i < 13; i++) {
+            server.tick();
+            depositor.tickDraw(BESIDE, Optional.of(CHEST), ItemClass.COBBLESTONE, 40, true);
+        }
+        assertFalse(depositor.active());
+        assertEquals(List.of(), depositor.takeActs());
     }
 
     @Test

@@ -61,7 +61,8 @@ build running is the one last deployed. A pass that finds the last one's work br
      the job is done?
    - **Anti-entropy, and why it ran.** Whenever a built site is put back to its template - a review reopening one, the
      conformance pass fixing a cell - the log says what was different and, where it can be told, who or what made it
-     so (`[Place]` and `[Dig]` name the routine). A difference that comes back, or one the force itself made, is a
+     so (`act` rows name the routine and the tool: `telemetry.sh cell-acts x=<x> y=<y> z=<z> hours=<n>`, every act at
+     the cell, and `soldier-acts run=<run> unit=<name>`). A difference that comes back, or one the force itself made, is a
      defect upstream of the repair: found and fixed there, not left to the repair to keep mending.
    - **Faults** (`[Fault]`, the first of each with its stack; `telemetry.sh faults run=<run>`, each one's life), STALLED
      and CANTCO soldiers, squads with no task, the night's ore.

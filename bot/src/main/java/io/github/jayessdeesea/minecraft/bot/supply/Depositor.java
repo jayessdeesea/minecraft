@@ -1,5 +1,7 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.Acts;
+import io.github.jayessdeesea.minecraft.bot.Hands;
 import io.github.jayessdeesea.minecraft.bot.script.Script;
 import io.github.jayessdeesea.minecraft.bot.script.Script.Expect;
 import io.github.jayessdeesea.minecraft.bot.script.Script.Guard;
@@ -11,6 +13,7 @@ import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry.ItemClass;
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.Stockpile;
 import io.github.jayessdeesea.minecraft.command.Subsistence;
+import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import io.github.jayessdeesea.minecraft.protocol.ContainerUpdate;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 import org.apache.logging.log4j.LogManager;
@@ -18,6 +21,7 @@ import org.apache.logging.log4j.Logger;
 
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -37,7 +41,7 @@ import java.util.function.Consumer;
  * too full to take it all fails the run loudly. A trip that stops being wanted on the way - before
  * the chest is open - is interrupted.
  */
-public final class Depositor {
+public final class Depositor implements Acts {
 
     private static final Logger LOG = LogManager.getLogger(Depositor.class);
 
@@ -85,6 +89,9 @@ public final class Depositor {
     /** What a draw takes out, and how many it wants to carry: empty on a trip to put a load in. */
     private Optional<ItemClass> drawing = Optional.empty();
     private int drawTo;
+    /** What it carried of what it draws, item by item, as it began to take it out of the chest: what came or went on the walk isn't the draw's. */
+    private Map<Integer, Integer> carriedBefore = Map.of();
+    private final Acts.Kept acts = new Acts.Kept(Hands.Routine.DEPOSITOR);
 
     public Depositor(String name, PlaySession session, Inventory inventory, Consumer<Stockpile> stockpileSeen) {
         this.session = session;
@@ -348,8 +355,9 @@ public final class Depositor {
             }
             case Script.Status.Done _ -> {
                 Stockpile seen = seen();
-                LOG.info("{} drew {} from the stockpile, carrying {} - the chest holds {} logs, {} cobblestone, {} rations", name, material,
-                        inventory.count(material), seen.logs(), seen.stone(), seen.rations());
+                acts.gained(Act.Kind.TAKE, carriedBefore, inventory.countsOf(material), Map.of("carrying", inventory.count(material), "chest",
+                        List.of((int) Math.floor(at.x()), (int) Math.floor(at.y()), (int) Math.floor(at.z())), "chest_logs", seen.logs(),
+                        "chest_stone", seen.stone(), "chest_rations", seen.rations()));
                 stockpileSeen.accept(seen);
                 trips.worked(at);
                 finish();
@@ -450,6 +458,7 @@ public final class Depositor {
     /** Shift-clicks stacks of what it draws out of the chest until they'd make up what it wants to carry - the best kind first ({@link #takeOrder}). */
     private void take() {
         ItemClass material = drawing.orElseThrow();
+        carriedBefore = inventory.countsOf(material);
         int coming = inventory.count(material);
         for (int slot : takeOrder(chest.chestItems(), material)) {
             if (coming >= drawTo) {
@@ -629,5 +638,11 @@ public final class Depositor {
         dumping = Set.of();
         emptyingFurnace = false;
         cooldown = COOLDOWN_TICKS;
+    }
+
+    /** Its draws from a chest since the last take: an act each, what it carries after and what the chest held. */
+    @Override
+    public synchronized List<Act.Note> takeActs() {
+        return acts.takeActs();
     }
 }

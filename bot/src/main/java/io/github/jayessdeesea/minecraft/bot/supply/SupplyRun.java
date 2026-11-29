@@ -1,16 +1,20 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.Acts;
+import io.github.jayessdeesea.minecraft.bot.Hands;
 import io.github.jayessdeesea.minecraft.bot.script.Script;
 import io.github.jayessdeesea.minecraft.bot.script.Script.Expect;
 import io.github.jayessdeesea.minecraft.bot.script.Script.Step;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
 import io.github.jayessdeesea.minecraft.command.Position;
+import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import io.github.jayessdeesea.minecraft.protocol.ContainerUpdate;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -26,8 +30,11 @@ import java.util.Optional;
  *
  * <p>After a run - kit drawn, or a fault - the soldier waits {@link #COOLDOWN_TICKS} before trying
  * again, so an empty chest isn't hammered.
+ *
+ * <p>Each stack taken is an act once its slot shows empty - by this soldier's click or, the same slot taken by a
+ * squadmate in the same moment, by its: two soldiers emptying one slot both say they took it.
  */
-public final class SupplyRun {
+public final class SupplyRun implements Acts {
 
     private static final Logger LOG = LogManager.getLogger(SupplyRun.class);
 
@@ -44,6 +51,9 @@ public final class SupplyRun {
     private Script script;
     private int cooldown;
     private List<Integer> taking = List.of();
+    /** What the slots taken held as they were taken - slot, item, count - till they show empty. */
+    private List<int[]> drawn = List.of();
+    private final Acts.Kept acts = new Acts.Kept(Hands.Routine.SUPPLY_RUN);
 
     public SupplyRun(String name, PlaySession session, Inventory inventory, Runnable kitChanged) {
         this.name = name;
@@ -92,9 +102,9 @@ public final class SupplyRun {
                 new Step("take the kit", () -> {
                     List<Integer> items = chest.chestItems();
                     taking = Quartermaster.take(items, inventory);
-                    LOG.info("{} takes chest slot(s) {} of {}", name, taking, items);
+                    drawn = taking.stream().map(slot -> new int[]{slot, items.get(slot), chest.countAt(slot)}).toList();
                     taking.forEach(chest::quickMove);
-                }, new Expect("the slots taken emptied", () -> taking.stream().allMatch(slot -> chest.chestItems().get(slot) < 0)),
+                }, new Expect("the slots taken emptied", this::emptied),
                         ChestWindow.ANSWER_TICKS),
                 new Step("put the kit on", () -> Quartermaster.equip(inventory).isEmpty(), this::equip,
                         new Expect("the kit worn and the weapon in hand", () -> Quartermaster.equip(inventory).isEmpty()),
@@ -120,6 +130,23 @@ public final class SupplyRun {
         kitChanged.run();
         script = null;
         taking = List.of();
+        drawn = List.of();
         cooldown = COOLDOWN_TICKS;
+    }
+
+    /** The stacks it took since the last take: an act each, the chest's slot it came from. */
+    @Override
+    public synchronized List<Act.Note> takeActs() {
+        return acts.takeActs();
+    }
+
+    /** Whether the slots taken show empty - the kit drawn - and if so, each stack taken an act. */
+    private boolean emptied() {
+        if (!taking.stream().allMatch(slot -> chest.chestItems().get(slot) < 0)) {
+            return false;
+        }
+        drawn.forEach(stack -> acts.did(Act.Kind.TAKE, Acts.itemName(stack[1]), stack[2], Map.of("slot", stack[0])));
+        drawn = List.of();
+        return true;
     }
 }

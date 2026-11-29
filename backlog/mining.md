@@ -17,7 +17,7 @@ and lit; a table and two furnaces by its north fence).
 - **A gate across the stair at its first landing**, so what spawns below stays below.
 - **Its stairs kept** - anti-entropy, as a template's: each review, every step has its floor, its headroom and its
   walls where the well's layout has them; no water or lava beside one; its torches lit every so many steps; its ring
-  and gates stand. What's found is repaired by its squad and said with what changed it (`[Dig]`, `[Place]`).
+  and gates stand. What's found is repaired by its squad and said with what changed it (its `act` rows).
 - **A vein met in the stairs is followed** as one met in a tunnel is: mined out along its run, the stair's floor and
   walls put back behind it (miners keep stone for that), then the cut carried on.
 

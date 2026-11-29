@@ -107,8 +107,8 @@ Paths: `app/`, `bot/`, `command/` are each module's `src/main/java/io/github/jay
 - **B3 The keep is at the origin, y=63.** `command/Keep` CENTRE, DEPOT, BOTTOM, FLOOR and `dig()` are read only by
   tests; `MineSites:29` and `BasePlan:25,34` are fixed to the origin whatever `minecraft.camp` is.
 - **B4 A level assumed fixed.** The camp's ground flattened to 63 whatever its height (`ChainOfCommand:590`); "below
-  ground" is `y < 63 - 8` (`CampGround:113`, `SoldierRunner:7492`); digs audited only at or over 63
-  (`PlacementAudit:83,145`).
+  ground" is `y < 63 - 8` (`CampGround:113`, `SoldierRunner:7492`); a loop of digs and placings reported only at or
+  over 63 (`PlacementAudit.broke`, `.placed`).
 - **B5 Dusk ends the day's work.** `NightRules:47-110`, `ChainOfCommand:295,749`, eight sites in `SoldierRunner`,
   `DrillSquadLeader:85-93` - against "a squad works till it is told differently" (backlog/chunk-tasks.md).
 - **B6 A model decides.** `docs/architecture.md:11-16,39-40` (a class that doesn't exist), `docs/echelons/README.md:11`,

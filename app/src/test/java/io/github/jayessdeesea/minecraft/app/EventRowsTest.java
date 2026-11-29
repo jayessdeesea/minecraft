@@ -3,6 +3,7 @@ package io.github.jayessdeesea.minecraft.app;
 import io.github.jayessdeesea.minecraft.command.Condition;
 import io.github.jayessdeesea.minecraft.command.Kit;
 import io.github.jayessdeesea.minecraft.command.Position;
+import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
 import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
@@ -253,6 +254,29 @@ class EventRowsTest {
         assertEquals(0, kitless.values().get("deaths").asInt());
         assertEquals("", kitless.values().get("weapon").asText());
         assertEquals("{}", kitless.values().get("kit").toString());
+    }
+
+    /** Alice's dig in the mine, a pickaxe in hand, under her tasking on it. */
+    static final Act DUG = new Act(new Stamp(at("2026-11-28T12:00:05.250Z"), 123_456, 6_000, Echelon.SOLDIER, "Alice", "Alpha", "S-7"),
+            new Act.Note(Act.Kind.DIG, "stone", "stone_pickaxe", "", 1, Optional.of(new Position(-27, 24, -23)), "MINER", Map.of("why", "the mine")));
+
+    @Test
+    void anActIsARowOfTheActTableColumnForColumn() {
+        EventRows.Row row = EventRows.row(DUG, "field801");
+        assertEquals("act", row.table());
+        assertEquals("{\"ts\":\"2026-11-28T12:00:05.250Z\",\"run\":\"field801\",\"world_tick\":123456,\"day_tick\":6000,"
+                        + "\"echelon\":\"soldier\",\"unit\":\"Alice\",\"squad\":\"Alpha\",\"order_id\":\"S-7\",\"kind\":\"dig\","
+                        + "\"item\":\"stone\",\"tool\":\"stone_pickaxe\",\"target\":\"\",\"count\":1,\"x\":-27.0,\"y\":24.0,\"z\":-23.0,"
+                        + "\"routine\":\"MINER\",\"detail\":\"{\\\"why\\\":\\\"the mine\\\"}\"}",
+                row.values().toString());
+    }
+
+    /** An act the shell never placed - its soldier with no reading yet - can't be a row: the table has no place for nowhere. */
+    @Test
+    void anActNowhereIsUnwritable() {
+        Act nowhere = new Act(DUG.stamp(), new Act.Note(Act.Kind.ATTACK, "", "hand", "zombie", 1, Optional.empty(), "none", Map.of()));
+        IllegalArgumentException e = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> EventRows.row(nowhere, "field801"));
+        assertTrue(EventRows.unwritable(nowhere, e).startsWith("Act: "), EventRows.unwritable(nowhere, e));
     }
 
     @Test

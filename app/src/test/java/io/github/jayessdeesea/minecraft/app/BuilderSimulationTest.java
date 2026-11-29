@@ -105,9 +105,10 @@ class BuilderSimulationTest {
         SimServer server = new SimServer(clock, (x, y, z) -> x >= -12 && x <= 11 && z >= -12 && z <= 11 && y > GROUND && y <= GROUND + 3
                 ? SimServer.DIRT : x == dx + 1 && y == GROUND + 1 && z == dz ? SimServer.CRAFTING_TABLE : flat(x, y, z), 1000);
         Roster roster = new Roster("Alpha:Alice");
+        LoggedEvents events = new LoggedEvents("simulation");
         SimSquad.of(clock, server, roster)
                 .orders(st -> new Objective("Build the keep", Keep.CENTRE, "The main base's keep",
-                new Objective.Task.Keep())).leaders(DrillSquadLeader::new).home("")
+                new Objective.Task.Keep())).leaders(DrillSquadLeader::new).home("").events(events)
                 .connector(new PlayerPosition(-14.5, GROUND + 1, 0.5), List.of(
                         new int[]{36, SimServer.itemNamedOrMinus("stone_sword"), 1}, new int[]{37, SimServer.ITEM_BREAD, 64},
                         new int[]{38, SimServer.itemNamedOrMinus("stone_pickaxe"), 1},
@@ -119,11 +120,12 @@ class BuilderSimulationTest {
 
         clock.advance(4 * 60_000);
 
-        List<String> made = Files.readAllLines(Path.of("target/sim/aKeepBuilderCarriesItsWorkLoadBeforeArmourPastTheFloor.log")).stream()
-                .filter(l -> l.contains("Crafter") && l.contains(" made "))
-                .map(l -> l.substring(l.indexOf(" made ") + 6)).map(m -> m.substring(m.indexOf(' ') + 1, m.indexOf(" - "))).toList();
-        int firstArmour = java.util.stream.IntStream.range(0, made.size()).filter(i -> made.get(i).startsWith("copper")).findFirst().orElse(made.size());
-        long tools = made.subList(0, firstArmour).stream().filter(m -> m.equals("stone pickaxe") || m.equals("stone shovel")).count();
+        List<String> made = events.recorded().of(io.github.jayessdeesea.minecraft.command.telemetry.Act.class).stream()
+                .filter(a -> a.note().kind() == io.github.jayessdeesea.minecraft.command.telemetry.Act.Kind.CRAFT)
+                .map(a -> a.note().item()).toList();
+        int firstArmour = java.util.stream.IntStream.range(0, made.size())
+                .filter(i -> made.get(i).matches("copper_(helmet|chestplate|leggings|boots)")).findFirst().orElse(made.size());
+        long tools = made.subList(0, firstArmour).stream().filter(m -> m.equals("stone_pickaxe") || m.equals("stone_shovel")).count();
         assertTrue(tools >= 2, "spare pickaxes and shovels before any armour: " + made);
     }
 

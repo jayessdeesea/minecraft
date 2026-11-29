@@ -1,5 +1,7 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.Acts;
+import io.github.jayessdeesea.minecraft.bot.Hands;
 import io.github.jayessdeesea.minecraft.bot.craft.CraftPlan;
 import io.github.jayessdeesea.minecraft.bot.craft.Crafter;
 import io.github.jayessdeesea.minecraft.bot.craft.Recipe;
@@ -28,7 +30,7 @@ import java.util.Set;
  * the grid again. The furnace is the workshop's (backlog/sites.md): with none to hand it goes there,
  * and fits it out if the furnace isn't standing yet ({@link Fitter}).
  */
-public final class Torchmaker {
+public final class Torchmaker implements Acts {
 
     /** Torches a patrol base's torchbearer makes: one charcoal's worth, enough to light a hasty hut. */
     public static final int TORCHES = 4;
@@ -36,6 +38,8 @@ public final class Torchmaker {
 
     private final Crafter crafter;
     private final Fitter fitter;
+    /** What it makes, its crafter's and its fitter's: the torchmaker's acts. */
+    private final Acts.Kept acts = new Acts.Kept(Hands.Routine.TORCHMAKER);
     private final String name;
     /** Where it's walking to make them: the workshop, when the furnace for charcoal isn't to hand. */
     private Position standAt;
@@ -44,8 +48,8 @@ public final class Torchmaker {
     public Torchmaker(String name, PlaySession session, Inventory inventory,
                       Map<BlockPos, String> furnaces) {
         this.name = name;
-        this.crafter = new Crafter(name, session, inventory, furnaces);
-        this.fitter = new Fitter(name, session, inventory, furnaces);
+        this.crafter = new Crafter(name, session, inventory, furnaces, acts);
+        this.fitter = new Fitter(name, session, inventory, furnaces, acts);
     }
 
     public boolean active() {
@@ -128,5 +132,11 @@ public final class Torchmaker {
     public void onContainer(ContainerUpdate update) {
         crafter.onContainer(update);
         fitter.onContainer(update);
+    }
+
+    /** What it crafted since the last take, the torchmaker's: its crafter's and its fitter's crafts. */
+    @Override
+    public synchronized java.util.List<io.github.jayessdeesea.minecraft.command.telemetry.Act.Note> takeActs() {
+        return acts.takeActs();
     }
 }

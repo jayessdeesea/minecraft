@@ -465,8 +465,13 @@ public final class ChunkCache {
      */
     public String describeAt(int x, int y, int z) {
         int stateId = rawStateIdAt(x, y, z);
-        return stateId == UNKNOWN ? "unknown" : BlockClassRegistry.nameOf(stateId).orElse("state " + stateId) + " "
-                + BlockClassRegistry.classOf(stateId);
+        return stateId == UNKNOWN ? "unknown" : nameAt(x, y, z) + " " + BlockClassRegistry.classOf(stateId);
+    }
+
+    /** The block's name at (x, y, z) - "oak_log", "state N" for one the table doesn't name - or "unknown" for one nobody has cached. */
+    public String nameAt(int x, int y, int z) {
+        int stateId = rawStateIdAt(x, y, z);
+        return stateId == UNKNOWN ? "unknown" : BlockClassRegistry.nameOf(stateId).orElse("state " + stateId);
     }
 
     /** The block's name for a state - "granite", "deepslate" - if the table lists it. */

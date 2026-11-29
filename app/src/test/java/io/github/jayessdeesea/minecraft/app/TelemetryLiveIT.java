@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.jayessdeesea.minecraft.command.Condition;
 import io.github.jayessdeesea.minecraft.command.Kit;
 import io.github.jayessdeesea.minecraft.command.Position;
+import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
 import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
@@ -109,7 +110,7 @@ class TelemetryLiveIT {
             assertEquals(0, sink.lost());
         }
         List<JsonNode> versions = query("SELECT version, name FROM force.schema_version ORDER BY version", Map.of());
-        assertEquals(List.of(1, 2, 3, 4, 5, 6, 7), versions.stream().map(v -> v.get("version").asInt()).distinct().toList(), "every file recorded: " + versions);
+        assertEquals(List.of(1, 2, 3, 4, 5, 6, 7, 8), versions.stream().map(v -> v.get("version").asInt()).distinct().toList(), "every file recorded: " + versions);
 
         List<JsonNode> back = query("SELECT * FROM force.activity WHERE run = {run:String}", Map.of("run", run));
         assertEquals(1, back.size(), back.toString());
@@ -279,7 +280,57 @@ class TelemetryLiveIT {
                 .stream().map(r -> r.get("arrows").asInt()).toList(), "a map the store indexes, 0 for a key it hasn't");
     }
 
-    /** A death and its five minutes before, out of the store: its SITREPs, its spans and what befell it, oldest first, the death last. */
+    /** An act goes in at its cell, its detail JSON; blocks-an-hour counts a soldier's digs and placings by the hour, and nothing else. */
+    @Test
+    void anActGoesInAndBlocksAnHourCountsIt() throws Exception {
+        String run = "it-" + UUID.randomUUID();
+        String dana = "Dana-" + run;
+        long now = Math.max(System.currentTimeMillis(), System.currentTimeMillis() / 3_600_000 * 3_600_000 + 3_000); // all four in one clock hour
+        Act.Note dug = EventRowsTest.DUG.note();
+        Act.Note placed = new Act.Note(Act.Kind.PLACE, "dirt", "", "", 1, Optional.of(new Position(4, 70, -1)), "route step", Map.of("why", "to (0, 70, 0)"));
+        Act.Note struck = new Act.Note(Act.Kind.ATTACK, "", "stone_sword", "zombie", 1, Optional.of(new Position(1.5, 64, -2.5)), "none", Map.of());
+        try (ClickHouseSink sink = sink(run, 7)) {
+            sink.accept(new Act(at(EventRowsTest.DUG.stamp(), now - 2_000, dana), dug));
+            sink.accept(new Act(at(EventRowsTest.DUG.stamp(), now - 1_000, dana), dug));
+            sink.accept(new Act(at(EventRowsTest.DUG.stamp(), now - 500, dana), placed));
+            sink.accept(new Act(at(EventRowsTest.DUG.stamp(), now, dana), struck));
+            assertInstanceOf(StoreHealth.Landed.class, sink.flush());
+            assertEquals(0, sink.lost());
+        }
+        List<JsonNode> back = query("SELECT * FROM force.act WHERE run = {run:String} ORDER BY ts", Map.of("run", run));
+        assertEquals(4, back.size(), back.toString());
+        JsonNode r = back.getFirst();
+        assertEquals(dana, r.get("unit").asText());
+        assertEquals("S-7", r.get("order_id").asText());
+        assertEquals("dig", r.get("kind").asText());
+        assertEquals("stone", r.get("item").asText());
+        assertEquals("stone_pickaxe", r.get("tool").asText());
+        assertEquals(1, r.get("count").asInt());
+        assertEquals(-27.0, r.get("x").asDouble());
+        assertEquals("MINER", r.get("routine").asText());
+        assertEquals(EventRows.row(EventRowsTest.DUG, run).values().get("detail").asText(), r.get("detail").asText());
+        assertEquals("zombie", back.getLast().get("target").asText());
+
+        Path queries = Path.of("..", "tools", "ops", "telemetry");
+        List<JsonNode> hours = query(Files.readString(queries.resolve("blocks-an-hour.sql")), Map.of("hours", "1")).stream()
+                .filter(h -> h.get("unit").asText().equals(dana)).toList();
+        assertEquals(1, hours.size(), "the four within one clock hour: " + hours);
+        assertEquals(2, hours.getFirst().get("dug").asInt(), hours.toString());
+        assertEquals(1, hours.getFirst().get("placed").asInt(), "the blow is no block: " + hours);
+        assertEquals("MINER", hours.getFirst().get("mostly").asText(), hours.toString());
+        List<JsonNode> hers = query(Files.readString(queries.resolve("soldier-acts.sql")), Map.of("run", run, "unit", dana));
+        assertEquals(List.of("dig stone 2", "attack  1", "place dirt 1"), hers.stream().map(h -> h.get("kind").asText() + " " + h.get("item").asText()
+                + " " + h.get("acts").asInt()).toList(), "by kind, item and routine, the most first: " + hers);
+        assertEquals("stone_pickaxe", hers.getFirst().get("tools").get(0).asText());
+        List<JsonNode> cell = query(Files.readString(queries.resolve("cell-acts.sql")), Map.of("x", "-27", "y", "24", "z", "-23", "hours", "1")).stream()
+                .filter(c -> c.get("unit").asText().equals(dana)).toList();
+        assertEquals(List.of("dig", "dig"), cell.stream().map(c -> c.get("kind").asText()).toList(), "every act at the cell, oldest first: " + cell);
+        List<JsonNode> rates = query(Files.readString(queries.resolve("table-rates.sql")), Map.of("run", run, "hours", "1"));
+        assertEquals(List.of("act 4 4.0"), rates.stream().map(t -> t.get("table_name").asText() + " " + t.get("rows").asInt() + " "
+                + t.get("per_minute").asDouble()).toList(), "only the table written, four in under a minute: " + rates);
+    }
+
+    /** A death and its five minutes before, out of the store: its SITREPs, its spans, what it did and what befell it, oldest first, the death last. */
     @Test
     void theFiveMinutesBeforeADeathAreItsRowsOldestFirst() throws Exception {
         String run = "it-" + UUID.randomUUID();
@@ -293,6 +344,7 @@ class TelemetryLiveIT {
             sink.accept(status(s, died - 60_000, bob, Optional.of(new Condition(6, 12, 0, Optional.empty()))));
             sink.accept(new Activity(at(s, died - 30_000, bob), a.kind(), a.activity(), died - 90_000, died - 90_000, Activity.EndedBy.CHANGE, "fighting",
                     false, a.report(), a.orderKind(), a.hands(), a.at(), Map.of()));
+            sink.accept(new Act(at(s, died - 20_000, bob), EventRowsTest.DUG.note()));
             sink.accept(new Incident(at(s, died - 10_000, bob), new Incident.Note(Incident.Kind.CONTACT, "hurt unseen", "", Optional.empty(),
                     OptionalDouble.of(4), List.of("skeleton"), 0, Map.of())));
             sink.accept(new Incident(at(s, died, bob), EventRowsTest.SHOT.note()));
@@ -310,12 +362,13 @@ class TelemetryLiveIT {
         Path queries = Path.of("..", "tools", "ops", "telemetry");
         List<JsonNode> before = query(Files.readString(queries.resolve("death-before.sql")), Map.of("hours", "1")).stream()
                 .filter(r -> r.get("unit").asText().equals(bob)).toList();
-        assertEquals(List.of("status", "status", "activity", "incident contact", "activity death", "activity death", "incident death"),
+        assertEquals(List.of("status", "status", "activity", "act dig", "incident contact", "activity death", "activity death", "incident death"),
                 before.stream().map(r -> r.get("source").asText()).toList(), "the death last, its span at the same ts before it: " + before);
         assertEquals(240.0, before.getFirst().get("s_before").asDouble());
         assertEquals("death.attack.arrow", before.getFirst().get("key").asText());
         assertTrue(before.getFirst().get("said").asText().contains("health ?"), "a health not known said so: " + before.getFirst());
         assertTrue(before.get(1).get("said").asText().contains("health 6"), before.get(1).toString());
+        assertEquals("stone with stone_pickaxe at (-27, 24, -23) - MINER", before.get(3).get("said").asText());
         List<JsonNode> deaths = query(Files.readString(queries.resolve("deaths.sql")), Map.of("run", run));
         assertEquals(1, deaths.size(), deaths.toString());
         assertEquals("entity.minecraft.skeleton", deaths.getFirst().get("killer").asText());

@@ -170,4 +170,17 @@ class EntityTrackerTest {
 
         assertEquals(List.of(2), tracker.nearbyHostiles(ORIGIN, 8).stream().map(TrackedEntity::entityId).toList());
     }
+
+    /** What a blow struck is: a hostile by its name, a chicken or a sheep, any other kind by its type; nothing for one no connection sees. */
+    @Test
+    void anEntitysKindIsNamedByHostileChickenOrSheepElseItsType() {
+        EntityTracker tracker = new EntityTracker();
+        tracker.spawn(1, UUID.randomUUID(), HostileMobRegistry.typeIdOf("zombie"), 0, 64, 0, "Alice");
+        tracker.spawn(2, UUID.randomUUID(), EntityTracker.CHICKEN_TYPE_ID, 0, 64, 0, "Alice");
+        tracker.spawn(3, UUID.randomUUID(), EntityTracker.SHEEP_TYPE_ID, 0, 64, 0, "Alice");
+        tracker.spawn(4, UUID.randomUUID(), 30, 0, 64, 0, "Alice"); // a cow
+
+        assertEquals(List.of(java.util.Optional.of("zombie"), java.util.Optional.of("chicken"), java.util.Optional.of("sheep"),
+                java.util.Optional.of("type 30"), java.util.Optional.empty()), java.util.stream.IntStream.rangeClosed(1, 5).mapToObj(tracker::typeOf).toList());
+    }
 }

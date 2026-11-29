@@ -1,5 +1,7 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.Acts;
+import io.github.jayessdeesea.minecraft.bot.Hands;
 import io.github.jayessdeesea.minecraft.bot.script.Script;
 import io.github.jayessdeesea.minecraft.bot.script.Script.Expect;
 import io.github.jayessdeesea.minecraft.bot.script.Script.Guard;
@@ -11,11 +13,13 @@ import io.github.jayessdeesea.minecraft.bot.world.TrackedEntity;
 import io.github.jayessdeesea.minecraft.bot.world.WorldView;
 import io.github.jayessdeesea.minecraft.command.Condition;
 import io.github.jayessdeesea.minecraft.command.Position;
+import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -27,7 +31,7 @@ import java.util.Optional;
  * <p>An expect script (docs/architecture.md § Behavior modeling): the food is in hand when the server's
  * resent inventory says so, and eaten when its food level rises. Driven by the soldier's tick.
  */
-public final class Rations {
+public final class Rations implements Acts {
 
     private static final Logger LOG = LogManager.getLogger(Rations.class);
 
@@ -55,6 +59,9 @@ public final class Rations {
     private boolean free;
     private float yaw;
     private float pitch;
+    /** What its meal under way is eating, by name, from when it began to eat. */
+    private String eating = "";
+    private final Acts.Kept acts = new Acts.Kept(Hands.Routine.RATIONS);
 
     public Rations(String name, PlaySession session, Inventory inventory) {
         this.name = name;
@@ -89,7 +96,7 @@ public final class Rations {
             case Script.Status.Running _ -> {
             }
             case Script.Status.Done _ -> {
-                LOG.info("{} ate - food now {}", name, this.food);
+                acts.did(Act.Kind.EAT, eating, 1, Map.of("food", this.food));
                 finish(0);
             }
             case Script.Status.Interrupted _ -> finish(0);
@@ -132,7 +139,10 @@ public final class Rations {
                     session.selectHotbarSlot(hotbar);
                     inventory.selectHotbar(hotbar);
                 }, new Expect("food in hand", this::foodInHand), ANSWER_TICKS),
-                new Step("eat", () -> session.useItem(yaw, pitch),
+                new Step("eat", () -> {
+                    eating = Acts.itemName(inventory.itemAt(Inventory.HOTBAR_FIRST + inventory.heldHotbarSlot()));
+                    session.useItem(yaw, pitch);
+                },
                         new Expect("the food level to rise above " + foodBefore, () -> food > foodBefore), EAT_TICKS)),
                 List.of(new Guard("no longer free to stop", () -> free)));
     }
@@ -155,5 +165,11 @@ public final class Rations {
         }
         cooldown = cooldownTicks;
         script = null;
+    }
+
+    /** Its meals eaten since the last take: an act each, the food eaten and the food level after. */
+    @Override
+    public synchronized List<Act.Note> takeActs() {
+        return acts.takeActs();
     }
 }

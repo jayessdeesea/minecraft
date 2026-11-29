@@ -1,5 +1,7 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.Acts;
+import io.github.jayessdeesea.minecraft.bot.Hands;
 import io.github.jayessdeesea.minecraft.bot.craft.CraftPlan;
 import io.github.jayessdeesea.minecraft.bot.craft.Crafter;
 import io.github.jayessdeesea.minecraft.bot.craft.Ladder;
@@ -43,7 +45,7 @@ import java.util.stream.Collectors;
  * it says why ({@link #failure}) and waits {@link #COOLDOWN_TICKS} before looking again - unless
  * the materials turn up meanwhile (a squadmate hands some over, §13).
  */
-public final class Armourer {
+public final class Armourer implements Acts {
 
     private static final Logger LOG = LogManager.getLogger(Armourer.class);
 
@@ -88,12 +90,14 @@ public final class Armourer {
         this.inventory = inventory;
         this.claims = claims;
         this.kitChanged = kitChanged;
-        this.crafter = new Crafter(name, session, inventory, furnaces);
-        this.fitter = new Fitter(name, session, inventory, furnaces);
+        this.crafter = new Crafter(name, session, inventory, furnaces, acts);
+        this.fitter = new Fitter(name, session, inventory, furnaces, acts);
     }
 
     /** Fits out the workshop it's sent to, when a fixture it needs isn't standing there. */
     private final Fitter fitter;
+    /** What it makes, its crafter's and its fitter's: the armourer's acts. */
+    private final Acts.Kept acts = new Acts.Kept(Hands.Routine.ARMOURER);
 
     public synchronized boolean active() {
         // Its walk to a table, a furnace or the workshop too: not under way, the next routine to start
@@ -442,7 +446,6 @@ public final class Armourer {
             return;
         }
         Quartermaster.equip(inventory).forEach(step -> Quartermaster.perform(step, session, inventory));
-        LOG.info("{} made {}", name, describe(making));
         failure = null;
         kitChanged.run();
     }
@@ -547,4 +550,10 @@ public final class Armourer {
 
     /** What the run under way was asked for, kept for its length - null before the first. */
     private Map<Recipe, Integer> asking;
+
+    /** What it crafted since the last take, the armourer's: its crafter's and its fitter's crafts. */
+    @Override
+    public synchronized java.util.List<io.github.jayessdeesea.minecraft.command.telemetry.Act.Note> takeActs() {
+        return acts.takeActs();
+    }
 }

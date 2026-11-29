@@ -1,6 +1,8 @@
 package io.github.jayessdeesea.minecraft.bot.craft;
 
 import static io.github.jayessdeesea.minecraft.bot.BodyMeasures.EYE_HEIGHT;
+import io.github.jayessdeesea.minecraft.bot.Acts;
+import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import io.github.jayessdeesea.minecraft.bot.craft.CraftPlan.Batch;
 import io.github.jayessdeesea.minecraft.bot.craft.CraftPlan.Session;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
@@ -128,13 +130,17 @@ public final class Crafter {
      */
     private Optional<BlockPos> table = Optional.empty();
 
-    public Crafter(String name, PlaySession session, Inventory inventory, Map<BlockPos, String> furnaces) {
+    /** @param acts where each craft is noted: the acts of the routine it crafts for */
+    public Crafter(String name, PlaySession session, Inventory inventory, Map<BlockPos, String> furnaces, Acts.Kept acts) {
+        this.acts = acts;
         this.name = name;
         this.session = session;
         this.inventory = inventory;
         this.furnaces = furnaces;
         Arrays.fill(furnace, Optional.empty());
     }
+
+    private final Acts.Kept acts;
 
     public synchronized boolean active() {
         return script != null;
@@ -279,7 +285,7 @@ public final class Crafter {
         return switch (script.tick()) {
             case Script.Status.Running() -> Outcome.WORKING;
             case Script.Status.Done() -> {
-                LOG.info("{} made {} - {}", name, describe(this.wanted), inventory.summary());
+                // What it made is a CRAFT act a gain (bot.Acts), not a line.
                 end(0);
                 yield Outcome.MADE;
             }
@@ -354,6 +360,7 @@ public final class Crafter {
             }
             int crafts = (batch.yield() - made[0] + recipe.yield() - 1) / recipe.yield();
             int before = inventory.count(recipe.makes());
+            Map<Integer, Integer> held = inventory.countsOf(recipe.makes());
             lay(window, atTable ? 3 : 2, recipe, crafts);
             session.quickMove(window, 0, RESULT);
             if (!atTable) {
@@ -363,6 +370,7 @@ public final class Crafter {
                 int now = inventory.count(recipe.makes());
                 if (now > before) {
                     made[0] += now - before;
+                    acts.gained(Act.Kind.CRAFT, held, inventory.countsOf(recipe.makes()), Map.of("recipe", recipe.name()));
                     return true;
                 }
                 return false;

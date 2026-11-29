@@ -13,9 +13,10 @@ the garrison, no Maven job. `docs/watches/` describes the watch you serve and `D
   `POST /chat`.
 - The run's log: `C:/mc-state/garrison/logs/<yyyy>/<mm>/<dd>/*_application.log`, lines of the live run's process id
   (the last field of the last line of `C:/mc-state/garrison/runs.log`). A soldier's own lines are on its `<Name>-tick`
-  thread; `[Loop]`, `[Dig]` and CANTCO are the leads. A soldier's changes of activity and what befell it - its
-  deaths, contacts, damage, alerts - are rows of the store: `sh tools/ops/telemetry.sh activity-changes run=<run>`,
-  `activity-transitions run=<run>`, `soldier-incidents run=<run> unit=<name>` and `death-before hours=<n>`. A failed
+  thread; `[Loop]` and CANTCO are the leads. A soldier's changes of activity, what befell it - its deaths, contacts,
+  damage, alerts - and what it did - its digs, placings, blows, meals, crafts and takes (`act`) - are rows of the store: `sh tools/ops/telemetry.sh activity-changes run=<run>`,
+  `activity-transitions run=<run>`, `soldier-incidents run=<run> unit=<name>`, `soldier-acts run=<run> unit=<name>`,
+  `cell-acts x=<x> y=<y> z=<z> hours=<n>` and `death-before hours=<n>`. A failed
   simulation's events, incidents among them, are the `[Event]` lines of its scenario's log, each its row as JSON.
 - A world snapshot, when the question is what stands where: `garrison-state/worlds/<Soldier>-<time>.json`, its `states`
   indexed `((y-minY)*sizeZ+(z-minZ))*sizeX+(x-minX)`, block names from

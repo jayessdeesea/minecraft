@@ -22,7 +22,7 @@ the squad sims' lines. A test that is mostly setup is one a smaller model can't 
    `CombatConditionMatrixTest`, `CombatPairsConditionMatrixTest` and `CombatSquadMatrixTest` each keep their own
    `KNOWN` set and their own check of it. `app`'s `KnownFailure` is the rule's one implementation; it moves where
    `bot`'s tests can reach it (a test-jar, or `bot`'s test sources with `app` reading them), and the five call it.
-3. **A sim asserts an outcome.** `FarmDutiesSimulationTest` asserts DUTY wording, "Dana drew WHEAT" and report
+3. **A sim asserts an outcome.** `FarmDutiesSimulationTest` asserts DUTY wording and report
    strings, and `FoodSimulationTest` counts "no ground to farm" lines. Each assertion is moved to the
    world or the registers where those can show it.
 4. **The repeats folded.**

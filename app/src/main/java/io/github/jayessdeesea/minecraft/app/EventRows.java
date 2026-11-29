@@ -7,6 +7,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.jayessdeesea.minecraft.command.Condition;
 import io.github.jayessdeesea.minecraft.command.Kit;
+import io.github.jayessdeesea.minecraft.command.Position;
+import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
 import io.github.jayessdeesea.minecraft.command.telemetry.ForceEvent;
@@ -26,10 +28,10 @@ import java.util.TreeMap;
  * Each of the force's events as a row of its table in the store, through Jackson: a column a field, in the table's
  * order; times as ISO-8601 instants (the store parses them with {@code date_time_input_format=best_effort}); names of
  * kinds in lower case; what's particular to an event, an activity's {@code detail}, an order event's {@code params}, a
- * decision's {@code shown} and {@code chose}, an incident's {@code detail}, one JSON string, the keys of every map in
- * it sorted; a decision's {@code issued} and an incident's {@code hostiles} arrays; a status's {@code kit} and
- * {@code carried} objects, for the store's Map columns; what isn't known - an incident nowhere, a condition not yet
- * reported - JSON null.
+ * decision's {@code shown} and {@code chose}, an incident's and an act's {@code detail}, one JSON string, the keys of
+ * every map in it sorted; a decision's {@code issued} and an incident's {@code hostiles} arrays; a status's {@code kit}
+ * and {@code carried} objects, for the store's Map columns; what isn't known - an incident nowhere, a condition not yet
+ * reported - JSON null. An act is always somewhere: one nowhere is unwritable.
  */
 final class EventRows {
 
@@ -51,6 +53,7 @@ final class EventRows {
             case Decision d -> new Row("decision", decision(d, run));
             case Incident i -> new Row("incident", incident(i, run));
             case Status s -> new Row("status", status(s, run));
+            case Act a -> new Row("act", act(a, run));
         };
     }
 
@@ -173,6 +176,28 @@ final class EventRows {
         counts(row.putObject("carried"), s.carried());
         row.put("activity", s.activity());
         row.put("hands", s.hands());
+        return row;
+    }
+
+    private static ObjectNode act(Act a, String run) {
+        ObjectNode row = stamped(a.stamp(), run);
+        Act.Note n = a.note();
+        row.put("kind", lower(n.kind()));
+        row.put("item", n.item());
+        row.put("tool", n.tool());
+        row.put("target", n.target());
+        row.put("count", n.count());
+        // The shell gives an act with no place of its own the soldier's: one still nowhere had no soldier's reading to take.
+        Position at = n.at().orElseThrow(() -> new IllegalArgumentException("an act nowhere: " + n.kind()));
+        row.put("x", at.x());
+        row.put("y", at.y());
+        row.put("z", at.z());
+        row.put("routine", n.routine());
+        try {
+            row.put("detail", JSON.writeValueAsString(n.detail()));
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException("an act's detail isn't JSON: " + n.detail(), e);
+        }
         return row;
     }
 

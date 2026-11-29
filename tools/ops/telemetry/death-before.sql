@@ -1,5 +1,5 @@
 -- Each death in the last given hours and the five minutes before it, a row an event: the soldier's SITREPs (status),
--- its activity's spans and what befell it (incident) - oldest first, the death itself last.
+-- its activity's spans, what it did (act) and what befell it (incident) - oldest first, the death itself last.
 WITH deaths AS (
   SELECT run, unit, ts AS died, what AS key, cause AS killer
   FROM force.incident
@@ -17,6 +17,12 @@ before AS (
          concat(activity, ' ', ended_by, if(next = '', '', concat(' -> ', next)), ' after ', toString(intDiv(held_ms, 1000)), ' s') AS said
   FROM force.activity
   WHERE kind = 'task' AND ts > now64(3) - INTERVAL {hours:UInt32} HOUR - INTERVAL 5 MINUTE
+  UNION ALL
+  SELECT run, unit, ts, concat('act ', kind) AS source,
+         concat(if(item = '', target, item), if(tool = '', '', concat(' with ', tool)), ' at (', toString(round(x, 1)), ', ',
+                toString(round(y, 1)), ', ', toString(round(z, 1)), ') - ', routine) AS said
+  FROM force.act
+  WHERE ts > now64(3) - INTERVAL {hours:UInt32} HOUR - INTERVAL 5 MINUTE
   UNION ALL
   SELECT run, unit, ts, concat('incident ', kind) AS source,
          concat(what, if(cause = '', '', concat(': ', cause)), ', health ', ifNull(toString(health), '?')) AS said

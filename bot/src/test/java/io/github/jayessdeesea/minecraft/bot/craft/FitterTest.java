@@ -24,7 +24,8 @@ class FitterTest {
             Optional.of(new BlockPos(2, 64, 0)));
 
     private final FakeCraftingServer server = new FakeCraftingServer();
-    private final Fitter fitter = new Fitter("Dana", server.session, server.inventory, new HashMap<>());
+    private final Fitter fitter = new Fitter("Dana", server.session, server.inventory, new HashMap<>(), new io.github.jayessdeesea.minecraft.bot.Acts.Kept(
+            io.github.jayessdeesea.minecraft.bot.Hands.Routine.DEPOSITOR));
 
     FitterTest() {
         server.client = fitter::onContainer;

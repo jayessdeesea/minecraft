@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.Acts;
 import io.github.jayessdeesea.minecraft.bot.craft.CraftPlan;
 import io.github.jayessdeesea.minecraft.bot.craft.Crafter;
 import io.github.jayessdeesea.minecraft.bot.craft.Recipe;
@@ -24,7 +25,7 @@ import java.util.Set;
  * cell the workshop names for it. Where it goes is the workshop's; the soldier only crafts the item
  * and places it, as it would any block of a {@code Place} order.
  */
-public final class Fitter {
+public final class Fitter implements Acts {
 
     private final Crafter crafter;
     private final Builder table;
@@ -35,15 +36,18 @@ public final class Fitter {
     /** The fixture item its crafter is making. */
     private Map<Recipe, Integer> making = Map.of();
 
-    public Fitter(String name, PlaySession session, Inventory inventory, Map<BlockPos, String> furnaces) {
+    /** @param acts where its crafts are noted: the acts of the routine it fits for */
+    public Fitter(String name, PlaySession session, Inventory inventory, Map<BlockPos, String> furnaces, Acts.Kept acts) {
         this.inventory = inventory;
-        this.crafter = new Crafter(name, session, inventory, furnaces);
+        this.acts = acts;
+        this.crafter = new Crafter(name, session, inventory, furnaces, acts);
         this.table = new Builder(name, session, inventory, List.of(ItemClass.CRAFTING_TABLE));
         this.furnace = new Builder(name, session, inventory, List.of(ItemClass.FURNACE));
         this.chest = new Builder(name, session, inventory, List.of(ItemClass.CHEST));
     }
 
     private final Builder chest;
+    private final Acts.Kept acts;
 
     /**
      * Each tick, standing at {@code workshop}: fits its chest - the table first, the chest made at
@@ -181,5 +185,11 @@ public final class Fitter {
 
     private static String label(Workstation station) {
         return station == Workstation.CRAFTING_TABLE ? "crafting table" : "furnace";
+    }
+
+    /** What it crafted since the last take, the fitter's: its crafter's crafts. */
+    @Override
+    public synchronized java.util.List<io.github.jayessdeesea.minecraft.command.telemetry.Act.Note> takeActs() {
+        return acts.takeActs();
     }
 }

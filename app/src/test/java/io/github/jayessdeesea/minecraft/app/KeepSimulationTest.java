@@ -443,9 +443,10 @@ class KeepSimulationTest {
                 : x == -64 && Math.floorMod(z, 5) == 0 && Math.abs(z) <= 20 && y > GROUND && y <= GROUND + 5 ? SimServer.SPRUCE_LOG
                 : flat(x, y, z), 1000);
         Roster roster = new Roster("Alpha:Alice,Bob,Carol");
+        LoggedEvents acts = new LoggedEvents("simulation");
         SimSquad.of(clock, server, roster)
                 .orders(s -> new Objective("Build the keep", Keep.CENTRE, "The main base's keep",
-                new Objective.Task.Keep())).leaderAt(Keep.CENTRE).home("")
+                new Objective.Task.Keep())).leaderAt(Keep.CENTRE).home("").events(acts)
                 .connector(new PlayerPosition(-8.5, GROUND + 1, 0.5), List.of(
                         new int[]{36, SimServer.itemNamedOrMinus("stone_sword"), 1}, new int[]{37, SimServer.ITEM_BREAD, 64},
                         new int[]{38, SimServer.itemNamedOrMinus("stone_pickaxe"), 1},
@@ -468,14 +469,9 @@ class KeepSimulationTest {
         assertTrue(saplings >= 4, "saplings planted in the keep's grove: " + saplings + "; " + events);
         assertTrue(server.log.stream().anyMatch(e -> e.matches(".* dug " + SimServer.SPRUCE_LOG + " at .*")), "a tree cut; " + events);
         assertTrue(Files.exists(Path.of("target/sim/theKeepsWoodPartyCutsTreesAndPlantsAGroveWhileTheRestDig.log")));
-        List<String> made;
-        try {
-            made = Files.readAllLines(Path.of("target/sim/theKeepsWoodPartyCutsTreesAndPlantsAGroveWhileTheRestDig.log")).stream()
-                    .filter(l -> l.contains("made 1 stone axe")).toList();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        assertTrue(!made.isEmpty(), "the cutter made itself a stone axe first");
+        assertTrue(acts.recorded().of(io.github.jayessdeesea.minecraft.command.telemetry.Act.class).stream()
+                .anyMatch(a -> a.note().kind() == io.github.jayessdeesea.minecraft.command.telemetry.Act.Kind.CRAFT
+                        && a.note().item().equals("stone_axe")), "the cutter made itself a stone axe first");
         int left = 0;
         for (int x = -6; x <= 5; x++) {
             for (int z = -6; z <= 5; z++) {

@@ -3,6 +3,7 @@ package io.github.jayessdeesea.minecraft.app;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry;
 import io.github.jayessdeesea.minecraft.command.Objective;
 import io.github.jayessdeesea.minecraft.command.Position;
+import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import org.apache.logging.log4j.ThreadContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -203,8 +204,10 @@ class FarmDutiesSimulationTest {
 
         String scenario = "aBakerPulledOffByAFightIsShortForThatCauseNotReordered";
         boolean correct = said(scenario, "[Alpha] Dana short of its share").stream().anyMatch(l -> l.contains("its hands CONTACT's"));
-        KnownFailure.eval("duty-orders/baker-pulled-off", correct, BAKER_PULLED_OFF_KNOWN, log(scenario).stream().filter(l -> l.contains("Dana drew") || l.contains("Dana made bread") || l.contains("Dana short of")).count()
-                + " draws, bakes and misses; " + events.recorded().of(io.github.jayessdeesea.minecraft.command.telemetry.Incident.class).stream()
+        KnownFailure.eval("duty-orders/baker-pulled-off", correct, BAKER_PULLED_OFF_KNOWN, draws(events, "Dana").size() + " draws, "
+                + events.recorded().of(Act.class).stream().filter(a -> a.stamp().unit().equals("Dana") && a.note().kind() == Act.Kind.CRAFT
+                        && "bread".equals(a.note().detail().get("recipe"))).count() + " bakes, "
+                + log(scenario).stream().filter(l -> l.contains("Dana short of")).count() + " misses; " + events.recorded().of(io.github.jayessdeesea.minecraft.command.telemetry.Incident.class).stream()
                 .filter(c -> c.stamp().unit().equals("Dana") && c.note().kind() == io.github.jayessdeesea.minecraft.command.telemetry.Incident.Kind.CONTACT
                         && !c.note().what().equals("over")).count() + " contacts");
     }
@@ -226,7 +229,8 @@ class FarmDutiesSimulationTest {
         SimServer server = new SimServer(clock, FarmDutiesSimulationTest::campTable, 24_000); // the camp's table
         server.stockedChest(3, GROUND + 1, 1, SimServer.itemOf(ItemClassRegistry.ItemClass.WHEAT), 64); // the dump's chest, wheat in it
         java.nio.file.Files.writeString(state.resolve("chests_stores_by_chest.json"), "[[3,64,1,0,0,0,0,0,0,0,0,64,0,0]]"); // known from before a restart, as live
-        SimSquad.farmSquad(clock, server)
+        LoggedEvents events = new LoggedEvents("simulation");
+        SimSquad.farmSquad(clock, server).events(events)
                 .kit(List.of(
                         new int[]{36, SimServer.ITEM_WOODEN_SWORD, 1},
                         new int[]{37, SimServer.itemOf(ItemClassRegistry.ItemClass.HOE), 1},
@@ -239,8 +243,8 @@ class FarmDutiesSimulationTest {
         clock.advance(10 * 60_000);
 
         List<String> log = java.nio.file.Files.readAllLines(Path.of("target", "sim", "aBakerShortOfABatchDrawsTheRestAndBakes.log"));
-        assertTrue(log.stream().anyMatch(l -> l.contains("Dana drew WHEAT")), "the baker drew wheat to a batch: "
-                + log.stream().filter(l -> l.contains("[Baker]") || l.contains("Dana drew")).reduce((a, b) -> b).orElse("no baker line"));
+        assertTrue(!draws(events, "Dana").isEmpty(), "the baker drew wheat to a batch: "
+                + log.stream().filter(l -> l.contains("[Baker]")).reduce((a, b) -> b).orElse("no baker line"));
         assertTrue(log.stream().anyMatch(l -> l.contains("Dana crafts") && l.contains(" bread")), "and baked it");
         // And took what's past its own load to the stores: live (field664), its baker carried 162, the stores at none.
         assertTrue(log.stream().anyMatch(l -> l.contains("Dana stockpiled its load") && !l.contains(", 0 rations")), "its bread in the stores: "
@@ -263,7 +267,8 @@ class FarmDutiesSimulationTest {
         server.stockedChest(6, GROUND + 1, -3, SimServer.itemOf(ItemClassRegistry.ItemClass.WHEAT), 64);
         java.nio.file.Files.writeString(state.resolve("chests_stores_by_chest.json"),
                 "[[3,64,1,0,0,0,0,0,0,0,0,20,0,0],[6,64,-3,0,0,0,0,0,0,0,0,64,0,0]]"); // both known from before a restart
-        SimSquad.farmSquad(clock, server)
+        LoggedEvents events = new LoggedEvents("simulation");
+        SimSquad.farmSquad(clock, server).events(events)
                 .kit(List.of(
                         new int[]{36, SimServer.ITEM_WOODEN_SWORD, 1},
                         new int[]{37, SimServer.itemOf(ItemClassRegistry.ItemClass.HOE), 1},
@@ -277,7 +282,17 @@ class FarmDutiesSimulationTest {
         List<String> orders = log.stream().filter(l -> l.contains("-> Dana] DUTY: baker")).toList();
         assertTrue(orders.stream().anyMatch(l -> l.contains("drawing from (3, 64, 1)")), "first the nearer chest: " + orders);
         assertTrue(orders.stream().anyMatch(l -> l.contains("drawing from (6, 64, -3)")), "then, it run dry, the next: " + orders);
-        assertTrue(log.stream().filter(l -> l.contains("Dana drew WHEAT")).count() >= 2, "drawn from both: "
-                + log.stream().filter(l -> l.contains("Dana drew")).toList());
+        List<Act> draws = draws(events, "Dana");
+        assertTrue(draws.stream().map(d -> d.note().detail().get("chest")).collect(java.util.stream.Collectors.toSet())
+                .containsAll(List.of(List.of(3, 64, 1), List.of(6, 64, -3))), "drawn from both: " + draws);
+        assertTrue(draws.stream().allMatch(d -> d.note().count() > 0), "a chest run dry is no draw: " + draws);
+        assertTrue(draws.stream().filter(d -> d.note().detail().get("chest").equals(List.of(3, 64, 1))).mapToInt(d -> d.note().count()).sum() <= 20,
+                "no more drawn from the first than it held: " + draws);
+    }
+
+    /** {@code soldier}'s draws of wheat from a chest: its depositor's takes. */
+    private static List<Act> draws(LoggedEvents events, String soldier) {
+        return events.recorded().of(Act.class).stream().filter(a -> a.stamp().unit().equals(soldier) && a.note().kind() == Act.Kind.TAKE
+                && a.note().item().equals("wheat") && a.note().routine().equals("DEPOSITOR")).toList();
     }
 }

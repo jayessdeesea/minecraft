@@ -7,6 +7,7 @@ import io.github.jayessdeesea.minecraft.command.Report;
 import io.github.jayessdeesea.minecraft.command.SoldierStatus;
 import io.github.jayessdeesea.minecraft.command.TaskRegister;
 import io.github.jayessdeesea.minecraft.command.TimeOfDay;
+import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
 import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
@@ -335,5 +336,22 @@ class SoldierStateTest {
         Incident row = events.of(Incident.class).getFirst();
         assertEquals("Alice", row.stamp().unit());
         assertEquals(Optional.empty(), row.note().at(), "as noted: a disconnect is no place");
+    }
+
+    /** An act is the soldier's, under the tasking it holds; one with no place of its own is where its tick last stood it, a dig's cell kept. */
+    @Test
+    void anActIsTheSoldiersAndOneWithNoPlaceIsWhereItStands() {
+        state.tasked = Optional.of(MINE);
+        state.observe(journal, 0, MINING, MINER, NONE);
+        Act.Note eaten = new Act.Note(Act.Kind.EAT, "bread", "", "", 1, Optional.empty(), "RATIONS", Map.of("food", 20));
+        Act.Note dug = new Act.Note(Act.Kind.DIG, "stone", "stone_pickaxe", "", 1, Optional.of(new Position(3, 20, 4)), "MINER", Map.of());
+        state.act(journal, 1_000, eaten);
+        state.act(journal, 1_050, dug);
+
+        List<Act> acts = events.of(Act.class);
+        assertEquals(List.of(eaten.at(AT), dug), acts.stream().map(Act::note).toList());
+        assertEquals(List.of(1_000L, 1_050L), acts.stream().map(a -> a.stamp().ts()).toList());
+        assertTrue(acts.stream().allMatch(a -> a.stamp().unit().equals("Alice") && a.stamp().squad().equals("Alpha") && a.stamp().orderId().equals("S-7")
+                && a.stamp().echelon() == Echelon.SOLDIER), acts.toString());
     }
 }

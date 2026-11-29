@@ -13,7 +13,7 @@ a woodcutter with no strip stands by; the wood is spent when no log stands, or a
 
 Two things `WoodDutiesSimulationTest` still shows:
 - **A tree begun goes with the half it stands in.** A woodcutter takes a tree's foot and leaves the rest to its clearer
-  while it starts the next (`[Dig] ... - GATHERER`, then `- CLEARER`); a share of its strip handed on in between takes
+  while it starts the next (its `dig` acts by `GATHERER`, then `CLEARER`); a share of its strip handed on in between takes
   that tree with it, and two fell one tree. The test allows two such trees.
 - **A strip is rated by logs nobody can reach.** `DutyBook.logsIn` counts a column with any log in it, so a strip of
   trunks left out of reach reads as the richest, is shared, and is cut out again within seconds.

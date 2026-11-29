@@ -355,11 +355,7 @@ what each kind of act was planned to take against what it took - a route's ticks
 how long one stands ripe - and cell-ticks a cell sown, each bare cell a tick while it carries seeds - the same line the
 squad simulation logs, so the two can be set side by side (`app.Ledger`; backlog/simulator-fidelity.md); and
 `[Fidelity]`, a kind's spell more than 1.5 times off the simulation's rate either way (`app.Ledger.BASELINES`: a flat
-walk's 4.9 ticks a step, 87.7 crop-ticks a crop, 1045 cell-ticks a cell); and `[Place]`, each block a soldier puts above
-sea level with the item and the routine that had its hands ("route step" for its walk's, with the route's goal and
-whether a walk round was there), and every ten minutes the
-counts by routine / item, and `[Dig]`, each block a soldier breaks at sea level or over it with the block's name and
-the routine (`app.PlacementAudit`). Crop-ticks ripe measure harvest hands
+walk's 4.9 ticks a step, 87.7 crop-ticks a crop, 1045 cell-ticks a cell). Crop-ticks ripe measure harvest hands
 against supply as well as the farmer's pace: live (field563) 3,250 a crop, about 22 ripe crops standing on 400-odd
 cells, against the simulation's 96 cells for one farmer - the game and the simulation parting. A soldier stuck a minute has its
 ground kept for the simulation (`[World]`, `garrison-state/worlds/`): `SimWorlds.replay` makes it a scenario's terrain. The scoreboard's
@@ -379,8 +375,14 @@ soldier's last seconds (§ 6; `deaths`, and `death-before` for the five minutes 
 the soldier's kit and the rule that chose its response (§ 8), damage, each alert - a soldier stuck in place for a
 minute other than while its squad hides or sleeps (§ 3), without work, crowded, an unknown block, a site unreviewed
 (`alerts`, `unknown-blocks`) - each disconnect with the server's reason (`disconnects`), and each fault's life past
-its first stack trace (`faults`); and each soldier's SITREP every 5 s a row of `force.status` (`soldier-status`). Each
-is read with `tools/ops/telemetry.sh`.
+its first stack trace (`faults`); each soldier's SITREP every 5 s a row of `force.status` (`soldier-status`); and what
+a soldier does a row of `force.act` - each block it digs (with the tool in hand) or places (the block is the item, the
+tool empty), at any height, and the routine that had its hands ("route step" for its walk's, with the route's goal and
+whether a walk round was there), each blow with the kind struck and each arrow loosed, each item eaten, crafted or taken
+from a chest, items by their registry names; an act is what the soldier sent, not what the server confirmed, so one it
+refused is a row too (`blocks-an-hour`, `soldier-acts`, `cell-acts`, and `death-before`). Each is read with
+`tools/ops/telemetry.sh`; `table-rates run=<run> hours=<n>` counts a run's rows in each table, so one the code writes
+and that has stopped is a table missing from its answer.
 In a squad simulation each event is an `[Event]` line of its scenario's log, its row as JSON.
 
 A soldier rejoins where it last logged out, so a squad that last ran a scenario starts on the

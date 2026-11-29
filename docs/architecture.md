@@ -164,7 +164,7 @@ never supposed to creep in.
 
 The events are values of `command.telemetry`. `bot` decides when a span of a soldier's activity closes
 (`bot.ActivityTrack.spans`); the shell builds the event from it (`app.SoldierState` builds the `Activity`, the
-`Incident` and the `Status`, `app.OrderEvents` each `OrderEvent` and `Decision`) and hands it
+`Incident`, the `Status` and the `Act`, `app.OrderEvents` each `OrderEvent` and `Decision`) and hands it
 to the force's journal (`app.ForceJournal`, one a chain of command), which stamps it - the time, the world's ticks,
 the echelon, unit and squad - and gives it to one sink, injected as `forceEvents` (`app.Telemetry`): ClickHouse in the
 garrison (`app.ClickHouseSink`, by `minecraft.telemetry.store`), memory in a test, each its own. A squad simulation's
@@ -215,6 +215,13 @@ force reads the store to decide. A fact that is an event is not a log line.
   world model has blocks there, its report and order, health, food, deaths, weapon and kit counts (`Kit.counts`), what
   it carries, its activity - under the tasking it reports to. The squad's SITREP line stays in the log, without its
   soldiers.
+- **What a soldier does is `act`** (`command.telemetry.Act`): a block dug or placed, at any height, with the tool in
+  hand and the routine holding its hands; a blow struck, with the kind struck, or an arrow loosed; an item eaten,
+  crafted or taken from a chest. Digs, placings and blows go through the one session every action goes through
+  (`app.PlacementAudit`), which names a dug block as the world model had it when the dig was sent - a dig on an empty
+  cell or a fluid breaks nothing and is no act; the rest are noted by the routine that did it (`bot.Acts`, taken by the
+  soldier's tick). Each is stamped by the soldier's state (`app.SoldierState`), at its own cell or where the soldier
+  stood. An act is what was sent, not what the server confirmed: one it refused is a row too.
 - **A decision is `decision`** (`command.telemetry.Decision`): a row each time the platoon leader decides - its
   trigger the causes that woke it, discarded when the mission changed while it decided (an operator's order, or an
   escort ended), under the operator's order it was asked under - and when a squad leader gives an order or its CANTCO

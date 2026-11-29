@@ -3,8 +3,11 @@ package io.github.jayessdeesea.minecraft.bot.supply;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry;
 import io.github.jayessdeesea.minecraft.command.Position;
+import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.IntStream;
 
@@ -57,6 +60,20 @@ class SupplyRunTest {
         int worn = ItemClassRegistry.armourSlot(helmet()).getAsInt();
         assertEquals(helmet(), server.inventory.itemAt(worn));
         assertTrue(kitChanges > 0);
+        assertEquals(List.of(take(sword(), 3), take(helmet(), 5)), run.takeActs(), "each stack taken an act of the supply run's");
+        assertEquals(List.of(), run.takeActs(), "taken once");
+    }
+
+    private static Act.Note take(int item, int slot) {
+        return new Act.Note(Act.Kind.TAKE, ItemClassRegistry.nameOf(item).orElseThrow(), "", "", 1, Optional.empty(), "SUPPLY_RUN", Map.of("slot", slot));
+    }
+
+    /** A chest that never opens has nothing taken from it. */
+    @Test
+    void aChestThatNeverOpensIsNoTake() {
+        server.silent = true;
+        run(ChestWindow.ANSWER_TICKS + 2);
+        assertEquals(List.of(), run.takeActs());
     }
 
     @Test

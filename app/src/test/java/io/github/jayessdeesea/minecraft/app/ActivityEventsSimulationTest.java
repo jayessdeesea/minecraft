@@ -5,6 +5,7 @@ import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry;
 import io.github.jayessdeesea.minecraft.command.Objective;
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.Resource;
+import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
@@ -161,5 +162,38 @@ class ActivityEventsSimulationTest {
         assertFalse(log.stream().anyMatch(l -> l.contains("[Casualty]") || l.contains("is dead - respawning")), "a death is an incident, not a line");
         assertFalse(log.stream().anyMatch(l -> squad.stream().anyMatch(n -> l.startsWith("  " + n + " at ("))), "a soldier's SITREP is a row, not a line");
         assertTrue(log.stream().anyMatch(l -> l.contains("[squad -> Alpha] SITREP")), "the squad's SITREP stays a line");
+    }
+
+    /**
+     * Four sent for wood: each block a soldier digs is an act in a cell the server says that soldier broke, with what was
+     * in its hand - and no dig, placing or blow a line of the log.
+     */
+    @Test
+    void eachBlockASoldierDigsIsAnActInACellItBrokeWithWhatItHeld() throws IOException {
+        SimClock clock = new SimClock();
+        SimServer server = new SimServer(clock, WoodDutiesSimulationTest::wood, 24_000);
+        List<String> squad = List.of("Alice", "Bob", "Carl", "Dana");
+        Position camp = new Position(0.5, GROUND + 1, 0.5);
+        Objective forWood = new Objective("Cut wood", camp, "Logs for the depot", new Objective.Task.Gather(Resource.WOOD));
+        LoggedEvents events = new LoggedEvents("simulation");
+        SimSquad.of(clock, server, new Roster("Alpha:" + String.join(",", squad))).orders(s -> forWood).leaderAt(camp).events(events)
+                .kit(List.of(new int[]{36, SimServer.ITEM_WOODEN_SWORD, 1}, new int[]{38, SimServer.ITEM_BREAD, 16}))
+                .start(state);
+        clock.advance(4 * 60_000);
+
+        List<Act> digs = events.recorded().of(Act.class).stream().filter(a -> a.note().kind() == Act.Kind.DIG).toList();
+        assertFalse(digs.isEmpty(), "the squad dug: " + events.recorded().of(Act.class));
+        List<String> broken = List.copyOf(server.log).stream().filter(l -> l.contains(" dug ")).toList();
+        for (Act dig : digs) {
+            Position cell = dig.note().at().orElseThrow();
+            String who = dig.stamp().unit() + " dug ", where = " at " + (int) cell.x() + "," + (int) cell.y() + "," + (int) cell.z();
+            assertTrue(broken.stream().anyMatch(l -> l.startsWith(who) && l.endsWith(where)), dig + " is a cell its soldier broke: " + broken);
+            assertFalse(dig.note().tool().isEmpty() || dig.note().item().isEmpty(), "what it broke and with what: " + dig);
+            assertEquals("Alpha", dig.stamp().squad());
+        }
+        assertEquals(0, events.unwritable(), "every event written as its line");
+        List<String> log = Files.readAllLines(Path.of("target", "sim", scenario + ".log"));
+        assertFalse(log.stream().anyMatch(l -> l.contains("[Dig]") || l.contains("[Place]") || l.contains(" attacks entity ")),
+                "a dig, a placing or a blow is an act, not a line");
     }
 }

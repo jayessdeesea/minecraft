@@ -50,7 +50,7 @@ than one search reaches. The platoon leader still picks ground a squad can't get
   `execute as @e[x=-42,y=31,z=42,distance=..1,type=!player] run say PROBE` with the cell's own coordinates.
 
 ## Steps put up on the way and left (P1; operator, 2026-11-24: the camp is getting messy again)
-Live (field715, one hour): 97 blocks placed, most of them a walk's steps (`[Place] ... route step`), dirt 5 to 13 over
+Live (field715, one hour): 97 blocks placed, most of them a walk's steps (`act` rows of `place`, routine `route step`), dirt 5 to 13 over
 sea level. Most are the keep's crew climbing what it is taking down, a step put up and dug again.
 - **The audit can't say a walk was spared**: its "a walk round N steps" (`Mover.walkRound`) lets the walk dig, which
   the route's own search refuses a walk for, and reads "0 steps" where the walk's search takes the soldier's cell for

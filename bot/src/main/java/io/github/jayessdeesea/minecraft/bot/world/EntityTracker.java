@@ -205,6 +205,15 @@ public final class EntityTracker {
         return entities.values().stream().filter(entry -> entry.uuid.equals(uuid)).map(entry -> entry.position).findFirst();
     }
 
+    /**
+     * What kind the entity {@code entityId} is, if any connection sees it: a hostile by its registry name, a chicken, a
+     * sheep, any other by its type ("type 30") - what a soldier strikes, named.
+     */
+    public Optional<String> typeOf(int entityId) {
+        return Optional.ofNullable(entities.get(entityId)).map(e -> HostileMobRegistry.isHostile(e.typeId) ? HostileMobRegistry.nameOf(e.typeId)
+                : e.typeId == CHICKEN_TYPE_ID ? "chicken" : e.typeId == SHEEP_TYPE_ID ? "sheep" : "type " + e.typeId);
+    }
+
     /** Number of tracked entities - observability only. */
     public int trackedEntityCount() {
         return entities.size();
