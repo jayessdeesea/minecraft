@@ -63,13 +63,20 @@ public final class Submitter {
     private final Optional<Path> own;
     private final Path args;
     private final Policy policy;
+    private final WaiterMark marks;
+    /** Whether this command's waiter has heard how its entry settled, whatever its exit: its mark is then deleted. */
+    private boolean heard;
     private final ObjectMapper json = new ObjectMapper();
 
-    /** {@code own} the jar this process runs from, none from a classes directory; {@code args} the installed one's file. */
+    /**
+     * {@code own} the jar this process runs from, none from a classes directory; {@code args} the installed one's file;
+     * {@code waiters} where a waiter marks the entry it waits on ({@link WaiterMark}).
+     */
     public Submitter(Git git, String remote, Journal journal, Poke poke, Sleeper sleeper, Clock clock, RandomGenerator random,
                      Duration poll, PrintStream out, WatchFiles progress, Duration feedback, Optional<Path> own, Path args,
-                     Policy policy) {
+                     Policy policy, Path waiters) {
         this.policy = policy;
+        this.marks = new WaiterMark(waiters, out);
         this.git = git;
         this.gather = new Gather(git, remote, clock, sleeper, poll, out);
         this.remote = remote;
@@ -117,8 +124,7 @@ public final class Submitter {
                 }
                 if (!Entries.state(inFlight, records.get(), landings).settled()) {
                     out.println("waiting again on " + inFlight + ", still in flight; new commits wait for the next land");
-                    poke.poke();
-                    return await(inFlight, Sha.parse(last.get().source()), timeout);
+                    return marked(inFlight, Sha.parse(last.get().source()), timeout);
                 }
             }
         }
@@ -137,8 +143,22 @@ public final class Submitter {
         }
         EntryId id = queue(message, head, base);
         out.println("queued " + id);
-        poke.poke();
-        return await(id, head, timeout);
+        return marked(id, head, timeout);
+    }
+
+    /**
+     * The poke and {@link #await}, the entry's mark held from before the poke - an integrator run it starts may charge
+     * it - to the exit.
+     */
+    private int marked(EntryId id, Sha source, Optional<Duration> timeout) {
+        WaiterMark.Held held = marks.hold(id, sleeper);
+        heard = false;
+        try {
+            poke.poke();
+            return await(id, source, timeout);
+        } finally {
+            held.done(heard);
+        }
     }
 
     /**
@@ -316,6 +336,7 @@ public final class Submitter {
      * the source, the tracked tree clean - and the branch is moved to the landing; else 5, land again, the branch left.
      */
     private int said(EntryId id, EntryState state, List<JournalRecord> records, Sha source) {
+        heard = true;
         boolean more = false;
         switch (state) {
             case EntryState.Landed landed -> {

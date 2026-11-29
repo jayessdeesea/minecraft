@@ -159,6 +159,16 @@ public record Config(Path repo, String remote, Path worktree, Path journal, Path
         };
     }
 
+    /** Where each probe's log is kept, a directory a batch ({@code probes/<batch>/}), beside the journal. */
+    public Path probes() {
+        return journal.resolveSibling("probes");
+    }
+
+    /** Where a waiting {@code land} marks that it waits, a file an entry ({@code waiters/<id>}), beside the journal. */
+    public Path waiters() {
+        return journal.resolveSibling("waiters");
+    }
+
     /** The cap's floor, {@code verify.timeout.minutes}: what a verify may run with no history to raise it. */
     public Duration verifyTimeout() {
         return verifyLimits.cap();

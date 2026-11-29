@@ -35,3 +35,17 @@ waiting on a live symptom or a measurement.
   origin/main` does. Gone when the passes come off the commit count (watches.md).
 - The slowest tests `commit.sh` prints after a landing are read from the landing worktree's reports: with another
   entry queued, they may be that entry's verify, or one part-way through, not this landing's.
+- How long a tests-scope probe takes on a class late in `app`: a build-scope probe from clean classes took ~25 s of
+  Maven time and a two-class tests-scope probe (one in `bot`, one in `app`) ~30 s, by hand on 2026-11-28.
+- A failed entry landed again unchanged costs its batch a bisect each time; a guard needs its `Landing-Source` in the
+  journal. Not designed.
+- Whether git's gc can prune a candidate mid-batch: `refs/landing/batch/<id>` holds the tip, and so every candidate
+  below it.
+- Batches (backlog/landing-batches.md, landed): the confirm's and a bisect probe's cap is the whole verify's, not what
+  is left of `run.budget`; an alone batch that ends with no outcome loses its mark, bounded by tries and the halt; an
+  entry built on a member ahead carries that member's change, landing it under its own id if the member is charged; a
+  withdrawal asked between the last check and the push still lands.
+- Triage: two `land`s on one id - the second waits with no lock on its mark, and a later audit may note "waiter gone"
+  for it (a note only; `landing state` says what is true). `WaiterMark.done` drops an `IOException` from its release
+  unsaid, and `tryLock` reads an `IOException` as "another holds it". A failed ref whose candidate is its source,
+  landed onto an unmoved main, is aged by the author's older committer date and pruned early.

@@ -5,6 +5,7 @@ import io.github.jayessdeesea.minecraft.landing.FaultKind;
 import io.github.jayessdeesea.minecraft.landing.Prune;
 import io.github.jayessdeesea.minecraft.landing.JournalRecord;
 import io.github.jayessdeesea.minecraft.landing.RunToken;
+import io.github.jayessdeesea.minecraft.landing.Triage;
 
 import java.io.IOException;
 import java.io.PrintStream;
@@ -21,7 +22,8 @@ import java.util.stream.Stream;
 /**
  * {@code landing audit}, run: the violations said on stdout every time, each journaled once for its text by a holder
  * of the lock, so the journal grows by what is new, not by each look. More jars kept beside the installed one than
- * {@link Prune#keptNote} allows is a note, never journaled.
+ * {@link Prune#keptNote} allows is a note, never journaled; so are what a failure handed over in the last day
+ * ({@link Triage#notes}), one line each, none counted against the exit.
  */
 final class Auditor {
 
@@ -54,6 +56,8 @@ final class Auditor {
         }
         report.notes().forEach(note -> out.println("note: " + note));
         keptJars().ifPresent(note -> out.println("note: " + note));
+        WaiterMark marks = new WaiterMark(config.waiters(), out);
+        Triage.notes(records, clock.instant(), marks::gone).forEach(note -> out.println("note: " + note));
         return report;
     }
 

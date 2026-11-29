@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: landed
 priority: P1
 depends-on: [landing-queue]
 stream: claude/suspicious-poincare-18081a
@@ -259,22 +259,9 @@ no journal field: a bisect never probes the tip, so the reading is unambiguous.
 - The alone mark is lost when an alone batch ends with no outcome (a crash or an integrator fault): two more flakes
   are needed to mark it again. Tries and the halt at three bound it; commit 6's no-verdict mark is the same.
 - An entry that changes the gate always goes alone, so it is never confirmed, at `batch.max=1` too.
-- Flakes are not yet surfaced: `landing audit`'s notes of the last 24 hours (a flake, a batch with no verdict, a gone
-  waiter) are commit 8's.
-
-#### Commits, each landing through the queue and taking effect at a reinstall
-| # | Commit | Size | Risk |
-|---|---|---|---|
-| 8 | Triage: `landing state`, `refs/landing/failed`, audit notes, pruning | ~200 | |
 
 #### Unsure
-- How long a tests-scope probe takes on a class late in `app`: a build-scope probe from clean classes took ~25 s of
-  Maven time and a two-class tests-scope probe (one in `bot`, one in `app`) ~30 s, by hand on 2026-11-28.
-- A failed entry landed again unchanged costs its batch a bisect each time; a guard needs its `Landing-Source` in the
-  journal. Not designed.
-- Whether git's gc can prune a candidate mid-batch: `refs/landing/batch/<id>` holds the tip, and so every candidate
-  below it.
-- How much of `QueueTest`, `CrashTest`, `Amendment2Test` and `ReviewRowsTest` asserts journal shapes commit 5 changes.
+Moved to backlog/landing-queue-open.md, the queue's one home for what stays open.
 
 ## Proven
 1. `BatchesOfMoreTest` and `MoreThanOneTest`; at a batch of one `BatchOfOneTest`, `BatchFormingTest` and `CrashTest`; the
@@ -316,3 +303,7 @@ no journal field: a bisect never probes the tip, so the reading is unambiguous.
   clean.
 - 2026-11-29 commit 7 (the flake confirm) taken up, the operator's "Start commit 7 when 6 lands".
 - 2026-11-29 commit 7 submission 1, reviewed twice (round 1: code held, 1 confirmed install-path fault and 2 doc faults fixed in docs; round 2 held).
+- 2026-11-29 commit 7 landed 450c67c5; installed as landing-450c67c5.jar, `batch.confirm` unset so on, audit clean.
+- 2026-11-29 commit 8 (triage) taken up, the operator's "Start commit 8 when 7 lands".
+- 2026-11-29 commit 8 (triage) submission 1, reviewed twice (round 1: 2 confirmed, 4 plausible, fixed; round 2 held); the
+  item landed with it, what stays open moved to backlog/landing-queue-open.md.

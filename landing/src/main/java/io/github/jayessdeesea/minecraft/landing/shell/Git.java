@@ -283,6 +283,25 @@ public final class Git {
         throw failed(List.of("update-ref", ref, sha.value(), ""), r);
     }
 
+    /** Makes {@code ref} point at {@code sha}, whatever it pointed at before, if anything. */
+    public void setRef(String ref, Sha sha) {
+        ok("update-ref", ref, sha.value());
+    }
+
+    /**
+     * The values of {@code commit}'s trailers keyed {@code key}, as git parses its message's trailers - its last
+     * paragraph only, so a trailer above a later paragraph is none.
+     */
+    public List<String> trailers(Sha commit, String key) {
+        return values(ok("log", "-1", "--format=%(trailers:key=" + key + ",valueonly,separator=%x1d)", commit.value(), "--")
+                .replace("\n", ""));
+    }
+
+    /** When {@code commit} was committed, by its committer date. */
+    public java.time.Instant committed(Sha commit) {
+        return java.time.OffsetDateTime.parse(ok("log", "-1", "--format=%cI", commit.value(), "--").strip()).toInstant();
+    }
+
     /** Takes {@code ref} away, if it is there. */
     public void deleteRef(String ref) {
         if (resolve(ref).isPresent()) {

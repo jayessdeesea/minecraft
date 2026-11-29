@@ -233,10 +233,21 @@ its waiter waits on.
 - `landing audit` - checks the invariants below: 0 clean, 1 with a `[Fault]` line for each one broken, and
   `[Fault] HALTED: <reason>` for a halt in force. Each is journaled once, and only when the audit holds the lock; an
   audit that finds the lock held notes "I7 not checked" and says nothing of a halt. Run at the start and end of every
-  integrator run and at the start of every watch's pass.
+  integrator run and at the start of every watch's pass. Under the faults it notes, never journaled nor counted against
+  its exit, one line each, what of the last 24 hours a watch should look into: `note: [Triage] <at> flake: batch <b>,
+  <candidate> red whole, passed on [<classes>]`; `note: [Triage] <at> no verdict: batch <b> of <n>: <the fault's first
+  line>` for a batch of more than one (a batch of one's is its entry's strikes, as before batches); and `note: [Triage]
+  <at> waiter gone: <id> charged in batch <b>, landing state <id>` for a culprit no `land` heard charged - killed, ended
+  by its timeout, or queued with none. A waiting `land` marks its entry as `waiters/<id>` beside the journal, made at
+  the queueing, locked while it waits and deleted once it has said how the entry settled; a mark there and unlocked is a
+  waiter gone. A submitter from before the mark makes none, so its culprits are not noted.
 - `landing state <id>` - an entry's state, as a waiter's exit, and where its verify is: the line a waiter says (a member
   of a batch of more than one names the batch and its place in it), then each fault journaled about the entry or about
-  a batch of it that names no entry.
+  a batch of it that names no entry; then each batch the entry was in, oldest first - its members and what became of
+  each (landed, charged, withdrawn, queued again and why, or still in the search), its probes in order with scope,
+  tests, answer and the kept log's path, a flake if it was one, and for the culprit it charged the line that reproduces
+  it: `git checkout <candidate> && VERIFY_SCOPE=tests VERIFY_TESTS=<its failing classes> sh tools/ops/verify.sh`, or
+  `VERIFY_SCOPE=build` when the red named no class. An entry from before batches gets no batch lines.
 - `landing withdraw <id>` - asks the integrator to take an entry out, a bad one that halts the queue included.
 - `landing resume <reason>` - lifts a halt; the next run attempts at once. The operator's.
 - `landing adopt <sha> <reason>` - accepts a commit that reached main from outside the queue, which is a `[Fault]` at
@@ -252,7 +263,18 @@ nothing is recorded after the push. An entry's state is computed from those (`la
 trailer on main wins. An `Attempt` in a batch of more than one is no try, nor one a `Flake` ended. A batch of one left
 open by a crash or a fault is not taken up again, but in its confirm: the next pass forms its entry anew on main as it
 is then, so its tries and strikes are an entry's alone. `refs/landing/batch/<batch>` is the last batch's
-tip, set as it forms and gone when the next forms. The running verify's progress is `verify-progress.json`, naming its
+tip, set as it forms and gone when the next forms. `refs/landing/failed/<id>` is a culprit's candidate, set just before
+its `Failed` - a batch of one's included, replaced if it is charged again - so it can be checked out and rerun: kept
+while main holds an item its commit's `Backlog-Item` trailers name (as git parses them: the message's last paragraph,
+so one above a later paragraph names none and gets the 14 days), else 14 days from its last `Failed` - or, with no
+`Failed` in the journal (compacted, or a run that died before the charge), from its candidate's committer date. A ref
+git will not write is said, and the charge stands. Each answered probe's Maven log is copied
+to `probes/<batch>/<n>-<scope>.log` beside the journal (`1-whole.log`, `2-tests.log`, ...), through a part file moved
+into its name, after its `Probed`; `verify.log` and `verify.killed.log` are as they were. The last ten batches'
+directories are kept. After a run's last pass, before its closing audit - never inside a batch - the integrator prunes,
+by its own clock: the probe logs to the last ten batches' (and any part file), the failed refs by their item or 14
+days as above, and a waiter's mark no waiter holds of an entry submitted 14 days ago or more. A prune that fails is
+said, and changes nothing of the run: its exit, journal and halts. The running verify's progress is `verify-progress.json`, naming its
 batch and members, written by the lock's holder, there only while a verify runs; the last five verifies that passed
 are `verify-history.json`, written by the lock's holder after each whole-suite pass. Both are witnesses: one that cannot
 be read is said once and the queue goes on without it.

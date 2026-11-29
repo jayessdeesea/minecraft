@@ -46,9 +46,10 @@ import java.util.random.RandomGenerator;
  * members' Attempts, {@code refs/landing/batch/<batch>} set to its tip; then the batch's steps as {@link Culprit#next}
  * says them from its records - 12 a Probe journaled and its candidate checked out in the landing worktree and verified,
  * 6, 13 its Probed; or, to land, 7 the members' Verifieds, 8 the push, 9 a fetch and the push classified by what it
- * found ({@link Pusher}), 10 the requests' refs deleted; or the culprit charged. A crash anywhere is the next run's to
- * reconcile: a batch of more than one with a probe is resumed from its records ({@link Step.Resume}), any other formed
- * again. Audited at the start and the end.
+ * found ({@link Pusher}), 10 the requests' refs deleted; or the culprit charged, 14 its candidate kept first. Each
+ * answered probe's log is kept ({@link TriageFiles}, 15). A crash anywhere is the next run's to reconcile: a batch of
+ * more than one with a probe is resumed from its records ({@link Step.Resume}), any other formed again. Audited at the
+ * start and the end, what a failure handed over pruned just before the end's.
  */
 public final class IntegratorRun {
 
@@ -95,9 +96,11 @@ public final class IntegratorRun {
         this.candidates = new Candidates(config, repo, steps);
         this.pusher = new Pusher(config, repo, gather, journal, clock, steps, out, this::deleteRefs, own);
         this.watch = new WatchFiles(config.verifyProgress(), config.verifyHistory(), out);
+        this.triage = new TriageFiles(config, repo, clock, steps, out);
     }
 
     private final WatchFiles watch;
+    private final TriageFiles triage;
     private final Candidates candidates;
     private final Pusher pusher;
 
@@ -240,6 +243,8 @@ public final class IntegratorRun {
             }
         }
         if (audited) {
+            // between batches, never inside one: what a failure handed over, kept as long as it is kept
+            triage.prune(journal::read, gather::mainTip);
             auditor.audit(Optional.of(run), true);
         }
         return exit;
@@ -439,11 +444,7 @@ public final class IntegratorRun {
      * history, the percent done and time left. Gone when the verify ends, which ends with its lines on the task's log.
      */
     private Verifier.Run verify(BatchLog log, Culprit.Next.Probe probe, Attempting attempting) {
-        Map<String, String> scope = switch (probe.scope()) {
-            case WHOLE -> Map.of("VERIFY_SCOPE", "whole");
-            case BUILD -> Map.of("VERIFY_SCOPE", "build");
-            case TESTS -> Map.of("VERIFY_SCOPE", "tests", "VERIFY_TESTS", String.join(",", probe.tests()));
-        };
+        Map<String, String> scope = probe.scope().environment(probe.tests());
         List<EntryId> members = log.members().stream().map(Member::id).toList();
         try {
             return verifier.run(config.worktree(), attempting.cap(), scope, w -> {
@@ -479,8 +480,8 @@ public final class IntegratorRun {
 
     /**
      * Steps 12, 6 and 13: the Probe journaled, its candidate checked out and verified on its scope, and its Probed -
-     * whether it was answered; a fault instead is no answer. A whole-suite pass is what later verifies are measured
-     * against.
+     * whether it was answered; a fault instead is no answer. An answered probe's log is kept as the batch's next (step
+     * 15 within 13). A whole-suite pass is what later verifies are measured against.
      */
     private boolean probed(RunToken run, BatchLog log, Culprit.Next.Probe probe, FaultKind[] step, Attempting attempting,
                            InHand working) {
@@ -537,6 +538,8 @@ public final class IntegratorRun {
                 }
             }
         }
+        long earlier = log.records().stream().filter(r -> r instanceof JournalRecord.Probe).count();
+        triage.keep(log.id().orElseThrow(), (int) earlier + 1, probe.scope());
         steps.reached(13);
         return true;
     }
@@ -560,14 +563,17 @@ public final class IntegratorRun {
     }
 
     /**
-     * The culprit's Failed, then its refs - a deletion failing once the record is written is REPO, the run's end. A
-     * batch of one's detail is an entry's alone: its red log's last ten ERROR and BUILD lines, a line each.
+     * The culprit's candidate kept as {@code refs/landing/failed/<id>}, its Failed, then its requests' refs - a
+     * deletion failing once the record is written is REPO, the run's end. The ref first: a run dead between leaves the
+     * batch open, charged again by the next, and a ref with no Failed is pruned. A batch of one's detail is an entry's
+     * alone: its red log's last ten ERROR and BUILD lines, a line each.
      */
     private void charge(RunToken run, BatchLog log, Culprit.Next.Charge charge, FaultKind[] step) {
         EntryId id = charge.culprit().id();
         String detail = log.size() > 1 ? charge.detail() : log.records().stream()
                 .filter(r -> r instanceof JournalRecord.Probed p && !p.passed()).map(r -> (JournalRecord.Probed) r)
                 .reduce((first, second) -> second).map(p -> String.join("\n", p.errors())).orElseThrow();
+        triage.charged(id, charge.culprit().candidate());
         journal.append(new JournalRecord.Failed(run, clock.instant(), id, FailReason.BUILD_FAILED, detail));
         charge.fault().ifPresent(out::println);
         step[0] = FaultKind.REPO;

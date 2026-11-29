@@ -1,6 +1,7 @@
 package io.github.jayessdeesea.minecraft.landing.shell;
 
 import io.github.jayessdeesea.minecraft.landing.Audit;
+import io.github.jayessdeesea.minecraft.landing.BatchView;
 import io.github.jayessdeesea.minecraft.landing.EntryId;
 import io.github.jayessdeesea.minecraft.landing.EntryState;
 import io.github.jayessdeesea.minecraft.landing.Entries;
@@ -265,13 +266,14 @@ public final class Landing {
     private Submitter submitter(Git git) {
         return new Submitter(git, config.remote(), journal, poke, sleeper, clock, random, config.poll(), out,
                 new WatchFiles(config.verifyProgress(), config.verifyHistory(), out), config.feedback(), own, config.args(),
-                config.policy());
+                config.policy(), config.waiters());
     }
 
     /**
      * The entry's state as a waiter's exit, main as the integrator last fetched it - or, the entry verified and
      * unsettled, as this worktree fetches it once for itself, as a waiter does. Under it, the line a waiter would say,
-     * then each fault journaled about the entry, or about a batch of more than one it was in that names no entry.
+     * then each fault journaled about the entry, or about a batch of more than one it was in that names no entry; then
+     * each batch it was in ({@link BatchView}).
      */
     private int state(EntryId id) {
         Git git = repo();
@@ -287,10 +289,13 @@ public final class Landing {
                 tip = here.resolve("FETCH_HEAD").orElse(tip);
             }
         }
-        EntryState state = Entries.state(id, records, gather.landings(tip));
+        io.github.jayessdeesea.minecraft.landing.Landings landed = gather.landings(tip);
+        EntryState state = Entries.state(id, records, landed);
         out.println(id + ": " + state);
         out.println(submitter(git).where(id, state, records, shared).text());
         Entries.faultsSaid(id, records).forEach(f -> out.println(f.at() + " " + f.kind() + " " + f.detail()));
+        BatchView.lines(id, records, landed, (batch, name) -> Optional.of(config.probes().resolve(batch.value()).resolve(name))
+                .filter(Files::isRegularFile).map(Path::toString), String.join(" ", config.verify())).forEach(out::println);
         return ExitCode.of(state, Integrator.halted(records).isPresent());
     }
 

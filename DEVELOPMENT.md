@@ -316,7 +316,13 @@ remember across a restart - each camp wall's layout - is kept under `minecraft.s
   while the queue verifies it on main with the whole suite (`verify.sh`) in the queue's own worktree, and pushes it; a
   change only to docs, backlog or assistant config gets no suite ([docs/conventions.md, "Landing a change"](docs/conventions.md#landing-a-change)). The
   tree is free to work in meanwhile; what changes during the wait is the next landing's. A change that fails stays
-  as committed: fix it and land again. Its exit says how it ended
+  as committed: fix it and land again - `landing state <id>` (`java @C:/mc-state/landing/landing.args state <id>`)
+  prints, for an entry that went through a batch, each batch's members and what became of each, its probes with the
+  paths of their logs under `C:/mc-state/landing/probes/<batch>/`, and for a culprit the line that reproduces it
+  (`git checkout <candidate> && VERIFY_SCOPE=tests VERIFY_TESTS=... sh tools/ops/verify.sh`; the candidate is kept as
+  `refs/landing/failed/<id>`). `landing audit` notes, one line each and not counted against its exit, every flake,
+  batch with no verdict and culprit whose waiter is gone of the last 24 hours, as `note: [Triage] <at> <what>: ...`
+  (docs/conventions.md, "Landing a change"). Its exit says how it ended
   (docs/conventions.md, "Landing a change"): 0 is landed, and it then prints the commit count, whether that makes a
   profile or a refactor pass due, and the slowest tests of the last verify. With no queue installed it exits 6 and names
   `install-landing.sh`.

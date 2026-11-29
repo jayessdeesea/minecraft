@@ -1,0 +1,73 @@
+package io.github.jayessdeesea.minecraft.landing.shell;
+
+import io.github.jayessdeesea.minecraft.landing.EntryId;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.io.UncheckedIOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * A waiter's mark (backlog/landing-batches.md, commit 8): a waiter that meets its mark locked for a moment - an audit's
+ * look - takes the lock once it is let go, so a live waiter is never noted gone; one it cannot take at all is said.
+ */
+class WaiterMarkTest {
+
+    @TempDir
+    Path dir;
+
+    private final ByteArrayOutputStream printed = new ByteArrayOutputStream();
+    private final PrintStream out = new PrintStream(printed, true, StandardCharsets.UTF_8);
+    private final EntryId id = EntryId.parse("20261126T120000Z-0000000a");
+
+    /** The lock an audit's look holds, let go at the waiter's first wait. */
+    @Test
+    void aWaiterTakesTheLockAnAuditLetsGo() throws IOException {
+        Files.createDirectories(dir);
+        FileChannel look = FileChannel.open(dir.resolve(id.value()), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        FileLock held = look.lock();
+        AtomicInteger waits = new AtomicInteger();
+        WaiterMark marks = new WaiterMark(dir, out);
+        WaiterMark.Held mark = marks.hold(id, d -> {
+            waits.incrementAndGet();
+            try {
+                held.release();
+                look.close();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+        assertTrue(waits.get() > 0, "it waited for the look");
+        assertFalse(marks.gone(id), "a live waiter holds its mark");
+        mark.done(false);
+        assertTrue(marks.gone(id), "a waiter gone unheard");
+    }
+
+    /** A lock never let go: the waiter goes on unmarked, and says so. */
+    @Test
+    void aLockNeverLetGoIsSaid() throws IOException {
+        Files.createDirectories(dir);
+        try (FileChannel look = FileChannel.open(dir.resolve(id.value()), StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE); FileLock held = look.lock()) {
+            WaiterMark.Held mark = new WaiterMark(dir, out).hold(id, d -> {
+            });
+            mark.done(false);
+            assertTrue(printed.toString(StandardCharsets.UTF_8).contains("not locked"), printed.toString(StandardCharsets.UTF_8));
+            assertTrue(held.isValid());
+        }
+        assertEquals(true, Files.exists(dir.resolve(id.value())));
+    }
+}
