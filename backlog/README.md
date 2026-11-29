@@ -29,7 +29,8 @@ The problem or gap, and why it matters to the coordination experiment.
 ## In the field
 | Signal | Read from | Expect | Window | Revert when |
 |---|---|---|---|---|
-Read from a telemetry query, a log tag or a `GET /status` field. Or "none: <why>" for an item with nothing to see in
+Read from a telemetry query, a log tag or a `GET /status` field. A row is mechanical when its Read from is one of those
+and its Expect a value or comparison the watch computes; any other row is a judgement. Or "none: <why>" for an item with nothing to see in
 the field.
 
 ## Proven
@@ -71,7 +72,7 @@ any of them, after it is deleted too.
 | a question | any session | Questions: `returns-to:` set, `answer:` empty; `needs-decision` |
 | answered | a session the operator speaks to, writing the answer verbatim and dated | then `returns-to` is taken up |
 | landed - verdict | the watch, at the window's end | History: met or not, with the lines it rests on |
-| landed - deleted | the operator accepts the verdict; the session they tell deletes the item | the evidence in the commit's message |
+| landed - deleted | the watch, when every row is mechanical and met; else the operator accepts and the session they tell deletes it | the evidence in the commit's message |
 | landed - rework | the watch: a revert threshold met, `git revert` through the queue; the revert's commit keeps the item as it stands on main (a revert of the landing would undo its record), sets `rework` and appends | History: the lines it rests on, the revert |
 | rework - in-progress | a design session | as the first row |
 

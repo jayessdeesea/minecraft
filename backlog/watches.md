@@ -18,6 +18,8 @@ Today only the garrison watch exists, run by hand, and the profile and refactor 
 ## Done when
 - The garrison watch is detectors on a clock, a model session started only on a trigger, with no model reading quiet
   hours (the operator, 2026-11-26: "Yes, detectors first").
+  A launcher run that runs one plain command, finds no brief and ends reads no hours and meets it (operator,
+  2026-11-28: "Yes, that's fine").
 - Refactor, profile, backlog and eval watches each run on a clock, decide from their own measures whether a pass is due,
   and file or land at most one thing a run.
 - The commit-count triggers in docs/conventions.md are retired in the same change that puts the refactor and profile
@@ -39,6 +41,10 @@ Today only the garrison watch exists, run by hand, and the profile and refactor 
    decision register is not a file under `C:/mc-state`. Wherever the design below says the decision register or
    `decisions.md`, read: the question written in its backlog item, and an item made for one with none. The watch's
    running records (findings, verdicts, heartbeat, briefs, digest) stay with what runs.
+   Taken for its decisions 3 and 4 (operator, 2026-11-28): a session starts from a desktop-app scheduled task, one
+   launcher shared with the dispatcher, not an OS launcher starting a headless session, whose runs the operator can't
+   open in the app; and its cap - one at a time, 30 minutes apart, eight a day, two reserved for a PAGE - is the one cap
+   for the watches and the dispatcher (backlog/objective-lifecycle.md, "Decided").
 3. The eval watch's design, after the `watch` module exists, reusing its findings and fingerprints: duplicate rows,
    overlapping tests, knownFailure rows that now pass, tests nothing else needs, the slowest.
 
