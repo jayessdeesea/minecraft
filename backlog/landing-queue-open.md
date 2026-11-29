@@ -22,6 +22,9 @@ waiting on a live symptom or a measurement.
   and its time against expected, on `landing-task.log`, say whether either should move.
 - Whether replacing `verify-progress.json` can fail on Windows while a waiter has it open: a waiter that cannot read it
   takes it as no verify running for that look; a write that fails is said once.
+- Whether exempt entries alone should pass the budget gate: `IntegratorRun` asks `Integrator.cap` before it forms any
+  batch, so with less than the cap's floor left in the run a docs-only entry waits for the next start, though it needs
+  no verify. The operator's to say; not yet seen to hold one up.
 - Nothing bounds `run.budget.minutes` to a day, while a pass is kept only up to 24h: past that, a passing verify would
   join no history, unsaid. Unreachable at the default 180m.
 - An absent read of main's ref (rev-parse exit 1, likely git on Windows deleting then renaming a ref another process
