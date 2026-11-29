@@ -1,7 +1,8 @@
 ---
-status: ready
+status: in-progress
 priority: P1
 depends-on: [landing-queue]
+stream: claude/suspicious-poincare-18081a
 ---
 
 # The landing queue verifies what is queued as one batch, and finds the one that broke it
@@ -15,9 +16,9 @@ software, which is normally fine", then "Batching is going to be the fix." That 
 "no batching" (backlog/landing-queue.md).
 
 ## Done when
-- The queued entries, up to the largest batch, land on one verify of the whole suite.
-- A red batch fails only its culprit; the rest land with the next batch, uncharged.
-- `landing audit` clean, with I2 as rewritten below and the new I9.
+1. The queued entries, up to the largest batch, land on one verify of the whole suite.
+2. A red batch fails only its culprit; the rest land with the next batch, uncharged.
+3. `landing audit` clean, with I2 as rewritten below and the new I9.
 
 ## Notes
 
@@ -48,7 +49,7 @@ software, which is normally fine", then "Batching is going to be the fix." That 
 9. A leading run of exempt entries lands first as its own batch, with no verify.
 10. Main moved under a batch's push charges no member; three running halt the queue.
 11. Order: thread dumps, then the reinstall that never waits (backlog/landing-queue.md, Left 1 and 2), then commit 5 on;
-    commits 3-4 any time. The reinstall comes first because the first `Batch` line is exit 6 to every `land` waiting on
+    commit 4 any time. The reinstall comes first because the first `Batch` line is exit 6 to every `land` waiting on
     the old jar; without it, commit 5 installs only on an empty queue with no waiter.
 
 ### Two more rules, from a file that bounced four entries (2026-11-28)
@@ -80,10 +81,9 @@ exempt" row, `Verified`'s `exempt` and I2's exempt clause build on it.
 A batch is a named stack: candidates `c1..cn` on base `c0` (main's tip when formed), `ck` member k on `c(k-1)`, each
 with its own message, author and `Landing-Id`. A single entry is a batch of one: one code path.
 
-Value types, all pure in `landing`; `BatchId`, `Member`, `Scope`, `BatchLog`, `Batches` and the records below are on
-main, and their javadoc is their home. Still to build: `ProbeOutcome` = `Passed`, `Red(failing classes, skipped
-modules, errors)`, `Ended(FaultKind)`, `NoOutcome`; `Policy(max, confirm, ...)`, the operator's decisions as a value
-from `Config`.
+Value types, all pure in `landing` and on main, their javadoc their home: `BatchId`, `Member`, `Scope`, `BatchLog`,
+`Batches`, the records below, `ProbeOutcome`, and `Policy(max, confirm)`, the operator's decisions as a value from
+`Config`.
 
 State and owners are unchanged in kind. The journal (the lock holder writes it, kept whole) holds everything that must
 survive a restart, so a culprit search resumes from it across runs. Landed is still a trailer on main. Witness files:
@@ -98,7 +98,7 @@ New journal lines; a new jar reads every old line, an old `Attempt` with no batc
 | `Attempt` + optional `batch` | one a member: its candidate on its parent in the stack |
 | `Probe` / `Probed` (candidate, scope, tests; passed, failing, skipped, errors) | a verify begun, and its answer |
 | `Fault` + optional `batch` | a batch of more than one carries `batch` and no entry |
-| `Verified` + optional `batch` | members 1..k, oldest first, just before the push |
+| `Verified` + optional `batch` | every member, oldest first, just before the push: a batch lands whole |
 | `Held` | not stacked this time; settles nothing, no try |
 | `Flake` | the same commit failed whole and passed on its failing tests |
 
@@ -111,6 +111,21 @@ What commit 5 on must honour of the reader (review, 2026-11-28):
 - A batch's `Fault` with no entry is unseen by `Waiting.newestFault`, `landing state`'s fault list and `Streak` (whose
   `OUTSIDE_PUSH` is entry blame): decision 10's "three running halt the queue" needs a reader by commit 6.
 - `Entries.state`'s `Verifying(attempts)` still counts batched `Attempt`s, shown as the waiter's "attempt N".
+
+What commit 5 on must honour of the decisions, where they settle what the design left open:
+- `Forming.pick` is given the `alone` map; deriving it (an earlier no-verdict probe, two flake batches running, a change
+  to the gate) is the wiring's.
+- `Stacking.place` is given the entry's own paths and the members ahead with theirs. A stack conflict no member ahead
+  could have made is `Faulted(MERGE_TREE)`, so the paths must count a rename as both names: a scenario row for a
+  rename/modify conflict.
+- `Culprit.next` writes nothing for no verdict: a crash mid-probe, a red tip that builds, a watchdog end are
+  `Over(ALONE)` for more than one member and `Over(AGAIN)` for one, today's strikes and tries. Whether the shell
+  journals a fault for them is commit 5's. A batch of one red with no failing class is charged at once. A refused
+  push with main unmoved is `Land` again, with no new verify. On a batch of one folded from a pre-batch `Attempt`, a
+  `Verified` or `Fault` not after a `Probe` is not an answer: it probes again.
+- `MayPush.allows` is yes only when the journal's last records are the `Verified`s of every member of one batch, in
+  order, chained from its base, pushing the tip on that base; records before them are not read, so a re-land after a
+  crash passes.
 
 Nothing is "the current batch": `Batches.of(journal)` returns every `BatchLog` and the open one is passed as an
 argument. `Integrator.next`, `Step`, `Entries.tries`, `IntegratorRun`'s attempt-verify-push, `Landing.mayPush`,
@@ -196,7 +211,6 @@ notes each of the last 24 hours, which the garrison watch reads each pass.
 #### Commits, each landing through the queue and taking effect at a reinstall
 | # | Commit | Size | Risk |
 |---|---|---|---|
-| 3 | The pure decisions with the rows above, not wired | ~500 + ~600 tests | low |
 | 4 | `verify.sh` scopes; `Verifier.run` takes an environment | ~80 | `-Dtest` across the reactor, proven by hand |
 | 5 | The shell wired at `batch.max=1` with the confirm off, which is what keeps outcomes as today; journal lines new; `mayPush`, `Waiting`, `VerifyProgress`, I2 and I9 | ~600 | the risky one: crash points; top-model review, one live landing as canary |
 | 6 | Batches of more than one: held, bisect, charge, no verdict going alone; docs | ~200 + ~500 scenario tests | |
@@ -211,3 +225,19 @@ notes each of the last 24 hours, which the garrison watch reads each pass.
 - Whether git's gc can prune a candidate mid-batch: `refs/landing/batch/<id>` holds the tip, and so every candidate
   below it.
 - How much of `QueueTest`, `CrashTest`, `Amendment2Test` and `ReviewRowsTest` asserts journal shapes commit 5 changes.
+
+## Proven
+1. not proven: the shell is not wired (commit 5); the decisions' rows are `FormingTest`, `StackingTest`, `CulpritTest`
+   and `MayPushTest`.
+2. not proven: as 1; `CulpritTest`'s bisect and charge rows.
+3. not proven: I2 and I9 are commit 5's.
+
+## In the field
+none yet: commits 1-4 change nothing the queue does; the rows (landings a whole-suite verify, culprits charged) are
+written with commit 5, which wires the shell.
+
+## History
+- 2026-11-28 taken up by claude/suspicious-poincare-18081a for commits 1-4.
+- 2026-11-29 commit 1 (Candidates and Pusher out of IntegratorRun) submission 1, landed 4621f612.
+- 2026-11-29 commit 2 (the reader) submission 1, landed a657a0f9.
+- 2026-11-29 commit 3 (the pure decisions) submission 1, from 5fdabe82.

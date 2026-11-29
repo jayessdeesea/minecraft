@@ -10,8 +10,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * What a verify's log says of where its build is - for display and the estimate only; nothing read here decides a kill
- * or an outcome. A module is begun at its {@code [INFO] Building <name> <version> [i/n]} line, and finished when a later
+ * What a verify's log says of where its build is - for display and the estimate; nothing read here decides a kill or
+ * an outcome - and, of a red log, what a culprit search narrows to: the failing classes, fully qualified as surefire's
+ * {@code -Dtest} takes them across the reactor, and the modules the Reactor Summary marks SKIPPED. A module is begun at its {@code [INFO] Building <name> <version> [i/n]} line, and finished when a later
  * one, or a BUILD line, is there. A test class is done at its own {@code Tests run: ... -- in <class>} line - at a line's
  * start, so a test printing the words is not one, and a module's summary line (no {@code -- in}) is not either - and
  * failing when it had failures or errors. Colour codes are stripped first.
@@ -22,15 +23,22 @@ import java.util.regex.Pattern;
  * @param done    each class done, with the module it was done in - the same class in two modules is two
  * @param failing the classes done with failures or errors
  * @param ended   whether a BUILD line is there
+ * @param failed  the failing classes' names, each once, in the order done
+ * @param skipped the modules the Reactor Summary says were skipped, in its order
  */
-public record MavenLog(List<String> modules, int index, int of, Set<Done> done, int failing, boolean ended) {
+public record MavenLog(List<String> modules, int index, int of, Set<Done> done, int failing, boolean ended,
+                       List<String> failed, List<String> skipped) {
 
     static final Pattern BUILDING = Pattern.compile("^\\[INFO] Building (\\S+) \\S+\\s+\\[(\\d+)/(\\d+)]$");
     static final Pattern CLASS = Pattern.compile("^\\[(?:INFO|WARNING|ERROR)] Tests run: \\d+, Failures: (\\d+), Errors: (\\d+), "
             + "Skipped: \\d+, Time elapsed: ([0-9.,]+) s\\b.*?-{1,2} in (\\S+)$");
+    /** A module's Reactor Summary line when the reactor skipped it, a module before it having failed. */
+    static final Pattern SKIPPED = Pattern.compile("^\\[INFO] (\\S+) \\.+ SKIPPED$");
 
     public MavenLog {
         modules = List.copyOf(modules);
+        failed = List.copyOf(failed);
+        skipped = List.copyOf(skipped);
         done = java.util.Collections.unmodifiableSet(new LinkedHashSet<>(done));
     }
 
@@ -83,6 +91,8 @@ public record MavenLog(List<String> modules, int index, int of, Set<Done> done, 
         int of = 0;
         int failing = 0;
         boolean ended = false;
+        Set<String> failed = new LinkedHashSet<>();
+        List<String> skipped = new ArrayList<>();
         for (String raw : lines) {
             String line = plain(raw);
             Optional<ModuleLine> module = ModuleLine.of(line);
@@ -97,13 +107,21 @@ public record MavenLog(List<String> modules, int index, int of, Set<Done> done, 
                 if (done.add(new Done(modules.isEmpty() ? "" : modules.getLast(), c.get().name())) && c.get().failing()) {
                     failing++;
                 }
+                if (c.get().failing()) {
+                    failed.add(c.get().name());
+                }
+                continue;
+            }
+            Matcher skip = line.endsWith(" SKIPPED") ? SKIPPED.matcher(line) : null;
+            if (skip != null && skip.matches()) {
+                skipped.add(skip.group(1));
                 continue;
             }
             if (VerifyOutcome.SUCCESS.contains(line) || VerifyOutcome.FAILURE.contains(line)) {
                 ended = true;
             }
         }
-        return new MavenLog(modules, index, of, done, failing, ended);
+        return new MavenLog(modules, index, of, done, failing, ended, List.copyOf(failed), skipped);
     }
 
     /** Whether {@code module} is finished: a later module begun, or the build ended, after it. */

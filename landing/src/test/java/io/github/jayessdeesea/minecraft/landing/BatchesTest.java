@@ -17,6 +17,10 @@ import static io.github.jayessdeesea.minecraft.landing.Fixtures.batchId;
 import static io.github.jayessdeesea.minecraft.landing.Fixtures.bounced;
 import static io.github.jayessdeesea.minecraft.landing.Fixtures.failed;
 import static io.github.jayessdeesea.minecraft.landing.Fixtures.fault;
+import static io.github.jayessdeesea.minecraft.landing.Fixtures.flake;
+import static io.github.jayessdeesea.minecraft.landing.Fixtures.passed;
+import static io.github.jayessdeesea.minecraft.landing.Fixtures.probe;
+import static io.github.jayessdeesea.minecraft.landing.Fixtures.red;
 import static io.github.jayessdeesea.minecraft.landing.Fixtures.id;
 import static io.github.jayessdeesea.minecraft.landing.Fixtures.journal;
 import static io.github.jayessdeesea.minecraft.landing.Fixtures.seen;
@@ -102,18 +106,6 @@ class BatchesTest {
         assertEquals(List.of(new Member(id(1), sha(101), sha(1), null)), alone.members());
     }
 
-    static JournalRecord.Probe probe(int candidate, Scope scope, String... tests) {
-        return new JournalRecord.Probe(RUN, T0, sha(candidate), scope, List.of(tests));
-    }
-
-    static JournalRecord.Probed red(String... failing) {
-        return new JournalRecord.Probed(RUN, T0, false, List.of(failing), List.of(), List.of("[ERROR] Tests run: 1, Failures: 1"));
-    }
-
-    static JournalRecord.Probed passed() {
-        return new JournalRecord.Probed(RUN, T0, true, List.of(), List.of(), List.of());
-    }
-
     /** Entry {@code id}'s candidate verified as a member of batch {@code batch}. */
     static JournalRecord.Verified verifiedIn(int id, int batch) {
         return new JournalRecord.Verified(RUN, T0, id(id), sha(100 + id), sha(1), null, batchId(batch));
@@ -121,10 +113,6 @@ class BatchesTest {
 
     static JournalRecord.Held held(int id, int ahead) {
         return new JournalRecord.Held(RUN, T0, id(id), List.of("a.txt"), List.of(id(ahead)));
-    }
-
-    static JournalRecord.Flake flake(int candidate, String... tests) {
-        return new JournalRecord.Flake(RUN, T0, sha(candidate), List.of(tests));
     }
 
     static String line(BatchLog log) {

@@ -22,6 +22,11 @@ final class Fixtures {
         return new EntryId(String.format("20261126T1200%02dZ-%08x", n, n));
     }
 
+    /** The number entry {@code id} was made from. */
+    static int number(EntryId id) {
+        return Integer.parseInt(id.value().substring(id.value().indexOf('-') + 1), 16);
+    }
+
     static Sha sha(int n) {
         return new Sha(String.format("%040x", n));
     }
@@ -44,18 +49,53 @@ final class Fixtures {
      * entry {@code id}'s candidate is commit {@code 100 + id}, on the member before it, the first on commit 1.
      */
     static List<JournalRecord> stacked(int batch, int... ids) {
+        return stacked(batch, java.util.Set.of(), null, ids);
+    }
+
+    /** As {@link #stacked(int, int...)}, the entries {@code exempt} landing with no verify. */
+    static List<JournalRecord> stackedExempt(int batch, java.util.Set<Integer> exempt, int... ids) {
+        return stacked(batch, exempt, null, ids);
+    }
+
+    /** Batch {@code batch} of entry {@code id} alone, formed so for {@code why}. */
+    static List<JournalRecord> alone(int batch, int id, String why) {
+        return stacked(batch, java.util.Set.of(), why, id);
+    }
+
+    private static List<JournalRecord> stacked(int batch, java.util.Set<Integer> exempt, String alone, int... ids) {
         List<Member> members = new ArrayList<>();
         Sha parent = sha(1);
         for (int id : ids) {
-            members.add(new Member(id(id), sha(100 + id), parent, null));
+            members.add(new Member(id(id), sha(100 + id), parent, exempt.contains(id) ? "no verify: docs" : null));
             parent = sha(100 + id);
         }
         List<JournalRecord> records = new ArrayList<>();
-        records.add(new JournalRecord.Batch(RUN, T0, batchId(batch), sha(1), members));
+        records.add(new JournalRecord.Batch(RUN, T0, batchId(batch), sha(1), members, alone));
         for (Member m : members) {
             records.add(new JournalRecord.Attempt(RUN, T0, m.id(), m.candidate(), m.parent(), batchId(batch)));
         }
         return records;
+    }
+
+    static JournalRecord.Probe probe(int candidate, Scope scope, String... tests) {
+        return new JournalRecord.Probe(RUN, T0, sha(candidate), scope, List.of(tests));
+    }
+
+    static JournalRecord.Probed red(String... failing) {
+        return new JournalRecord.Probed(RUN, T0, false, List.of(failing), List.of(), List.of("[ERROR] Tests run: 1, Failures: 1"));
+    }
+
+    /** Red with no failing class: the build failed, and the modules after it were skipped. */
+    static JournalRecord.Probed unbuilt() {
+        return new JournalRecord.Probed(RUN, T0, false, List.of(), List.of("bot"), List.of("[ERROR] COMPILATION ERROR :"));
+    }
+
+    static JournalRecord.Probed passed() {
+        return new JournalRecord.Probed(RUN, T0, true, List.of(), List.of(), List.of());
+    }
+
+    static JournalRecord.Flake flake(int candidate, String... tests) {
+        return new JournalRecord.Flake(RUN, T0, sha(candidate), List.of(tests));
     }
 
     /** Entry {@code id}'s Attempt naming batch {@code batch}, whether or not the journal formed it. */
