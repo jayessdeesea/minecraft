@@ -1,9 +1,7 @@
 package io.github.jayessdeesea.minecraft.landing.shell;
 
 import io.github.jayessdeesea.minecraft.landing.Bounce;
-import io.github.jayessdeesea.minecraft.landing.Commit;
 import io.github.jayessdeesea.minecraft.landing.EntryId;
-import io.github.jayessdeesea.minecraft.landing.Exemption;
 import io.github.jayessdeesea.minecraft.landing.EntryState;
 import io.github.jayessdeesea.minecraft.landing.ExitCode;
 import io.github.jayessdeesea.minecraft.landing.FailReason;
@@ -11,11 +9,8 @@ import io.github.jayessdeesea.minecraft.landing.FaultKind;
 import io.github.jayessdeesea.minecraft.landing.Faulted;
 import io.github.jayessdeesea.minecraft.landing.Integrator;
 import io.github.jayessdeesea.minecraft.landing.JournalRecord;
-import io.github.jayessdeesea.minecraft.landing.MergeOutcome;
-import io.github.jayessdeesea.minecraft.landing.PushOutcome;
 import io.github.jayessdeesea.minecraft.landing.RunToken;
 import io.github.jayessdeesea.minecraft.landing.Sha;
-import io.github.jayessdeesea.minecraft.landing.Stale;
 import io.github.jayessdeesea.minecraft.landing.Step;
 import io.github.jayessdeesea.minecraft.landing.Expected;
 import io.github.jayessdeesea.minecraft.landing.MavenLog;
@@ -29,19 +24,16 @@ import java.io.PrintStream;
 import java.nio.file.Files;
 import java.time.Clock;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.random.RandomGenerator;
-import java.util.stream.Collectors;
 
 /**
  * {@code landing integrate}: whoever holds the lock integrates, until the queue is empty, a back-off or a halt.
  * Each pass: 1 fetch; 2 the core's next step; for an attempt, 3 the request and stale checks, 4
- * merge-tree and commit-tree into a candidate held as a value, 5 the Attempt journaled, 6 the candidate checked out in
- * the landing worktree and verified - or, every path it changes outside what runs ({@link Exemption}), neither - 7 the
+ * merge-tree and commit-tree into a candidate held as a value ({@link Candidates}), 5 the Attempt journaled, 6 the candidate checked out in
+ * the landing worktree and verified - or, every path it changes outside what runs ({@link io.github.jayessdeesea.minecraft.landing.Exemption}), neither - 7 the
  * Verified journaled, 8 the push, 9 a fetch and the push classified by what it
- * found, 10 the request's refs deleted. A crash anywhere is the next run's to reconcile. Audited at the start and the
+ * found ({@link Pusher}), 10 the request's refs deleted. A crash anywhere is the next run's to reconcile. Audited at the start and the
  * end.
  */
 public final class IntegratorRun {
@@ -86,10 +78,14 @@ public final class IntegratorRun {
         this.steps = steps;
         this.out = out;
         this.gather = new Gather(repo, config.remote(), clock, sleeper, config.poll(), out);
+        this.candidates = new Candidates(config, repo, gather, steps);
+        this.pusher = new Pusher(config, repo, gather, journal, clock, steps, out, this::fault, this::deleteRefs);
         this.watch = new WatchFiles(config.verifyProgress(), config.verifyHistory(), out);
     }
 
     private final WatchFiles watch;
+    private final Candidates candidates;
+    private final Pusher pusher;
 
     /**
      * 0 the queue empty, backing off, or a failing fetch's or repository's back-off running; 4 the lock held by another,
@@ -287,78 +283,16 @@ public final class IntegratorRun {
     }
 
     private void attempt(RunToken run, EntryId id, FaultKind[] step, Attempting attempting) {
-        Sha mainTip = gather.mainTip();
-        Optional<Commit> squash = repo.commit(Gather.QUEUE + id);
-        boolean sourcePresent = squash.filter(c -> c.landingSources().size() == 1 && Sha.valid(c.landingSources().getFirst()))
-                .map(c -> repo.exists(c.landingSources().getFirst())).orElse(false);
-        Optional<Bounce> refused = Stale.request(id, squash, sourcePresent);
-        if (refused.isPresent()) {
-            bounce(run, id, refused.get(), step);
-            return;
-        }
-        Commit request = squash.orElseThrow();
-        Sha base = request.parents().getFirst();
-        Sha source = Sha.parse(request.landingSources().getFirst());
-        Optional<Bounce> stale;
-        try {
-            List<Commit> landed = repo.log(base.value() + ".." + mainTip.value());
-            Set<String> inHistory = Stale.questions(landed).stream()
-                    .filter(q -> repo.exists(q) && repo.isAncestor(Sha.parse(q), source)).collect(Collectors.toSet());
-            stale = Stale.check(landed, inHistory, repo.log(base.value() + ".." + source.value()));
-        } catch (Git.Failed e) {
-            fault(run, FaultKind.CANDIDATE, id, e.getMessage());
-            return;
-        }
-        if (stale.isPresent()) {
-            bounce(run, id, stale.get(), step);
-            return;
-        }
-        steps.reached(3);
-        Git.Result merged = repo.run(List.of("merge-tree", "--write-tree", "-z", "--name-only", "--no-messages",
-                "--merge-base=" + base.value(), mainTip.value(), request.sha().value()));
-        Sha treeSha;
-        switch (MergeOutcome.of(merged.exit(), merged.out(), repo.tree(mainTip))) {
-            case Bounce b -> {
-                bounce(run, id, b, step);
-                return;
+        switch (candidates.build(id)) {
+            case Candidates.Built.Refused r -> bounce(run, id, r.bounce(), step);
+            case Candidates.Built.Failed f -> fault(run, f.kind(), id, f.detail());
+            case Candidates.Built.Made made -> {
+                journal.append(new JournalRecord.Attempt(run, clock.instant(), id, made.candidate(), made.mainTip()));
+                steps.reached(5);
+                step[0] = FaultKind.VERIFY_TAMPERED;
+                verifyAndPush(run, id, made.candidate(), made.mainTip(), step, attempting, made.exempt());
             }
-            case Faulted f -> {
-                fault(run, f.kind(), id, f.detail() + " " + merged.err().strip());
-                return;
-            }
-            case MergeOutcome.Candidate c -> treeSha = c.tree();
         }
-        Optional<Sha> candidate = commitTree(treeSha, mainTip, request);
-        if (candidate.isEmpty()) {
-            fault(run, FaultKind.CANDIDATE, id, "git commit-tree made no candidate on " + mainTip);
-            return;
-        }
-        Optional<String> exempt = Exemption.of(changed(mainTip, candidate.get()));
-        steps.reached(4);
-        journal.append(new JournalRecord.Attempt(run, clock.instant(), id, candidate.get(), mainTip));
-        steps.reached(5);
-        step[0] = FaultKind.VERIFY_TAMPERED;
-        verifyAndPush(run, id, candidate.get(), mainTip, step, attempting, exempt);
-    }
-
-    /** The paths the candidate changes on main, a move as its deletion and its addition. */
-    private List<String> changed(Sha mainTip, Sha candidate) {
-        return java.util.Arrays.stream(repo.ok("diff", "--name-only", "--no-renames", "-z", mainTip.value(), candidate.value())
-                .split("\u0000")).filter(p -> !p.isEmpty()).toList();
-    }
-
-    /** The candidate: main's tip as its one parent, the merged tree, the request's message and author. */
-    private Optional<Sha> commitTree(Sha treeSha, Sha parent, Commit request) {
-        Git.Result who = repo.run(List.of("log", "-1", "--format=%an%x00%ae%x00%aI", request.sha().value()));
-        Git.Result message = repo.run(List.of("log", "-1", "--format=%B", request.sha().value()));
-        if (!who.ok() || !message.ok()) {
-            return Optional.empty();
-        }
-        String[] author = who.line().split("\u0000", -1);
-        Git.Result made = repo.with(Map.of("GIT_AUTHOR_NAME", author[0], "GIT_AUTHOR_EMAIL", author[1], "GIT_AUTHOR_DATE",
-                        author[2], "GIT_COMMITTER_NAME", config.committerName(), "GIT_COMMITTER_EMAIL", config.committerEmail()))
-                .run(List.of("commit-tree", treeSha.value(), "-p", parent.value(), "-F", "-"), message.out());
-        return made.ok() && Sha.valid(made.line()) ? Optional.of(Sha.parse(made.line())) : Optional.empty();
     }
 
     /**
@@ -407,7 +341,7 @@ public final class IntegratorRun {
         } else if (!verified(run, id, candidate, mainTip, step, attempting)) {
             return;
         }
-        push(run, id, candidate, mainTip, step);
+        pusher.push(run, id, candidate, mainTip, step);
     }
 
     /** Steps 6 and 7: the suite on the candidate; whether it passed and its Verified is journaled. */
@@ -460,54 +394,6 @@ public final class IntegratorRun {
             }
         }
         return true;
-    }
-
-    /** Steps 8 to 10: the push, a fetch, and what main says happened. */
-    private void push(RunToken run, EntryId id, Sha candidate, Sha mainTip, FaultKind[] step) {
-        steps.reached(7);
-        step[0] = FaultKind.FETCH_FAILED;
-        Git.Result push;
-        boolean fetchOk;
-        boolean onMain = false;
-        boolean moved = false;
-        try {
-            push = repo.remote().run(List.of("push", "-q", config.remote(), candidate.value() + ":refs/heads/main"));
-        } catch (Children.NotGone e) {
-            fault(run, FaultKind.FETCH_FAILED, id, "the push timed out, and " + e.getMessage());
-            throw e;
-        }
-        boolean pushOk = steps.pushReported(push.ok());
-        steps.reached(8);
-        try {
-            fetchOk = repo.remote().run(List.of("fetch", "-q", config.remote(),
-                    "+refs/heads/main:refs/remotes/" + config.remote() + "/main")).ok();
-            if (fetchOk) {
-                Sha tip = gather.mainTip();
-                onMain = gather.landings(tip).of(id).isPresent();
-                moved = !tip.equals(mainTip);
-            }
-        } catch (Git.Failed e) {
-            // the fetch and the look at main are one observation: either failing is the push's "fetch fails"
-            fetchOk = false;
-        } catch (Children.NotGone e) {
-            fault(run, FaultKind.FETCH_FAILED, id, "the fetch after the push timed out, and " + e.getMessage());
-            throw e;
-        }
-        switch (PushOutcome.of(pushOk, fetchOk, onMain, moved)) {
-            case PushOutcome.Landed l -> out.println(id + " landed as " + candidate);
-            case PushOutcome.Halt h -> {
-                journal.append(new JournalRecord.Halted(run, clock.instant(), h.reason() + ": " + id));
-                return;
-            }
-            case Faulted f -> {
-                fault(run, f.kind(), id, f.detail() + (push.ok() ? "" : ": " + push.err().strip()));
-                return;
-            }
-        }
-        steps.reached(9);
-        step[0] = FaultKind.REPO;
-        deleteRefs(id);
-        steps.reached(10);
     }
 
     /** The landing worktree's tracked files as the candidate has them. */

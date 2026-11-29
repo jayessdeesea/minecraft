@@ -48,7 +48,7 @@ software, which is normally fine", then "Batching is going to be the fix." That 
 9. A leading run of exempt entries lands first as its own batch, with no verify.
 10. Main moved under a batch's push charges no member; three running halt the queue.
 11. Order: thread dumps, then the reinstall that never waits (backlog/landing-queue.md, Left 1 and 2), then commit 5 on;
-    commits 1-4 any time. The reinstall comes first because the first `Batch` line is exit 6 to every `land` waiting on
+    commits 2-4 any time. The reinstall comes first because the first `Batch` line is exit 6 to every `land` waiting on
     the old jar; without it, commit 5 installs only on an empty queue with no waiter.
 
 ### Two more rules, from a file that bounced four entries (2026-11-28)
@@ -189,7 +189,6 @@ notes each of the last 24 hours, which the garrison watch reads each pass.
 #### Commits, each landing through the queue and taking effect at a reinstall
 | # | Commit | Size | Risk |
 |---|---|---|---|
-| 1 | Room: `shell/Candidates` and `shell/Pusher` out of `IntegratorRun`, no change of behaviour | ~250 moved | low |
 | 2 | The reader first: `BatchId`, the new records and fields, the `Batches` fold, the `tries` rule; nothing writes them | ~350 + tests | the codec's field order is for good; installed, it makes a later rollback to it safe |
 | 3 | The pure decisions with the rows above, not wired | ~500 + ~600 tests | low |
 | 4 | `verify.sh` scopes; `Verifier.run` takes an environment | ~80 | `-Dtest` across the reactor, proven by hand |
