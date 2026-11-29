@@ -2,14 +2,16 @@ package io.github.jayessdeesea.minecraft.bot;
 
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 /**
  * One soldier's activity over time: what it's doing now and since when, which routine has its hands, how often its
  * activity has changed, and how often a change was a return - back to the activity it had just left, having held
  * the one between for under {@link #RETURN_MILLIS}. Changes and returns are the soldier's churn, countable in a
- * simulation as in the field. Each span of an activity - closed at a change and at least once a minute
- * ({@link #span}) - is an event of the force's telemetry.
+ * simulation as in the field. Each span of an activity - closed at a change, at a death and at least once a minute
+ * ({@link #spans}) - is an event of the force's telemetry.
  *
  * <p>Written by the soldier's tick alone ({@link #observe}); read by anyone ({@link #now}), as one value.
  */
@@ -58,15 +60,22 @@ public final class ActivityTrack {
     }
 
     /**
-     * The span to close at {@code now}, the last having closed at {@code emittedTo}: at a change of activity, and
-     * otherwise once {@link #SEGMENT_MILLIS} have passed - one span however long the tick stalled, never one a minute
-     * of the stall.
+     * The spans to close at {@code now}, the last having closed at {@code emittedTo}: at a death said since the last
+     * reading, at its time, held to no later than now and no earlier than {@code emittedTo} - never dropped: the death is
+     * said on the connection's thread, and a tick may close a span past it first, so one at or before {@code emittedTo}
+     * is a span of no length there, the mark that the span just closed was the one open at it; at a change of activity -
+     * from the death, after one; and otherwise once {@link #SEGMENT_MILLIS} have passed - one span however long the tick
+     * stalled, never one a minute of the stall, and none in a death's tick: the next minute counts from the death.
      */
-    public static Optional<Span> span(long emittedTo, long now, Optional<Change> change) {
-        if (change.isPresent()) {
-            return Optional.of(new Span(emittedTo, now, Activity.EndedBy.CHANGE));
+    public static List<Span> spans(long emittedTo, long now, Optional<Change> change, OptionalLong died) {
+        if (died.isPresent()) {
+            Span ended = new Span(emittedTo, Math.max(emittedTo, Math.min(died.getAsLong(), now)), Activity.EndedBy.DEATH);
+            return change.isPresent() ? List.of(ended, new Span(ended.to(), now, Activity.EndedBy.CHANGE)) : List.of(ended);
         }
-        return now - emittedTo >= SEGMENT_MILLIS ? Optional.of(new Span(emittedTo, now, Activity.EndedBy.SEGMENT)) : Optional.empty();
+        if (change.isPresent()) {
+            return List.of(new Span(emittedTo, now, Activity.EndedBy.CHANGE));
+        }
+        return now - emittedTo >= SEGMENT_MILLIS ? List.of(new Span(emittedTo, now, Activity.EndedBy.SEGMENT)) : List.of();
     }
 
     private volatile Now now;

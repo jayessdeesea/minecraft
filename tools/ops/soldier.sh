@@ -1,6 +1,6 @@
 #!/bin/sh
 # One soldier's run, read from the garrison's log and the telemetry store: what it is doing now, and what it kept
-# doing - its changes of activity and its taskings (the store's), its failed steps and alerts, each grouped with
+# doing - its changes of activity, its taskings and what befell it (the store's), its failed steps, each grouped with
 # a count and the first and last time (UTC) it was seen, so a loop reads as one line with a big count. A soldier's
 # lines are its tick thread's ([<name>-tick]) and every other line naming it as a word. Reads only; the lines are
 # gathered into $S/soldier-<name>-<run>.log (run-log.sh) for looking further.
@@ -53,12 +53,10 @@ else sh "$T" soldier-cantco run="$RUN" unit="$NAME"; fi
 section "Failed steps: $(grep -c ": $NAME: step '.*' failed" "$L"), by step and reason"
 grep ": $NAME: step '.*' failed" "$L" | tm | sed -E "s/\t$NAME: step /\t/" | blur | group 10
 
-section "[Alert]: $(grep -c "\[Alert\] $NAME " "$L"), by kind"
-grep "\[Alert\] $NAME " "$L" | tm | sed -E "s/\t\[Alert\] $NAME ([a-z]+( [a-z]+)?).*/\t\1/" | group 10
+section "What befell it: deaths, contacts, damage, alerts, disconnects - by kind and what (telemetry.sh)"
+if [ -f "$RUN" ]; then echo "(incidents are the store's, read by run - give a run's name, not a log file)"
+else sh "$T" soldier-incidents run="$RUN" unit="$NAME"; fi
 
 section "[Retry], [Loop], [Request], [Police]"
 grep -E "\[(Retry|Loop|Request|Police)\]" "$L" | tm | sed -E 's/\t(\[[A-Za-z]+\]).*/\t\1/' | group 8
 grep -E "\[(Retry|Loop|Request|Police)\]" "$L" | tm | blur | cut -f2 | awk '!seen[$0]++' | head -6 | cut -c1-220
-
-section "Deaths: $(grep -cE "\b$NAME is dead - respawning" "$L"); disconnects: $(grep -cE "\b$NAME disconnected unexpectedly" "$L")"
-grep -E "\[Casualty\].*\b$NAME\b|\b$NAME disconnected unexpectedly" "$L" | tm | cut -f2 | tail -5 | cut -c1-220

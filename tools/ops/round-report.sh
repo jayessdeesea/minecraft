@@ -1,8 +1,8 @@
 #!/bin/sh
-# A live round's digest of the garrison's log: what to dig into first, counted, with the first few of each - the
-# alerts by kind, the deaths, blocks the tables don't know, the missions and objectives, who was taken off a task most
-# often, the changes of activity, and what was thrown away - then the chat probe (chatprobe.sh). Reads only; the run's
-# lines are gathered into $S/round-<run>.log (run-log.sh) for looking further.
+# A live round's digest of the garrison's log and the telemetry store: what to dig into first, counted, with the first
+# few of each - the alerts by kind, the deaths, blocks the tables don't know (the store's incidents), the missions and
+# objectives, who was taken off a task most often, the changes of activity, and what was thrown away - then the chat
+# probe (chatprobe.sh). Reads only; the run's lines are gathered into $S/round-<run>.log (run-log.sh) for looking further.
 # Usage: round-report.sh [run-name, default the last; or a log file] [--no-chat]
 S="${GARRISON_RUNS:-C:/mc-state/garrison}"
 RUN=""; CHAT=yes
@@ -21,22 +21,23 @@ msg() { sed -E 's/^[^ ]+ +[A-Z]+ [0-9]+ --- \[[^]]*\] [^ ]+ +: //' | cut -c1-200
 section() { echo; echo "== $1"; }
 echo "$(basename "$L" .log): $(head -1 "$L" | cut -d' ' -f1) to $(tail -1 "$L" | cut -d' ' -f1), $(grep -c "" "$L") lines"
 
-section "[Alert]: $(grep -c "\[Alert\]" "$L"), by soldier and kind"
-grep "\[Alert\]" "$L" | grep -v "has room again" | msg | sed -E 's/^\[Alert\] ([A-Za-z]+) ([a-z]+).*/\1 \2/' | sort | uniq -c | sort -rn | head -15
-grep "\[Alert\]" "$L" | grep -v "has room again" | msg | awk '{k=$2" "$3} !seen[k]++' | head -8
-
-section "Deaths: $(grep -c "is dead - respawning" "$L")"
-grep "\[Casualty\]" "$L" | msg | tail -8
-
-section "[Alert] unknown block: add each to the block tables"
-grep "\[Alert\] unknown block" "$L" | msg | sort | uniq -c | sort -rn | head -20
+T="$(dirname "$0")/telemetry.sh"
+if [ -f "$RUN" ]; then
+  section "alerts, deaths, unknown blocks: they're incidents of the store, read by run - give round-report.sh a run's name, not a log file"
+else
+  section "alerts (telemetry.sh), by kind and soldier"
+  sh "$T" alerts run="$RUN" | head -18
+  section "deaths (telemetry.sh); the five minutes before each: telemetry.sh death-before hours=N"
+  sh "$T" deaths run="$RUN" | tail -10
+  section "unknown blocks (telemetry.sh): add each to the block tables"
+  sh "$T" unknown-blocks run="$RUN" | head -22
+fi
 
 section "[Mission]"
 grep "\[Mission\]" "$L" | msg | tail -10
 section "[Objectives]"
 grep "\[Objectives\]" "$L" | msg | tail -10
 
-T="$(dirname "$0")/telemetry.sh"
 if [ -f "$RUN" ]; then
   section "taskings taken off, changes of activity: they're rows of the store, read by run - give round-report.sh a run's name, not a log file"
 else

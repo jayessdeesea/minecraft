@@ -4,7 +4,9 @@ import io.github.jayessdeesea.minecraft.command.Report;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -78,15 +80,36 @@ class ActivityTrackTest {
     /** The spans: closed at each change, and at least every minute while the activity holds (operator, 2026-11-27). */
     @Test
     void aSpanClosesAtEachChangeAndAtLeastEveryMinute() {
-        assertEquals(Optional.empty(), ActivityTrack.span(0, 30_000, Optional.empty()), "under a minute, no change: nothing yet");
-        assertEquals(Optional.of(new ActivityTrack.Span(0, 60_000, Activity.EndedBy.SEGMENT)), ActivityTrack.span(0, 60_000, Optional.empty()),
+        OptionalLong alive = OptionalLong.empty();
+        assertEquals(List.of(), ActivityTrack.spans(0, 30_000, Optional.empty(), alive), "under a minute, no change: nothing yet");
+        assertEquals(List.of(new ActivityTrack.Span(0, 60_000, Activity.EndedBy.SEGMENT)), ActivityTrack.spans(0, 60_000, Optional.empty(), alive),
                 "a minute held: a segment");
-        assertEquals(Optional.of(new ActivityTrack.Span(60_000, 75_000, Activity.EndedBy.CHANGE)), ActivityTrack.span(60_000, 75_000, changeAfter(75_000, false)),
+        assertEquals(List.of(new ActivityTrack.Span(60_000, 75_000, Activity.EndedBy.CHANGE)), ActivityTrack.spans(60_000, 75_000, changeAfter(75_000, false), alive),
                 "a change after a segment: from the segment's end");
-        assertEquals(Optional.of(new ActivityTrack.Span(0, 3_000, Activity.EndedBy.CHANGE)), ActivityTrack.span(0, 3_000, changeAfter(3_000, true)),
+        assertEquals(List.of(new ActivityTrack.Span(0, 3_000, Activity.EndedBy.CHANGE)), ActivityTrack.spans(0, 3_000, changeAfter(3_000, true), alive),
                 "a return closes its span like any change");
-        assertEquals(Optional.of(new ActivityTrack.Span(0, 200_000, Activity.EndedBy.SEGMENT)), ActivityTrack.span(0, 200_000, Optional.empty()),
+        assertEquals(List.of(new ActivityTrack.Span(0, 200_000, Activity.EndedBy.SEGMENT)), ActivityTrack.spans(0, 200_000, Optional.empty(), alive),
                 "a stalled tick: one span over the stall, not one a minute");
+    }
+
+    /** A death closes the span open at it, at its time; what else closes in that tick is a span of its own, from the death. */
+    @Test
+    void aDeathClosesTheSpanOpenAtIt() {
+        assertEquals(List.of(new ActivityTrack.Span(0, 29_950, Activity.EndedBy.DEATH)), ActivityTrack.spans(0, 30_000, Optional.empty(), OptionalLong.of(29_950)));
+        assertEquals(List.of(new ActivityTrack.Span(0, 29_950, Activity.EndedBy.DEATH), new ActivityTrack.Span(29_950, 30_000, Activity.EndedBy.CHANGE)),
+                ActivityTrack.spans(0, 30_000, changeAfter(30_000, false), OptionalLong.of(29_950)), "a change in the death's tick: a second span");
+        assertEquals(List.of(new ActivityTrack.Span(0, 29_950, Activity.EndedBy.DEATH)), ActivityTrack.spans(0, 90_000, Optional.empty(), OptionalLong.of(29_950)),
+                "the next minute counts from the death");
+        assertEquals(List.of(new ActivityTrack.Span(0, 30_000, Activity.EndedBy.DEATH)), ActivityTrack.spans(0, 30_000, Optional.empty(), OptionalLong.of(30_010)),
+                "a death after now, clamped to now");
+        // The tick closed a span to 10 000 before the connection's thread said the death at 5 000 - or at 10 000 itself:
+        // never dropped, but a marker that the span just closed was the one open at the death.
+        assertEquals(List.of(new ActivityTrack.Span(10_000, 10_000, Activity.EndedBy.DEATH)),
+                ActivityTrack.spans(10_000, 30_000, Optional.empty(), OptionalLong.of(5_000)), "a death before this span: a marker at its start");
+        assertEquals(List.of(new ActivityTrack.Span(10_000, 10_000, Activity.EndedBy.DEATH)),
+                ActivityTrack.spans(10_000, 30_000, Optional.empty(), OptionalLong.of(10_000)), "a death at its start: the same marker");
+        assertEquals(List.of(new ActivityTrack.Span(10_000, 10_000, Activity.EndedBy.DEATH), new ActivityTrack.Span(10_000, 30_000, Activity.EndedBy.CHANGE)),
+                ActivityTrack.spans(10_000, 30_000, changeAfter(20_000, false), OptionalLong.of(5_000)), "and a change after it, from there");
     }
 
     private static boolean interrupts(SoldierActivity from, SoldierActivity to) {

@@ -277,7 +277,7 @@ and ore beyond it left and noted (docs/military-doctrine.md § 16). To build, in
 - **Two cutters never sent to stand on one stair cell** (field465: Mia and Ned on one cell all night, 0 ore). Their
   waits stand a step apart (`Miner`); their cuts don't.
 - **A wait at step 1 past a few minutes said loudly**: a waiting miner reports `Mining[step=1]` and raises no
-  `[Alert]`.
+  alert.
 
 **Read as in the mine, or out of it, wrongly**
 - **The climb-out reads a hillside as the mine.** field440: Liam on a slope under a hill, 38 blocks from Charlie's

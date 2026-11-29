@@ -28,7 +28,7 @@ class BuiltReviewsTest {
     /** A chunk built before a restart comes due in the first day after, spread by its name: not every one at once. */
     @Test
     void theChunksBuiltBeforeARestartComeDueSpreadOverTheFirstDay() {
-        BuiltReviews reviews = new BuiltReviews();
+        BuiltReviews reviews = new BuiltReviews(alert -> { });
         FarmMission a = FarmMission.atSeaLevel(1, 3), b = FarmMission.atSeaLevel(2, 3);
         for (FarmMission m : List.of(a, b)) {
             long due = reviews.reviewedAt(m, NOW) + ReviewOrders.DUE;
@@ -44,7 +44,7 @@ class BuiltReviewsTest {
         FarmMission built = FarmMission.atSeaLevel(1, 3);
         Objective step = new Objective("A flatten", new Position(40, 64, 40), "");
         for (boolean night : List.of(true, false)) {
-            BuiltReviews reviews = new BuiltReviews();
+            BuiltReviews reviews = new BuiltReviews(alert -> { });
             reviews.built(built, NOW - ReviewOrders.URGENT);
             List<Objective> out = new ArrayList<>(List.of(step));
             Set<Integer> held = new HashSet<>();

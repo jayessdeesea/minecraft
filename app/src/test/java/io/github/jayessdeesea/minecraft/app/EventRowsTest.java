@@ -1,16 +1,22 @@
 package io.github.jayessdeesea.minecraft.app;
 
+import io.github.jayessdeesea.minecraft.command.Condition;
+import io.github.jayessdeesea.minecraft.command.Kit;
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
 import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
+import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
+import io.github.jayessdeesea.minecraft.command.telemetry.Status;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalDouble;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -85,6 +91,19 @@ class EventRowsTest {
         assertEquals(kindA, kindB);
         assertTrue(kindA.startsWith("Activity: IllegalArgumentException at EventRows.activity:"), kindA);
         assertFalse(kindA.contains("alpha-key") || kindA.contains("bravo-key"), kindA);
+    }
+
+    /** E3: a simulation's sink keeps an event it can't write as a line, counts it and says so, and never throws into its caller. */
+    @Test
+    void aSimulationsSinkCountsAnUnwritableEventAndNeverThrows() {
+        LoggedEvents sink = new LoggedEvents("sim");
+        try (LogLines lines = new LogLines(LoggedEvents.class)) {
+            sink.accept(unwritable("alpha-key"));
+            sink.accept(MINING);
+            assertEquals(1, sink.unwritable());
+            assertEquals(2, sink.recorded().all().size(), "kept, written or not");
+            assertEquals(1, lines.containing("[Event] unwritable").size(), lines.containing("[Event]").toString());
+        }
     }
 
     /** E2: thrown otherwise, another kind. */
@@ -164,6 +183,76 @@ class EventRowsTest {
         assertTrue(row.values().get("issued").isArray());
         assertEquals(0, row.values().get("issued").size());
         assertEquals("{}", row.values().get("shown").asText());
+    }
+
+    /** Alice shot dead by a skeleton, under her tasking on the mine. */
+    static final Incident SHOT = new Incident(new Stamp(at("2026-11-28T12:00:05.250Z"), 123_456, 6_000, Echelon.SOLDIER, "Alice", "Alpha", "S-7"),
+            new Incident.Note(Incident.Kind.DEATH, "death.attack.arrow", "entity.minecraft.skeleton", Optional.of(new Position(-26.5, 24, -22.5)),
+                    OptionalDouble.empty(), List.of("skeleton", "zombie"), 0, Map.of("message", "death.attack.arrow[Alice, entity.minecraft.skeleton]",
+                    "fall", Map.of("height", 4.0))));
+
+    @Test
+    void anIncidentIsARowOfTheIncidentTableColumnForColumn() {
+        EventRows.Row row = EventRows.row(SHOT, "field801");
+        assertEquals("incident", row.table());
+        assertEquals("{\"ts\":\"2026-11-28T12:00:05.250Z\",\"run\":\"field801\",\"world_tick\":123456,\"day_tick\":6000,"
+                        + "\"echelon\":\"soldier\",\"unit\":\"Alice\",\"squad\":\"Alpha\",\"order_id\":\"S-7\",\"kind\":\"death\","
+                        + "\"what\":\"death.attack.arrow\",\"cause\":\"entity.minecraft.skeleton\",\"x\":-26.5,\"y\":24.0,\"z\":-22.5,\"health\":null,"
+                        + "\"hostiles\":[\"skeleton\",\"zombie\"],\"held_ms\":0,"
+                        + "\"detail\":\"{\\\"fall\\\":{\\\"height\\\":4.0},\\\"message\\\":\\\"death.attack.arrow[Alice, entity.minecraft.skeleton]\\\"}\"}",
+                row.values().toString());
+    }
+
+    /** An incident nowhere - a fault, a site's alert - has no place: null, not 0. */
+    @Test
+    void anIncidentWithNoPlaceHasNullCoordinates() {
+        Incident fault = new Incident(new Stamp(SHOT.stamp().ts(), 1, 2, Echelon.PLATOON, "", "", ""), new Incident.Note(Incident.Kind.FAULT,
+                "Alice's tick", "IllegalStateException at X.y:3", Optional.empty(), OptionalDouble.of(12.5), List.of(), 60_000, Map.of("phase", "alarm")));
+        EventRows.Row row = EventRows.row(fault, "field801");
+        assertTrue(row.values().get("x").isNull() && row.values().get("y").isNull() && row.values().get("z").isNull(), row.values().toString());
+        assertEquals(12.5, row.values().get("health").asDouble());
+        assertEquals(60_000, row.values().get("held_ms").asLong());
+        assertEquals(0, row.values().get("hostiles").size());
+    }
+
+    private static final Position WHERE = new Position(-26.5, 24, -22.5);
+
+    /** A soldier's SITREP with its condition and kit: its counts and what it carries maps. */
+    @Test
+    void aStatusIsARowOfTheStatusTableColumnForColumn() {
+        Kit kit = new Kit(Optional.of("stone_sword"), 5, 4, 0, 0, 0, 0, false, true, 0, false, 1);
+        Status status = new Status(new Stamp(at("2026-11-28T12:00:05.250Z"), 123_456, 6_000, Echelon.SOLDIER, "Alice", "Alpha", "S-7"),
+                "Mining[step=1, steps=9]", "Mining", "MoveTo (1, 64, -2)", "MoveTo", WHERE, true, Optional.of(new Condition(17.5, 18, 2, Optional.of(kit))),
+                "cut the mine", "miner", Map.of("cobblestone", 12, "logs", 3));
+        EventRows.Row row = EventRows.row(status, "field801");
+        assertEquals("status", row.table());
+        String kitRow = kit.counts().entrySet().stream().sorted(Map.Entry.comparingByKey()).map(e -> "\"" + e.getKey() + "\":" + e.getValue())
+                .collect(java.util.stream.Collectors.joining(","));
+        assertEquals("{\"ts\":\"2026-11-28T12:00:05.250Z\",\"run\":\"field801\",\"world_tick\":123456,\"day_tick\":6000,"
+                        + "\"echelon\":\"soldier\",\"unit\":\"Alice\",\"squad\":\"Alpha\",\"order_id\":\"S-7\",\"report_kind\":\"Mining\","
+                        + "\"report\":\"Mining[step=1, steps=9]\",\"order_kind\":\"MoveTo\",\"order_said\":\"MoveTo (1, 64, -2)\","
+                        + "\"x\":-26.5,\"y\":24.0,\"z\":-22.5,\"blocks_known\":1,\"health\":17.5,\"food\":18,\"deaths\":2,\"weapon\":\"stone_sword\","
+                        + "\"kit\":{" + kitRow + "},\"carried\":{\"cobblestone\":12,\"logs\":3},\"activity\":\"cut the mine\",\"hands\":\"miner\"}",
+                row.values().toString());
+    }
+
+    /** A condition not reported: health, food and deaths null, no weapon, no kit; a condition but no kit: its numbers. */
+    @Test
+    void aStatusWithNoConditionOrNoKitHasNullsAndEmpties() {
+        Status none = new Status(SHOT.stamp(), "Moving[]", "Moving", "Idle", "Idle", WHERE, false, Optional.empty(), "", "", Map.of());
+        EventRows.Row row = EventRows.row(none, "field801");
+        assertTrue(row.values().get("health").isNull() && row.values().get("food").isNull() && row.values().get("deaths").isNull(), row.values().toString());
+        assertEquals("", row.values().get("weapon").asText());
+        assertEquals("{}", row.values().get("kit").toString());
+        assertEquals("{}", row.values().get("carried").toString());
+        assertEquals(0, row.values().get("blocks_known").asInt());
+        Status noKit = new Status(SHOT.stamp(), "Moving[]", "Moving", "Idle", "Idle", WHERE, false, Optional.of(new Condition(20, 20, 0, Optional.empty())),
+                "", "", Map.of());
+        EventRows.Row kitless = EventRows.row(noKit, "field801");
+        assertEquals(20.0, kitless.values().get("health").asDouble());
+        assertEquals(0, kitless.values().get("deaths").asInt());
+        assertEquals("", kitless.values().get("weapon").asText());
+        assertEquals("{}", kitless.values().get("kit").toString());
     }
 
     @Test

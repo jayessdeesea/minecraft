@@ -1,11 +1,13 @@
 package io.github.jayessdeesea.minecraft.app;
 
 import io.github.jayessdeesea.minecraft.command.Position;
+import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.function.Supplier;
 
 /**
@@ -15,7 +17,7 @@ import java.util.function.Supplier;
  * when it moves on. There's always work, by night too (the mine), so a soldier stood still that long
  * is at a job that keeps it in place (a table, a furnace), at one the chain of command hasn't given
  * it, or stuck: live, one jumped in place in a pocket for a quarter of an hour. The alert says which.
- * Pure: the clock and positions are handed in, and lines come back.
+ * Pure: the clock and positions are handed in, and alerts come back as incidents to stamp.
  */
 final class IdleWatch {
 
@@ -83,10 +85,10 @@ final class IdleWatch {
 
     /**
      * {@code soldier} is at {@code position} at {@code now}; {@code resting} whether its squad is
-     * hiding or sleeping. {@code doing} describes what it's at, for the alert. A line when the alert
-     * goes off, or when a soldier alerted moves on.
+     * hiding or sleeping. {@code doing} describes what it's at, for the alert. An alert when it goes
+     * off - its word, the spell, where, what it's at - or when a soldier alerted moves on.
      */
-    synchronized Optional<String> update(String soldier, Position position, long now, boolean resting, Supplier<String> doing) {
+    synchronized Optional<Incident.Note> update(String soldier, Position position, long now, boolean resting, Supplier<String> doing) {
         Spell spell = spells.get(soldier);
         if (resting) {
             spells.remove(soldier);
@@ -95,15 +97,17 @@ final class IdleWatch {
         if (spell == null || Math.hypot(position.x() - spell.anchor().x(), position.z() - spell.anchor().z()) > MOVED_BLOCKS
                 || Math.abs(position.y() - spell.anchor().y()) > MOVED_BLOCKS) {
             spells.put(soldier, new Spell(position, now, false));
-            return spell != null && spell.alarmed()
-                    ? Optional.of(String.format(Locale.ROOT, "%s moving again after %.0f s", soldier, (now - spell.since()) / 1000.0))
-                    : Optional.empty();
+            return spell != null && spell.alarmed() ? Optional.of(alert("moving again", "", position, now - spell.since(), Map.of())) : Optional.empty();
         }
         if (!spell.alarmed() && now - spell.since() >= IDLE_MILLIS) {
             spells.put(soldier, new Spell(spell.anchor(), spell.since(), true));
-            return Optional.of(String.format(Locale.ROOT, "%s %s %.0f s at (%.1f, %.1f, %.1f): %s", soldier, word,
-                    (now - spell.since()) / 1000.0, position.x(), position.y(), position.z(), doing.get()));
+            return Optional.of(alert(word, "", position, now - spell.since(), Map.of("doing", doing.get())));
         }
         return Optional.empty();
+    }
+
+    /** An alert {@code what}, for {@code cause}, at {@code at}, the spell {@code held} long. */
+    static Incident.Note alert(String what, String cause, Position at, long held, Map<String, Object> detail) {
+        return new Incident.Note(Incident.Kind.ALERT, what, cause, Optional.of(at), OptionalDouble.empty(), java.util.List.of(), held, detail);
     }
 }

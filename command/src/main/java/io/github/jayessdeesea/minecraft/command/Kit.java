@@ -90,6 +90,27 @@ public record Kit(Optional<String> weapon, int arrows, int armour, int fallProte
         this(weapon, arrows, armour, fallProtection, logs, stone, 0);
     }
 
+    /**
+     * Each count and flag by its name in snake case - "spare_weapons" - in the record's order, a flag 1 or 0, the weapon
+     * left out: the one home of a kit's columns in the telemetry, read off the record so a count added is a column.
+     */
+    public java.util.Map<String, Integer> counts() {
+        java.util.Map<String, Integer> counts = new java.util.LinkedHashMap<>();
+        for (java.lang.reflect.RecordComponent part : Kit.class.getRecordComponents()) {
+            if (part.getType() == Optional.class) {
+                continue; // the weapon: a name, not a count
+            }
+            try {
+                Object value = part.getAccessor().invoke(this);
+                counts.put(part.getName().replaceAll("([A-Z])", "_$1").toLowerCase(java.util.Locale.ROOT),
+                        value instanceof Boolean flag ? (flag ? 1 : 0) : (Integer) value);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("a kit's " + part.getName() + " can't be read", e);
+            }
+        }
+        return java.util.Collections.unmodifiableMap(counts);
+    }
+
     /** The share of fall damage that gets through, 1 with no protection down to 0.2. */
     public double fallDamageFactor() {
         return 1 - fallProtection / 25.0;

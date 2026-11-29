@@ -179,10 +179,11 @@ This connects four squads of four (`app.Roster`, from `minecraft.roster`): Alpha
 Delta (`Mia`, `Ned`, `Olga`, `Pete`), the first of each its point man, each under its own squad
 leader (standing rules unless `minecraft.squad-leader.decides-with: model`), all under one
 platoon leader (the same, by `minecraft.platoon-leader.decides-with`; `ChainOfCommand`). Offline mode needs no accounts, only names; the dev server's
-`max-players` is 20. The radio net - `[PL -> Alpha] OPORD`, `[Bravo -> squad] FRAGO`, `[Alpha -> PL] CANTCO`, and
-each squad's SITREP every 5 seconds - is echoed in the log as `[Radio]` lines, but only in part: a repeat of the last
-line isn't sent, and a squad's newer order replaces one still queued. The record of each order's life is the force's
-telemetry, `force.order_event`.
+`max-players` is 20. The radio net - `[PL -> Alpha] OPORD`, `[Bravo -> squad] FRAGO`, `[Alpha -> PL] CANTCO` - is
+echoed in the log as `[Radio]` lines, but only in part: a repeat of the last line isn't sent, and a squad's newer order
+replaces one still queued. The record of each order's life is the force's telemetry, `force.order_event`. A squad's
+SITREP isn't on the radio: every 5 seconds its line, `[squad -> Alpha] SITREP - N chunk(s), M entities tracked`, is in
+the log, and each soldier's is a row of `force.status`.
 Orders and CANTCOs also appear in game chat (section 4), spoken by Alice as the radio operator. Soldiers reconnect on their own if a connection dies, and keep trying - every 5 seconds, backing off
 to a minute - while the server is down or restarting. The platoon leader's mission
 starts as `minecraft.platoon-leader.mission` in `application.yml`.
@@ -338,9 +339,7 @@ the newest file (`tail -f`). Every line carries the app's PID, which is how a ru
 (`run-log.sh`); what the JVM itself prints - a crash, a failure before the log is up - is in
 `GARRISON_RUNS/garrison-console.log`.
 
-The log lines to read first: `[Casualty]`, each death with the soldier's last seconds (§ 6); `[Contact]`,
-each contact's hostiles, the soldier's kit and the rule that chose its response (§ 8);
-`[Alert]`, a soldier stuck in place for a minute other than while its squad hides or sleeps (§ 3); `[Idle]`, every ten
+The log lines to read first (deaths, contacts and alerts are rows of the telemetry, below): `[Idle]`, every ten
 minutes the soldier-seconds stood doing nothing past a 10 s pause - under orders, the soldiers' (named), and without
 work while the squad has a task, the chain of command's (by squad; `app.StoodStill`); `[Productivity]`, an errand -
 any routine's spell with a soldier's hands - that walked 40 blocks or more for 3 items or fewer, with where it started
@@ -371,7 +370,13 @@ to the one it had just left (`bot.ActivityTrack`) - is a row of `force.activity`
 missions, the platoon leader's tasks, the squad leaders' FRAGOs and CANTCOs, the soldiers' taskings in their squads'
 registers - a row of `force.order_event`; each decision of the platoon leader's, and each of a squad leader's that
 gives an order or changes its CANTCO - what woke it, what it was shown and chose, the orders it issued - a row of
-`force.decision`; each read with `tools/ops/telemetry.sh`.
+`force.decision`; what befalls a unit a row of `force.incident` - each death with the server's cause and the
+soldier's last seconds (§ 6; `deaths`, and `death-before` for the five minutes before each), each contact's hostiles,
+the soldier's kit and the rule that chose its response (§ 8), damage, each alert - a soldier stuck in place for a
+minute other than while its squad hides or sleeps (§ 3), without work, crowded, an unknown block, a site unreviewed
+(`alerts`, `unknown-blocks`) - each disconnect with the server's reason (`disconnects`), and each fault's life past
+its first stack trace (`faults`); and each soldier's SITREP every 5 s a row of `force.status` (`soldier-status`). Each
+is read with `tools/ops/telemetry.sh`.
 In a squad simulation each event is an `[Event]` line of its scenario's log, its row as JSON.
 
 A soldier rejoins where it last logged out, so a squad that last ran a scenario starts on the
@@ -385,8 +390,8 @@ wake to a night nobody gave it.
 **When a soldier is stuck.** `app`'s `WorldProbeLiveIT` reads the world as one connection sees it.
 With the garrison stopped, `-Dprobe.name=Alice` joins as that soldier, where it last stood; with
 `-Droute=fx,fy,fz,tx,ty,tz` it plans the route both ways, prints the blocks round the start and the
-ground heights between, and ticks a soldier along it, printing where it gets to. A `SITREP` line
-marked `[NO BLOCK DATA HERE]` is a soldier standing where the world model has nothing: it reads
+ground heights between, and ticks a soldier along it, printing where it gets to. A `force.status`
+row with `blocks_known = 0` is a soldier standing where the world model has nothing: it reads
 as solid. `ClockLiveIT` prints the time of day as the app works it out, beside the server's own.
 To choose where a garrison's camp goes (`minecraft.camp`), `-Dcamp.survey=true` scores centres
 within 48 blocks of `site.x`/`site.z` by how much of the 17x17 round each is level ground, the

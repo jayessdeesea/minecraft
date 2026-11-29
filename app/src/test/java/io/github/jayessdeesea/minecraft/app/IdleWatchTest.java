@@ -1,8 +1,10 @@
 package io.github.jayessdeesea.minecraft.app;
 
 import io.github.jayessdeesea.minecraft.command.Position;
+import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -18,10 +20,17 @@ class IdleWatchTest {
 
         assertEquals(Optional.empty(), watch.update("Alice", HERE, 0, false, () -> "Idle"));
         assertEquals(Optional.empty(), watch.update("Alice", new Position(1, 64, 1), 59_000, false, () -> "Idle"), "shuffling isn't moving");
-        String alert = watch.update("Alice", HERE, 60_000, false, () -> "order MoveTo, report InPosition").orElseThrow();
-        assertTrue(alert.startsWith("Alice stationary 60 s at (0.0, 64.0, 0.0): order MoveTo"), alert);
+        Incident.Note alert = watch.update("Alice", HERE, 60_000, false, () -> "order MoveTo, report InPosition").orElseThrow();
+        assertEquals(Incident.Kind.ALERT, alert.kind());
+        assertEquals("stationary", alert.what());
+        assertEquals(60_000, alert.heldMillis());
+        assertEquals(Optional.of(HERE), alert.at());
+        assertEquals(Map.of("doing", "order MoveTo, report InPosition"), alert.detail());
         assertEquals(Optional.empty(), watch.update("Alice", HERE, 200_000, false, () -> "Idle"), "once a spell");
-        assertEquals(Optional.of("Alice moving again after 210 s"), watch.update("Alice", new Position(5, 64, 0), 210_000, false, () -> ""));
+        Incident.Note moved = watch.update("Alice", new Position(5, 64, 0), 210_000, false, () -> "").orElseThrow();
+        assertEquals("moving again", moved.what());
+        assertEquals(210_000, moved.heldMillis(), "the spell");
+        assertEquals(Optional.of(new Position(5, 64, 0)), moved.at());
     }
 
     @Test
@@ -51,5 +60,15 @@ class IdleWatchTest {
         assertEquals(Optional.empty(), watch.update("Bob", HERE, 300_000, true, () -> ""));
         assertEquals(Optional.empty(), watch.update("Bob", HERE, 310_000, false, () -> ""), "the spell starts when it leaves");
         assertTrue(watch.update("Bob", HERE, 370_000, false, () -> "").isPresent());
+    }
+
+    /** Alarmed, then resting: no line for it - the spell is cleared, and the next starts when it leaves. */
+    @Test
+    void restingAfterTheAlertClearsTheSpellSilently() {
+        IdleWatch watch = new IdleWatch();
+        watch.update("Bob", HERE, 0, false, () -> "");
+        assertTrue(watch.update("Bob", HERE, 60_000, false, () -> "").isPresent());
+        assertEquals(Optional.empty(), watch.update("Bob", HERE, 61_000, true, () -> ""));
+        assertEquals(Optional.empty(), watch.update("Bob", new Position(9, 64, 0), 62_000, false, () -> ""), "no moving again: the spell was cleared");
     }
 }

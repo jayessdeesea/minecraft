@@ -1,6 +1,7 @@
 package io.github.jayessdeesea.minecraft.app;
 
 import io.github.jayessdeesea.minecraft.command.Position;
+import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -17,19 +18,27 @@ class CrowdWatchTest {
     @Test
     void twoInOneCellHalfAMinuteAlertOnceThenHaveRoom() {
         CrowdWatch watch = new CrowdWatch();
-        Optional<String> line = Optional.empty();
+        Optional<Incident.Note> note = Optional.empty();
         for (long t = 0; t <= CrowdWatch.CROWD_MILLIS; t += 1_000) {
             Position jiggle = new Position(0.5 + (t % 2_000 == 0 ? 0.1 : -0.1), 16, 0.5);
-            Optional<String> said = watch.update("Alice", jiggle, t, false, Map.of("Bob", HERE), () -> "cutting");
+            Optional<Incident.Note> said = watch.update("Alice", jiggle, t, false, Map.of("Bob", HERE), () -> "cutting");
             if (said.isPresent()) {
-                assertTrue(line.isEmpty(), "once a spell");
-                line = said;
+                assertTrue(note.isEmpty(), "once a spell");
+                note = said;
             }
         }
-        assertTrue(line.orElseThrow().startsWith("Alice crowded 10 s within a body's width of Bob"), line.get());
+        Incident.Note crowded = note.orElseThrow();
+        assertEquals(Incident.Kind.ALERT, crowded.kind());
+        assertEquals("crowded", crowded.what());
+        assertEquals("Bob", crowded.cause(), "the soldier crowding it");
+        assertEquals(10_000, crowded.heldMillis());
+        assertEquals(Map.of("doing", "cutting"), crowded.detail());
         assertTrue(watch.update("Alice", HERE, CrowdWatch.CROWD_MILLIS + 2_000, false, Map.of("Bob", HERE), () -> "").isEmpty());
-        assertEquals("Alice has room again after 12 s",
-                watch.update("Alice", new Position(3.5, 16, 0.5), CrowdWatch.CROWD_MILLIS + 2_000, false, Map.of("Bob", HERE), () -> "").orElseThrow());
+        Incident.Note room = watch.update("Alice", new Position(3.5, 16, 0.5), CrowdWatch.CROWD_MILLIS + 2_000, false, Map.of("Bob", HERE), () -> "")
+                .orElseThrow();
+        assertEquals("room again", room.what());
+        assertEquals(12_000, room.heldMillis(), "the spell");
+        assertEquals(Optional.of(new Position(3.5, 16, 0.5)), room.at());
     }
 
     /** A squad packed into its patrol base is resting, not crowding; nor is one a block above another's head. */

@@ -133,7 +133,7 @@ held its objective at `STEADY` (90% of the day's checks); a site rises at most o
 
 ### Losses priced in (operator, 2026-11-21: win the war, not every battle)
 Deaths a soldier-hour by area are in the dawn scorecard. Left:
-- every `[Casualty]` tagged with its activity, area, hostile, and the soldier's health, armour and kit at contact;
+- every death incident tagged with its activity, area, hostile, and the soldier's health, armour and kit at contact;
 - each area's yield a soldier-hour beside its loss rate, computed and shown to the platoon leader;
 - the combat matrix and squad simulation pricing an activity in a ground before the force takes it on, so a ring is
   taken in when its yield outruns its price and given up when the price outruns the yield. Over-extension is an

@@ -22,7 +22,7 @@ import static io.github.jayessdeesea.minecraft.bot.ContactThresholds.SHOOT_BEYON
  * A soldier's response to the hostiles in contact, pure: which of them it answers first, and what it does about that
  * one - fight, shoot, cover, get clear, or carry on with its order. {@link DeterministicSoldier} gathers the
  * {@link Situation}, answers the {@link Ground}'s questions from the world, and acts on the {@link Choice}; nothing
- * here moves the soldier or reads the world. Each response is what the {@code [Contact]} log line says, so every
+ * here moves the soldier or reads the world. Each response is what a contact incident says, so every
  * combination of weapon, armour, health, hostile and ground has one answer that a table can pin
  * ({@code ContactEvalTest}).
  */
@@ -31,7 +31,7 @@ public final class Contact {
     private Contact() {
     }
 
-    /** What the soldier does about the first hostile in contact, with the words its {@code [Contact]} line says. */
+    /** What the soldier does about the first hostile in contact, with the words its contact incident says. */
     public enum Response {
         /** Fights hand to hand, out of reach, and no walk between them: it can't come either, so it's no fight. */
         NO_WAY("carries on: no way between them on foot"),
@@ -74,7 +74,7 @@ public final class Contact {
             this.said = said;
         }
 
-        /** The response as the {@code [Contact]} line and {@code contactResponse()} say it. */
+        /** The response as a contact incident and {@code contactResponse()} say it. */
         public String said() {
             return said;
         }

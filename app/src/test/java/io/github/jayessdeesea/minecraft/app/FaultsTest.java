@@ -1,9 +1,12 @@
 package io.github.jayessdeesea.minecraft.app;
 
+import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -129,6 +132,85 @@ class FaultsTest {
             assertTrue(alarms.getFirst().contains("3 times now"), alarms.getFirst());
             assertEquals(List.of(), lines.containing("rows - F7 runs again"));
         }
+    }
+
+    /** F8: kept with a journal, a fault's first failure is a row and its stack; its alarms and its recovery are rows alone. */
+    @Test
+    void withAJournalAFaultsLifeIsRowsItsFirstFailureItsStackToo() {
+        List<Incident.Note> rows = new ArrayList<>();
+        Faults journalled = new Faults(() -> now, rows::add);
+        try (LogLines lines = new LogLines(Faults.class)) {
+            now = 0;
+            journalled.failed("Alice's tick", "sig", new IllegalArgumentException("a"));
+            assertEquals(List.of("failed 1 0"), phases(rows), "the first failure, a row");
+            assertEquals(1, lines.containing("Alice's tick failed").size(), "and its stack, as without");
+            assertEquals(Incident.Kind.FAULT, rows.getFirst().kind());
+            assertEquals("Alice's tick", rows.getFirst().what());
+            assertEquals("sig", rows.getFirst().cause());
+            assertEquals(Optional.empty(), rows.getFirst().at());
+            now = 30_000;
+            journalled.failed("Alice's tick", "sig", new IllegalArgumentException("a"));
+            assertEquals(1, rows.size(), "within the minute: nothing");
+            now = 60_000;
+            journalled.failed("Alice's tick", "sig", new IllegalArgumentException("a"));
+            assertEquals(List.of("failed 1 0", "alarm 3 60000"), phases(rows), "a minute on: an alarm, how often and how long");
+            now = 125_000;
+            assertTrue(journalled.untried("Alice's tick"));
+            assertEquals("alarm 3 125000", phases(rows).getLast(), "untried a minute on: still an alarm");
+            now = 130_000;
+            journalled.ran("Alice's tick");
+            assertEquals("recovered 3 130000", phases(rows).getLast());
+            now = 140_000;
+            journalled.failed("Alice's tick", "sig", new IllegalArgumentException("a"));
+            journalled.failed("Alice's tick", "another", new IllegalStateException("b"));
+            assertEquals(List.of("failed 1 0", "failed 1 0"), phases(rows).subList(4, 6), "a new fault, and a new signature: each failed");
+            assertEquals(3, lines.containing("Alice's tick failed").size(), "each with its stack");
+            assertEquals(List.of(), lines.containing("ALARM"), "an alarm is a row, not a line");
+            assertEquals(List.of(), lines.containing("runs again"), "and so is the recovery");
+        }
+    }
+
+    /** F9: the sink's own faults - the store they'd go to may be down - are lines as ever, no rows. */
+    @Test
+    void withNoJournalAlarmsAndRecoveriesAreLines() {
+        try (LogLines lines = new LogLines(Faults.class)) {
+            now = 0;
+            faults.failed("telemetry's flush", "sig", new IllegalArgumentException("a"));
+            now = 60_000;
+            faults.failed("telemetry's flush", "sig", new IllegalArgumentException("a"));
+            faults.ran("telemetry's flush");
+            assertEquals(1, lines.containing("ALARM: telemetry's flush").size());
+            assertEquals(1, lines.containing("telemetry's flush runs again").size());
+        }
+    }
+
+    /** F10: the stack is in the log before the row is written; a row that can't be written is said once, and the task goes on. */
+    @Test
+    void theStackComesFirstAndARowThatCantBeWrittenIsSaidOnce() {
+        try (LogLines lines = new LogLines(Faults.class)) {
+            List<Integer> stacksSeenAtRow = new ArrayList<>();
+            Faults journalled = new Faults(() -> now, n -> {
+                stacksSeenAtRow.add(lines.containing("Alice's tick failed").size());
+                throw new IllegalStateException("the journal refused");
+            });
+            AtomicInteger runs = new AtomicInteger();
+            Runnable tick = journalled.guard("Alice's tick", () -> {
+                runs.incrementAndGet();
+                throw new IllegalArgumentException("bad read");
+            });
+            now = 0;
+            tick.run();
+            now = 60_000;
+            tick.run();
+            assertEquals(2, runs.get(), "a row that can't be written ends nothing");
+            assertEquals(List.of(1, 1), stacksSeenAtRow, "the stack logged before the row was tried");
+            assertEquals(1, lines.containing("Alice's tick failed").size(), "the stack, once");
+            assertEquals(1, lines.containing("couldn't be written").size(), "a row unwritten, said once: " + lines.containing("row"));
+        }
+    }
+
+    private static List<String> phases(List<Incident.Note> rows) {
+        return rows.stream().map(n -> n.detail().get("phase") + " " + n.detail().get("count") + " " + n.heldMillis()).toList();
     }
 
     @Test

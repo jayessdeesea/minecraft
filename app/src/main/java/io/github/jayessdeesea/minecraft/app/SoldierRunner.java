@@ -114,6 +114,7 @@ import io.github.jayessdeesea.minecraft.command.WoodDuties;
 import io.github.jayessdeesea.minecraft.command.DutyOrder;
 import io.github.jayessdeesea.minecraft.command.TimeOfDay;
 import io.github.jayessdeesea.minecraft.command.WorkOrders;
+import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
 import io.github.jayessdeesea.minecraft.protocol.ChatMessage;
 import io.github.jayessdeesea.minecraft.protocol.HealthUpdate;
 import io.github.jayessdeesea.minecraft.protocol.InventoryUpdate;
@@ -150,7 +151,6 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -178,7 +178,7 @@ import java.util.stream.Stream;
  * <p>The squad's {@link SquadOrder} comes from the {@link ChainOfCommand} (platoon leader and squad
  * leader, both LLM-backed). Every second the squad loop hands the squad's SITREPs up to it and
  * re-derives each soldier's slot from the standing order and where the point man actually is; every
- * few seconds it logs the squad's SITREPs.
+ * 5 seconds each soldier's SITREP is a status row of the telemetry, and the squad's a line of the log.
  *
  * <p>Who connects, and in which squad, is the {@link Roster}. Each squad has its own formation,
  * link-up and pace control; the world model is shared by all of them.
@@ -1161,8 +1161,6 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
     private final Map<String, Integer> nightBelow = new ConcurrentHashMap<>();
     /** Each soldier's last seconds, read out when it dies. */
     private final Map<String, FlightRecorder> recorders = new ConcurrentHashMap<>();
-    /** Deaths since the app started, by the server's death message key: what kills soldiers most. */
-    private final Map<String, Integer> casualties = new ConcurrentSkipListMap<>();
     /** The staircase a soldier cuts, for the one soldier of a MINE squad cutting it - squad loop writes, tick reads. */
     private final Map<String, Staircase> cutting = new ConcurrentHashMap<>();
     /** Each soldier of a MINE squad, which wants a pickaxe for it - squad loop writes, tick reads. */
@@ -1264,8 +1262,8 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
     /** The clock and threads the soldiers run on. */
     private Clockwork clockwork;
     private Connector connector;
-    /** Every periodic task's faults: none dies of one. Read off whichever clock is set. */
-    private final Faults faults = new Faults(() -> clockwork.millis());
+    /** Every periodic task's faults: none dies of one, each one's life an incident. Read off whichever clock is set. */
+    private final Faults faults = new Faults(() -> clockwork.millis(), n -> SoldierRunner.this.chainOfCommand.journal().incident(clockwork.millis(), Echelon.PLATOON, "", "", n));
 
     /** Runs on {@code clockwork}'s time and threads, connecting through {@code connector}: a simulation's. */
     SoldierRunner simulated(Clockwork clockwork, Connector connector) {
@@ -1277,8 +1275,8 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
     private final ChunkCache chunkCache = new ChunkCache();
     private final EntityTracker entityTracker = new EntityTracker();
     private final WorldModel world = new WorldModel(chunkCache, entityTracker);
-    /** The ground to flatten's dig, scanned once a second for every squad (SiteClears). */
-    private final SiteClears siteClears = new SiteClears(world, () -> clockwork.millis());
+    /** The ground to flatten's dig, scanned once a second for every squad (SiteClears); an unknown block in it alerted. */
+    private final SiteClears siteClears = new SiteClears(world, () -> clockwork.millis(), n -> SoldierRunner.this.chainOfCommand.journal().incident(clockwork.millis(), Echelon.SQUAD, "", "", n));
     /** The keep cutters' tree felling (TreeFelling). */
     private final TreeFelling trees = new TreeFelling(world, () -> clockwork.millis());
     /** The keep's wood party and where it cuts (KeepWood): built in the constructor, once the chain of command is set. */
@@ -5621,11 +5619,10 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             if (squad.isEmpty()) {
                 continue;
             }
-            // Ground the world model has no data for reads as solid: a soldier standing in it can go nowhere.
-            String sitrep = GarrisonStatus.sitrep(squad.stream().map(DeterministicSoldier::status).toList(), status -> chunkCache.stateIdAt((int) Math.floor(status.position().x()),
-                    (int) Math.floor(status.position().y()), (int) Math.floor(status.position().z())).isPresent());
-            LOG.info("[squad -> {}] SITREP - {} chunk(s), {} entities tracked:{}",
-                    squadDefinition.name(), chunkCache.loadedChunkCount(), entityTracker.trackedEntityCount(), sitrep);
+            // Each soldier's a status row, whether the world model has blocks where it stands: ground with none reads solid, and goes nowhere.
+            squad.stream().map(DeterministicSoldier::status).forEach(st -> state(st.name()).ifPresent(s -> s.status(chainOfCommand.journal(), clockwork.millis(), st,
+                    chunkCache.stateIdAt((int) Math.floor(st.position().x()), (int) Math.floor(st.position().y()), (int) Math.floor(st.position().z())).isPresent())));
+            LOG.info("[squad -> {}] SITREP - {} chunk(s), {} entities tracked", squadDefinition.name(), chunkCache.loadedChunkCount(), entityTracker.trackedEntityCount());
         }
     }
 
@@ -5841,7 +5838,8 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                 entity -> entityTracker.spawn(entity.entityId(), entity.uuid(), entity.typeId(), entity.x(), entity.y(), entity.z(), name),
                 move -> entityTracker.move(move.entityId(), move.x(), move.y(), move.z()),
                 ids -> entityTracker.remove(ids, name), health -> {
-                    lastHealth.set(health);
+                    HealthUpdate was = lastHealth.getAndSet(health);
+                    state(name).ifPresent(s -> s.heard(chainOfCommand.journal(), clockwork.millis(), Optional.ofNullable(was), health)); // a blow, damage
                     DeterministicSoldier soldier = activeSoldier.get();
                     if (soldier != null) {
                         soldier.reportHealth(health.health(), health.food());
@@ -5850,7 +5848,6 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                     // no reason to stay dead - respawn immediately. The server then teleports it and
                     // sends a Player Position, which arrives above as a correction.
                     if (health.health() <= 0) {
-                        LOG.warn("{} is dead - respawning", name);
                         // What it saw goes with it: the server sends what it sees from where it
                         // respawns, and never unloads what it saw before. Kept on its word, a chunk
                         // nobody saw any more missed every change made there.
@@ -5935,16 +5932,14 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                         chainOfCommand.journal().heard(time.gameTime());
                     }
                 }, death -> {
-                    LOG.warn("[Casualty] {}", recorders.computeIfAbsent(name, n -> new FlightRecorder()).casualty(name, death));
-                    String cause = death.contains("[") ? death.substring(0, death.indexOf('[')) : death;
-                    casualties.merge(cause, 1, Integer::sum);
+                    state(name).ifPresent(s -> s.died(chainOfCommand.journal(), clockwork.millis(), death, recorders.computeIfAbsent(name, n -> new FlightRecorder()).casualty()));
+                    String cause = io.github.jayessdeesea.minecraft.command.telemetry.Incident.key(death);
                     Optional.ofNullable(activeSoldiers.get(name)).ifPresent(s -> dangerAreas.killed(s.status().position(), clockwork.millis()));
                     Optional.ofNullable(activeSoldiers.get(name)).ifPresent(s -> worldRecords.recordDeath(chunkCache::stateIdAt, s.status(), clockwork.millis())); // a death's ground, its eval
                     afterActionReview.death(name, cause);
                     afterActionReview.commands.casualty(squadTask(unitOf(name, definition.squad())), Optional.ofNullable(activeSoldiers.get(name))
                             .map(s -> s.status().order().getClass().getSimpleName()).orElse("none"), Optional.ofNullable(activeSoldiers.get(name))
                             .map(s -> CampGround.area(s.status().position(), chainOfCommand.foothold().map(Foothold::camp), WALL_RADIUS)).orElse(null));
-                    LOG.warn("[Casualty] since the app started: {}", casualties);
                 }, cause -> onDisconnected(definition, activeScheduler, cause)));
         joined.thenAccept(sessionReady::complete);
         joined.thenAcceptBoth(firstPosition, (session, spawn) -> {
@@ -6018,7 +6013,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             });
         }
         activeSoldiers.put(name, soldier);
-        SoldierState state = new SoldierState(name);
+        SoldierState state = new SoldierState(name, definition.squad());
         soldierStates.put(name, state);
         chatLines.put(name, session::sendChatCommand);
         SupplyRun run = new SupplyRun(name, session, inventory, () -> {
@@ -6905,7 +6900,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                 gatherFoundNothing.put(name, clockwork.millis());
             }
             hands.ifPresentOrElse(h -> handsHeld.put(name, h), () -> handsHeld.remove(name));
-            state.observe(chainOfCommand.journal(), clockwork.millis(), definition.squad(), status, hands);
+            state.observe(chainOfCommand.journal(), clockwork.millis(), status, hands, soldier.takeContacts());
             // Stand-to: hands free, the soldier wears the best armour it carries and holds its best
             // weapon - not the seeds or the dirt its last job left in its hand.
             if (hands.isEmpty() && standTo.merge(name, -1, Integer::sum) <= 0) {
@@ -6944,16 +6939,16 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                         + (status.order() instanceof Order.MoveTo m ? ", model blocks there " + modelBlocks(m) : "")
                         + ", squad's task " + objectiveOf(unitOf(name, definition.squad()))
                         .map(o -> OrderTrace.taskName(o.task()) + " at " + o.location()).orElse("none"))
-                        .ifPresent(line -> {
-                            LOG.warn("[Alert] {}", line);
-                            if (line.contains("stationary")) {
+                        .ifPresent(alert -> {
+                            state.incident(chainOfCommand.journal(), clockwork.millis(), alert);
+                            if (alert.what().equals("stationary")) {
                                 afterActionReview.idle(name);
                                 worldRecords.record(chunkCache::stateIdAt, status, clockwork.millis()); // ground and case for the simulation
                             }
                         });
                 // And holding where sent by day with work to be had: without work, the squad leader's to give it.
                 withoutWork.update(name, status.position(), clockwork.millis(), !IdleWatch.withoutWork(resting, objectiveOf(unitOf(name, definition.squad())), below != null),
-                        () -> "order " + status.order() + ", report " + status.report()).ifPresent(line -> LOG.warn("[Alert] {}", line));
+                        () -> "order " + status.order() + ", report " + status.report()).ifPresent(alert -> state.incident(chainOfCommand.journal(), clockwork.millis(), alert));
                 afterActionReview.stoodStill.second(name, unitOf(name, definition.squad()), hands.isEmpty() && !(status.report() instanceof Report.InContact)
                         ? idleWatch.stillFor(name, clockwork.millis()) : 0, withoutWork.stillFor(name, clockwork.millis()), clockwork.millis())
                         .ifPresent(line -> LOG.info("[Idle] {}", line)); // stood doing nothing: the soldier's, or its chain of command's
@@ -6965,7 +6960,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                 if (!everyone.isEmpty()) {
                     crowdWatch.update(name, status.position(), clockwork.millis(), resting, everyone,
                                     () -> "report " + status.report() + ", order " + status.order() + ", hands " + hands.map(Enum::name).orElse("free"))
-                            .ifPresent(line -> LOG.warn("[Alert] {}", line));
+                            .ifPresent(alert -> state.incident(chainOfCommand.journal(), clockwork.millis(), alert));
                 }
                 Optional<String> nearest = world.nearbyHostiles(status.position(), RECORDED_HOSTILE_RADIUS).stream()
                         .min(Comparator.comparingDouble(h -> distance(h.position(), status.position())))
@@ -7330,7 +7325,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
     private void onDisconnected(SoldierDefinition definition, AtomicReference<ScheduledExecutorService> activeScheduler, Throwable cause) {
         String name = definition.name();
         activeSoldiers.remove(name);
-        soldierStates.remove(name);
+        SoldierState gone = soldierStates.remove(name);
         ScheduledExecutorService scheduler = activeScheduler.get();
         if (scheduler != null) {
             scheduler.shutdownNow();
@@ -7339,7 +7334,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
         if (stopping) {
             return;
         }
-        LOG.warn("{} disconnected unexpectedly ({}) - reconnecting", name, cause.getMessage());
+        SoldierState.disconnected(chainOfCommand.journal(), clockwork.millis(), Optional.ofNullable(gone), name, definition.squad(), cause); // reconnecting
         // The new connection re-receives Add Entity for everything in view; drop this one's stale view.
         entityTracker.removeOwner(name);
         chunkCache.removeOwner(name);

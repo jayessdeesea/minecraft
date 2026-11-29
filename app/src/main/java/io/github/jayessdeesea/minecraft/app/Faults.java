@@ -1,12 +1,16 @@
 package io.github.jayessdeesea.minecraft.app;
 
+import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 /**
@@ -15,7 +19,8 @@ import java.util.function.LongSupplier;
  * midnight on one bad read, and for seven hours the soldiers worked their last orders with no squad
  * leader or platoon leader. So each tick runs guarded: an exception is logged with its stack trace the
  * first time, counted after that and summed up once a {@link #SUMMARY_MILLIS}, its recovery said,
- * and every fault is in the dawn review. The next tick starts again from the world and the chain
+ * and every fault is in the dawn review; kept with the force's journal, the first failure is an incident row as well,
+ * and the alarms and the recovery are rows, not lines. The next tick starts again from the world and the chain
  * of command as they stand, so nothing half-done is carried over. An {@link Error} - the VM itself
  * failing - is not caught.
  */
@@ -27,6 +32,8 @@ final class Faults {
     static final long SUMMARY_MILLIS = 60_000;
 
     private final LongSupplier clock;
+    /** Where a fault's life goes as rows - its first failure, alarms and recovery - if anywhere: else its alarms and recovery are lines. */
+    private final Optional<Consumer<Incident.Note>> said;
     /** By task: the fault it's in now, if any. */
     private final Map<String, Fault> current = new ConcurrentHashMap<>();
     /** By task and fault: how many times since the last review. */
@@ -34,17 +41,50 @@ final class Faults {
 
     private static final class Fault {
         final String signature;
+        final long since;
         int count = 1;
         long summarisedAt;
 
         Fault(String signature, long now) {
             this.signature = signature;
+            this.since = now;
             this.summarisedAt = now;
         }
     }
 
+    /** Its faults said in the log alone: the sink's own - the store they'd be rows of may be down - and a test's. */
     Faults(LongSupplier clock) {
         this.clock = clock;
+        this.said = Optional.empty();
+    }
+
+    /** Its faults' lives rows to {@code said} - the first failure its stack in the log as well; alarms and recovery rows alone. */
+    Faults(LongSupplier clock, Consumer<Incident.Note> said) {
+        this.clock = clock;
+        this.said = Optional.of(said);
+    }
+
+    /** Whether a row that couldn't be written has been said: once a run, as the fault it would have recorded is still guarded. */
+    private final java.util.concurrent.atomic.AtomicBoolean unwrittenSaid = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
+     * {@code what}'s fault {@code fault} at {@code phase}, as a row - if its rows go anywhere. Whether they do. A row that
+     * can't be written ends nothing: the task is still guarded, and that is said once.
+     */
+    private boolean row(String what, Fault fault, String phase, long now) {
+        if (said.isEmpty()) {
+            return false;
+        }
+        try {
+            said.get().accept(new Incident.Note(Incident.Kind.FAULT, what, fault.signature, Optional.empty(), OptionalDouble.empty(), List.of(),
+                    now - fault.since, Map.of("phase", phase, "count", fault.count)));
+            return true;
+        } catch (RuntimeException e) {
+            if (!unwrittenSaid.getAndSet(true)) {
+                LOG.error("[Fault] a fault's row couldn't be written - its faults go on guarded, and this is said once: {}", e.toString(), e);
+            }
+            return false;
+        }
     }
 
     /** {@code task}, guarded: it can fail on any tick and still run the next. */
@@ -66,7 +106,7 @@ final class Faults {
     /** {@code what} ran through, for a task that catches its own failure and says so with {@link #failed}: its recovery is said. */
     void ran(String what) {
         Fault ended = current.remove(what);
-        if (ended != null) {
+        if (ended != null && !row(what, ended, "recovered", clock.getAsLong())) {
             LOG.info("[Fault] {} runs again, after failing {} times: {}", what, ended.count, ended.signature);
         }
     }
@@ -88,8 +128,10 @@ final class Faults {
         tally.merge(what + " - " + signature, 1, Integer::sum);
         Fault fault = current.get(what);
         if (fault == null || !fault.signature.equals(signature)) {
-            current.put(what, new Fault(signature, now));
+            Fault first = new Fault(signature, now);
+            current.put(what, first);
             LOG.error("[Fault] {} failed - it carries on next tick: {}", what, e.toString(), e);
+            row(what, first, "failed", now); // after the stack: a row that can't be written loses nothing of it
             return;
         }
         fault.count++;
@@ -113,7 +155,9 @@ final class Faults {
         if (now - fault.summarisedAt < SUMMARY_MILLIS) {
             return false;
         }
-        LOG.error("[Fault] ALARM: {} still failing, {} times now: {}", what, fault.count, fault.signature);
+        if (!row(what, fault, "alarm", now)) {
+            LOG.error("[Fault] ALARM: {} still failing, {} times now: {}", what, fault.count, fault.signature);
+        }
         fault.summarisedAt = now;
         return true;
     }

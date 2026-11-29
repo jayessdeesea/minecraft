@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prints one run's lines of the garrison's log: the hourly files from the hour the run started to the hour the next one
 # did ($S/logs, UTC), kept to the lines of its process - each line carries its PID. A line carried on over several - a
-# SITREP's soldiers, a stack trace - gives its first only. The runs are deploy.sh's ledger, $S/runs.log: a line a run,
+# stack trace - gives its first only. The runs are deploy.sh's ledger, $S/runs.log: a line a run,
 # "<name> <started, UTC> <commit> <PID>".
 # Usage: run-log.sh [run-name, default the last]
 S="${GARRISON_RUNS:-C:/mc-state/garrison}"; R="$S/runs.log"

@@ -10,7 +10,6 @@ import io.github.jayessdeesea.minecraft.command.TaskRegister;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.function.Predicate;
 
 /**
  * The garrison at one moment, for the operator to watch: each squad's objective, and each of its soldiers present -
@@ -89,21 +88,5 @@ record GarrisonStatus(long at, List<Squad> squads, java.util.Map<String, Integer
     static String inWords(Order order) {
         return order instanceof Order.MoveTo to ? String.format(Locale.ROOT, "MoveTo (%.0f, %.0f, %.0f)", to.x(), to.y(), to.z())
                 : order.getClass().getSimpleName();
-    }
-
-    /**
-     * A squad's SITREP for the log, a line a soldier: where it is, its report and its condition - and whether the
-     * world model has any block data there, since ground it has none for reads as solid and a soldier in it can go
-     * nowhere.
-     */
-    static String sitrep(List<SoldierStatus> statuses, Predicate<SoldierStatus> blocksKnownAt) {
-        StringBuilder sitrep = new StringBuilder();
-        for (SoldierStatus status : statuses) {
-            sitrep.append(String.format(Locale.ROOT, "%n  %s at (%.1f, %.1f, %.1f)%s: %s %s",
-                    status.name(), status.position().x(), status.position().y(), status.position().z(),
-                    blocksKnownAt.test(status) ? "" : " [NO BLOCK DATA HERE]", status.report(),
-                    status.condition().map(Object::toString).orElse("(condition not reported)")));
-        }
-        return sitrep.toString();
     }
 }

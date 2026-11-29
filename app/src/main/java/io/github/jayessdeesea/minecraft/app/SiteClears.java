@@ -9,6 +9,8 @@ import io.github.jayessdeesea.minecraft.command.Cell;
 import io.github.jayessdeesea.minecraft.command.Flatten;
 import io.github.jayessdeesea.minecraft.command.FlattenPlan;
 import io.github.jayessdeesea.minecraft.command.Keep;
+import io.github.jayessdeesea.minecraft.command.Position;
+import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -19,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 /**
@@ -44,9 +47,13 @@ final class SiteClears {
     /** Those alerted, once each. */
     private final Set<BlockPos> alerted = new HashSet<>();
 
-    SiteClears(WorldView world, LongSupplier clock) {
+    /** Where an unknown block's alert goes, to be stamped. */
+    private final Consumer<Incident.Note> alerts;
+
+    SiteClears(WorldView world, LongSupplier clock, Consumer<Incident.Note> alerts) {
         this.world = world;
         this.clock = clock;
+        this.alerts = alerts;
     }
 
     /**
@@ -95,9 +102,10 @@ final class SiteClears {
         }
         water = List.copyOf(waters);
         synchronized (alerted) {
-            // Said once each, by name, so the block tables are put right from the log (operator, 2026-11-22).
-            unknowns.stream().filter(alerted::add).forEach(c -> LOG.warn("[Alert] unknown block {} at {} in the dig: no break time known - left, "
-                    + "and said up; the block tables want it", world.describeAt(c.x(), c.y(), c.z()), c));
+            // Alerted once each, by name, so the block tables are put right from the store (operator, 2026-11-22): no break time
+            // known - left, and said up.
+            unknowns.stream().filter(alerted::add).forEach(c -> alerts.accept(IdleWatch.alert("unknown block", world.describeAt(c.x(), c.y(), c.z()),
+                    new Position(c.x(), c.y(), c.z()), 0, Map.of())));
         }
         List<BlockPos> scanned = List.copyOf(cells);
         synchronized (scans) {

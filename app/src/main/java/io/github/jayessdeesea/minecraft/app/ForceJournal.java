@@ -4,6 +4,7 @@ import io.github.jayessdeesea.minecraft.command.TimeOfDay;
 import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
 import io.github.jayessdeesea.minecraft.command.telemetry.EventSink;
 import io.github.jayessdeesea.minecraft.command.telemetry.ForceEvent;
+import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
 
@@ -60,6 +61,11 @@ final class ForceJournal {
     /** {@code event}, to the sink. */
     void record(ForceEvent event) {
         sink.accept(event);
+    }
+
+    /** What befell {@code unit} of {@code squad} at {@code ts}, as its maker noted it, stamped under no named order and recorded. */
+    void incident(long ts, Echelon echelon, String unit, String squad, Incident.Note note) {
+        record(new Incident(stamp(ts, echelon, unit, squad), note));
     }
 
     /** The sink's faults since the dawn review last asked (EventSink#faults). */

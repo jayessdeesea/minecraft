@@ -46,22 +46,22 @@ as they are.
 - **No spool:** a batch the store doesn't take is lost and counted. Retention starts at seven days.
 
 ## What's built and what's left
-The store, its sink, `activity`, `order_event` - with the order ids and the task register's typed changes - and
-`decision` are built, and `[State]`, `[Register]`, `[Verify]`, the OPORD, FRAGO and squad CANTCO lines, and the
-platoon leader's wakes, holds and discarding lines are out of the log (docs/architecture.md, Telemetry).
-Designs for what's left are kept under `C:/mc-state/garrison/telemetry-handoff/` until each lands.
+The store, its sink, `activity`, `order_event` - with the order ids and the task register's typed changes -
+`decision`, `incident` and `status` are built, and `[State]`, `[Register]`, `[Verify]`, the OPORD, FRAGO and squad
+CANTCO lines, the platoon leader's wakes, holds and discarding lines, `[Contact]`, `[Casualty]`, `[Alert]`, the
+disconnect line, a fault's alarms and recovery, and the SITREP's per-soldier lines are out of the log
+(docs/architecture.md, Telemetry). Designs for what's left are kept under `C:/mc-state/garrison/telemetry-handoff/`
+until each lands.
 
 The tables split by the shape of the fact, the echelon a column, so "the orders before a soldier went idle" is one
 join, not a union:
 
 | Table | Shape | Holds | Step |
 |---|---|---|---|
-| `act` | point | a block dug or placed with its tool, an item taken, crafted or eaten, an attack | 2 |
-| `incident` | point | a death and its cause, a contact, damage, an alert, a disconnect, a fault | 2 |
-| `status` | point, every 5 s | each soldier's SITREP status | 2 |
+| `act` | point | a block dug or placed with its tool, an item taken, crafted or eaten, an attack | 1 |
 
-1. `act`, `incident` and `status`: `[Dig]`, `[Place]`, `[Contact]`, `[Casualty]`, `[Alert]`, the disconnect line and
-   the SITREP's per-soldier lines out.
+1. `act`: `[Dig]`, `[Place]` and the other action lines out.
+   `bot.OffTheLip`'s `[Contact]` and `[Alert]` lines (it landed after the design) become incidents with it.
 2. **The operator's views and queries** (the watch's assertions are backlog/watches.md's): a per-unit, per-minute
    count of orders received (`SummingMergeTree`) for "more than x in y", the operator's three questions and the four
    below as SQL files under `tools/ops/telemetry/`;
@@ -92,7 +92,8 @@ Out of this item: the `[Mission]` lines and a mission's lifecycle, whose id belo
 ## Proven
 1. proven: `TelemetryLiveIT` against a scratch store (schema applied, rows round-tripped, every query run);
    `ActivityEventsSimulationTest`, `FarmMissionSimulationTest`, `DecisionPaceTest` (activity, order_event,
-   decision in a simulation's sink) | not proven for `incident`, `status`, `act` until they land.
+   decision, incident and status in a simulation's sink, a death and its five minutes before) | not proven for
+   `act` until it lands.
 2. not proven: the queries over a day's live run - after the next deploy.
 3. not proven: the log's size - measured a day after each step lands.
 4. not proven: the live check reading the queries - round-report.sh and soldier.sh read them; a live check hasn't.
@@ -116,4 +117,5 @@ Out of this item: the `[Mission]` lines and a mission's lifecycle, whose id belo
   max"; "Yes, add status".
 - 2026-11-28: landed `cf9382f5` (the store, the sink, `activity`), after two bounces on docs/test-map.md; `6293e874`
   (the operator's orders out of ChainOfCommand, room for the order events); `93612fe7` (`order_event`).
-- 2026-11-29: `decision` submitted.
+- 2026-11-29: landed `3581fc49` (`decision`); `incident` and `status` submitted - the simulated server now sends a death
+  before health 0, as the real one does, so simulations see their deaths.

@@ -246,8 +246,8 @@ the squads stand (`command.ReviewOrders`, at each decision, after the missions' 
   up, said as an outcome missed, and dealt to another squad - not back to the one that gave it up for a day after, and
   never once it has given it up twice: a third try would be the same as the two before. A review dropped - its squad
   held or gone, its chunk given again - is said. A chunk gone past four days with no review ordered - nobody near it,
-  each squad near held or given it up, whatever the cause - is an alert, once a day (`[Alert] ... unreviewed ... past
-  four days`). A review past its day is given up though its squad is held by then.
+  each squad near held or given it up, whatever the cause - is an alert, once a day (an `unreviewed` incident, the site
+  its cause). A review past its day is given up though its squad is held by then.
   None is dealt before the first measure after a start: nothing is known yet of when.
 - **Made when its squad stands at the chunk** - a soldier of it within four blocks, and within eight of its level, not
   down a shaft under it; a tree farm's review is walked to at its corner, its centre's ground being the canopy - and the

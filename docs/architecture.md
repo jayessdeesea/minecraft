@@ -127,7 +127,7 @@ in as an argument, never held as ambient/global state. This is deliberate, not i
   step: the report and the routine with the hands change many times within one task, and are kept beside it. Each
   soldier's tick reads its activity off its report and the task the squad's register has it on.
   `bot.ActivityTrack` counts the changes and the returns - back within ten seconds to the activity just left; each
-  span - closed at a change, and at least every minute (`ActivityTrack.span`) - is an `activity` row in the force's
+  span - closed at a change, at a death, and at least every minute (`ActivityTrack.spans`) - is an `activity` row in the force's
   telemetry (below), live in the store and in a squad simulation in its own sink. The activity names what was decided; it doesn't
   decide yet (backlog/soldier-state-machine.md). A soldier's state between ticks is `app.SoldierState`, built with its
   connection, so a reconnect starts it empty.
@@ -163,8 +163,8 @@ never supposed to creep in.
 ## Telemetry
 
 The events are values of `command.telemetry`. `bot` decides when a span of a soldier's activity closes
-(`bot.ActivityTrack.span`); the shell builds the event from it (`app.SoldierState` builds the `Activity`, `app.OrderEvents`
-each `OrderEvent` and `Decision`) and hands it
+(`bot.ActivityTrack.spans`); the shell builds the event from it (`app.SoldierState` builds the `Activity`, the
+`Incident` and the `Status`, `app.OrderEvents` each `OrderEvent` and `Decision`) and hands it
 to the force's journal (`app.ForceJournal`, one a chain of command), which stamps it - the time, the world's ticks,
 the echelon, unit and squad - and gives it to one sink, injected as `forceEvents` (`app.Telemetry`): ClickHouse in the
 garrison (`app.ClickHouseSink`, by `minecraft.telemetry.store`), memory in a test, each its own. A squad simulation's
@@ -203,6 +203,18 @@ force reads the store to decide. A fact that is an event is not a log line.
   (`command.TaskRegister`'s changes), is taken off with a detachment stood down, and is interrupted when a fight or a
   recovery takes the soldier off it. An order
   given over the radio is still said there; what the order does after is a row, not a line of the log.
+- **What befalls a unit is `incident`** (`command.telemetry.Incident`): a death with the server's cause, its killer
+  and the flight recorder's last seconds - the span of activity open then closed at it, `ended_by = 'death'`; a contact
+  begun, changed or over, or a hurt with nothing in contact, with its hostiles, the soldier's kit and the rule that
+  chose the response (`bot.ContactLog`, taken by the soldier's tick); damage; an alert - stood still, without work,
+  crowded, an unknown block, a site unreviewed; a disconnect with its reason; a fault - its first with the stack in the
+  log as well, its alarms and recovery rows only. The sink's own faults stay in the log: the store they're about may be
+  down. Whatever saw it makes a note of it, nothing of whose or when; the shell stamps it - a soldier's by its state
+  (`app.SoldierState`), the rest by the journal.
+- **A soldier's SITREP is `status`** (`command.telemetry.Status`), a row every 5 s - where it stands and whether the
+  world model has blocks there, its report and order, health, food, deaths, weapon and kit counts (`Kit.counts`), what
+  it carries, its activity - under the tasking it reports to. The squad's SITREP line stays in the log, without its
+  soldiers.
 - **A decision is `decision`** (`command.telemetry.Decision`): a row each time the platoon leader decides - its
   trigger the causes that woke it, discarded when the mission changed while it decided (an operator's order, or an
   escort ended), under the operator's order it was asked under - and when a squad leader gives an order or its CANTCO

@@ -57,7 +57,10 @@ class PhaseGuardrailsTest {
         assertFalse(IdleWatch.withoutWork(true, Optional.empty(), false));
         IdleWatch watch = new IdleWatch("without work");
         assertEquals(Optional.empty(), watch.update("Alice", new Position(0, 64, 0), 0, false, () -> ""));
-        assertTrue(watch.update("Alice", new Position(0, 64, 0), IdleWatch.IDLE_MILLIS, false, () -> "order Idle").orElseThrow()
-                .startsWith("Alice without work 60 s"));
+        io.github.jayessdeesea.minecraft.command.telemetry.Incident.Note alert = watch.update("Alice", new Position(0, 64, 0), IdleWatch.IDLE_MILLIS, false,
+                () -> "order Idle").orElseThrow();
+        assertEquals("without work", alert.what());
+        assertEquals(IdleWatch.IDLE_MILLIS, alert.heldMillis());
+        assertEquals("order Idle", alert.detail().get("doing"));
     }
 }

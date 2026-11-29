@@ -25,7 +25,7 @@ class FarmMissionsTest {
     @Test
     void theLatestFarmForAChunkIsTheOneWorked() {
         Registers registers = new Registers(state.resolve("registers"));
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         missions.keptIn(new ObjectiveBook(() -> registers));
 
         missions.give(new FarmMission(1, 3, 67), 1_000);
@@ -56,7 +56,7 @@ class FarmMissionsTest {
             registers.add(new ObjectiveRecord(0, right.name(), step.index(), step.task(), 1, 3, java.util.Optional.empty(),
                     step.index() == 0 ? ObjectiveRecord.State.DONE : ObjectiveRecord.State.PLANNED, 0, java.util.Optional.empty()));
         }
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         missions.keptIn(new ObjectiveBook(() -> registers));
         io.github.jayessdeesea.minecraft.bot.world.WorldView hill = new io.github.jayessdeesea.minecraft.bot.world.WorldView() {
             @Override
@@ -90,7 +90,7 @@ class FarmMissionsTest {
     void aCancelledMissionIsClosedAndTheNextWorked() {
         Registers registers = new Registers(state.resolve("registers"));
         List<String> woken = new java.util.ArrayList<>();
-        FarmMissions missions = new FarmMissions(woken::add);
+        FarmMissions missions = new FarmMissions(woken::add, alert -> { });
         missions.keptIn(new ObjectiveBook(() -> registers));
         missions.give(FarmMission.atSeaLevel(1, 3), 1_000);
         missions.give(FarmMission.atSeaLevel(2, 3), 1_000);
@@ -118,7 +118,7 @@ class FarmMissionsTest {
             registers.add(new ObjectiveRecord(0, wheat.name(), step.index(), step.task(), 1, 3, java.util.Optional.empty(),
                     step.index() == 0 ? ObjectiveRecord.State.DONE : ObjectiveRecord.State.PLANNED, 0, java.util.Optional.empty()));
         }
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         missions.keptIn(new ObjectiveBook(() -> registers));
 
         missions.give(trees, 1_000);
@@ -161,7 +161,7 @@ class FarmMissionsTest {
             registers.add(new ObjectiveRecord(0, wheat.name(), step.index(), step.task(), 1, 3, java.util.Optional.empty(),
                     step.index() == 0 ? ObjectiveRecord.State.DONE : ObjectiveRecord.State.PLANNED, 0, java.util.Optional.empty()));
         }
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         missions.keptIn(new ObjectiveBook(() -> registers));
         missions.give(trees, 1_000);
 
@@ -185,7 +185,7 @@ class FarmMissionsTest {
             registers.add(new ObjectiveRecord(0, wheat.name(), step.index(), step.task(), 1, 3, java.util.Optional.empty(),
                     step.index() < 2 ? ObjectiveRecord.State.DONE : ObjectiveRecord.State.PLANNED, 0, java.util.Optional.empty()));
         }
-        FarmMissions restarted = new FarmMissions(cause -> { });
+        FarmMissions restarted = new FarmMissions(cause -> { }, alert -> { });
         restarted.keptIn(new ObjectiveBook(() -> registers));
 
         // The floor at 62, and the template's dirt laid over it at 63 in the chunk: over the flatten's level.
@@ -220,7 +220,7 @@ class FarmMissionsTest {
             registers.add(new ObjectiveRecord(0, trees.name(), step.index(), step.task(), 1, 4, java.util.Optional.empty(),
                     ObjectiveRecord.State.DONE, 0, java.util.Optional.empty()));
         }
-        FarmMissions restarted = new FarmMissions(cause -> { });
+        FarmMissions restarted = new FarmMissions(cause -> { }, alert -> { });
         restarted.keptIn(new ObjectiveBook(() -> registers));
         CampTrees campTrees = new CampTrees();
 
@@ -323,7 +323,7 @@ class FarmMissionsTest {
             registers.add(new ObjectiveRecord(0, shaft.name(), step.index(), step.task(), 2, 4, java.util.Optional.empty(),
                     step.index() < 4 ? ObjectiveRecord.State.DONE : ObjectiveRecord.State.PLANNED, 0, java.util.Optional.empty()));
         }
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         missions.keptIn(new ObjectiveBook(() -> registers));
         // Its head standing, each fixture in its cell - but one chest, at first.
         java.util.Set<io.github.jayessdeesea.minecraft.bot.nav.BlockPos> head = new java.util.HashSet<>();
@@ -383,7 +383,7 @@ class FarmMissionsTest {
             registers.add(new ObjectiveRecord(0, shaft.name(), step.index(), step.task(), 2, 4, java.util.Optional.of("Charlie"),
                     step.index() < 4 ? ObjectiveRecord.State.DONE : ObjectiveRecord.State.UNDER_WAY, 0, java.util.Optional.empty()));
         }
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         missions.keptIn(new ObjectiveBook(() -> registers));
         assertEquals(List.of(FarmMission.Kind.MINE), missions.worked().stream().map(e -> e.getValue().kind()).toList(), "its shaft worked");
 
@@ -393,7 +393,7 @@ class FarmMissionsTest {
         ObjectiveRecord row = registers.objectives().stream().filter(r -> r.step() == 4).findFirst().orElseThrow();
         assertEquals(ObjectiveRecord.State.PAUSED, row.state());
         assertEquals(java.util.Optional.of("water or lava beside step 15 at (40, 48, 72)"), row.why());
-        FarmMissions restarted = new FarmMissions(cause -> { });
+        FarmMissions restarted = new FarmMissions(cause -> { }, alert -> { });
         restarted.keptIn(new ObjectiveBook(() -> registers));
         assertEquals(List.of(), restarted.worked(), "still paused after a restart");
         assertTrue(new ObjectiveBook(() -> registers).openMissions().containsKey(shaft.name()), "and still open: not done, not superseded");
@@ -411,7 +411,7 @@ class FarmMissionsTest {
     @Test
     void aFlattenIsDoneWithSlopeColumnsNobodyReachesLeftAndSaid() {
         Registers registers = new Registers(state.resolve("registers"));
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         missions.keptIn(new ObjectiveBook(() -> registers));
         FarmMission trees = new FarmMission(2, 3, 63, FarmMission.Crop.TREES);
         missions.give(trees, 0);
@@ -459,7 +459,7 @@ class FarmMissionsTest {
                     step.index() < 2 ? ObjectiveRecord.State.DONE : ObjectiveRecord.State.PLANNED, 0, java.util.Optional.empty()));
         }
         List<String> woken = new java.util.ArrayList<>();
-        FarmMissions missions = new FarmMissions(woken::add);
+        FarmMissions missions = new FarmMissions(woken::add, alert -> { });
         missions.keptIn(new ObjectiveBook(() -> registers));
         // Its floor at 62 and nothing laid over it: every cell of its ground still to fill.
         io.github.jayessdeesea.minecraft.bot.world.WorldView world = new io.github.jayessdeesea.minecraft.bot.world.WorldView() {
@@ -505,7 +505,7 @@ class FarmMissionsTest {
                 ObjectiveRecord.State.DONE, 0, java.util.Optional.empty()));
         registers.add(new ObjectiveRecord(0, trees.name(), 1, "the tree farm template on chunk (2, 3), x 32..47 z 48..63 at y=63", 2, 3, java.util.Optional.of("Charlie"),
                 ObjectiveRecord.State.UNDER_WAY, 0, java.util.Optional.empty()));
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         missions.keptIn(new ObjectiveBook(() -> registers));
         io.github.jayessdeesea.minecraft.bot.farm.TreeChunk chunk = new io.github.jayessdeesea.minecraft.bot.farm.TreeChunk(2, 3, 63);
         java.util.Set<io.github.jayessdeesea.minecraft.bot.nav.BlockPos> soil = java.util.Set.copyOf(chunk.soil());
@@ -579,7 +579,7 @@ class FarmMissionsTest {
                         ObjectiveRecord.State.DONE, 0, java.util.Optional.empty()));
             }
         }
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         missions.keptIn(new ObjectiveBook(() -> registers));
         List<io.github.jayessdeesea.minecraft.command.SquadStatus> squads = List.of(squad("Alpha"), squad("Bravo"), squad("Charlie"));
         List<io.github.jayessdeesea.minecraft.command.Objective> day = squads.stream().map(s -> new io.github.jayessdeesea.minecraft.command.Objective("Keep the wheat farms",
@@ -614,7 +614,7 @@ class FarmMissionsTest {
             registers.add(new ObjectiveRecord(0, wheat.name(), step.index(), step.task(), 1, 3, java.util.Optional.empty(), ObjectiveRecord.State.DONE, 0, java.util.Optional.empty()));
         }
         ObjectiveBook book = new ObjectiveBook(() -> registers);
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         missions.keptIn(book);
         missions.give(trees, 1_000);
         missions.works(io.github.jayessdeesea.minecraft.command.BasePlan.ROUND_THE_ORIGIN);
@@ -652,7 +652,7 @@ class FarmMissionsTest {
      */
     @Test
     void aTreeFarmsPavingLeavesItsTreesCellsOut() {
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         FarmMission trees = new FarmMission(5, 5, 63, FarmMission.Crop.TREES);
         missions.give(trees, 1_000);
         io.github.jayessdeesea.minecraft.bot.farm.FarmPlan none = new io.github.jayessdeesea.minecraft.bot.farm.FarmPlan(new io.github.jayessdeesea.minecraft.bot.nav.BlockPos(0, 63, 0), List.of());
@@ -671,7 +671,7 @@ class FarmMissionsTest {
      */
     @Test
     void aFlattenCutsNoSlopeIntoAChunkWithAnOpenMission() {
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         FarmMission stores = new FarmMission(1, 4, 63, FarmMission.Crop.STORES), mine = new FarmMission(2, 4, 63, FarmMission.Crop.MINE);
         missions.give(stores, 0);
         missions.give(mine, 0);
@@ -688,7 +688,7 @@ class FarmMissionsTest {
     @Test
     void aMissionsWheatFarmIsKnownByItsObjectiveBuildingOrBuilt() {
         Registers registers = new Registers(state.resolve("registers"));
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         missions.keptIn(new ObjectiveBook(() -> registers));
         FarmMission wheat = FarmMission.atSeaLevel(1, 3);
         missions.give(wheat, 0);
@@ -708,7 +708,7 @@ class FarmMissionsTest {
     @Test
     void aMissionsPlacePastItsFlattenKeepsItsLevel() {
         Registers registers = new Registers(state.resolve("registers"));
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         missions.keptIn(new ObjectiveBook(() -> registers));
         FarmMission trees = new FarmMission(2, 3, 63, FarmMission.Crop.TREES);
         missions.give(trees, 0);
@@ -752,7 +752,7 @@ class FarmMissionsTest {
      */
     @Test
     void aMissionsPavingAndFlattenLeaveOutTheTemplateBesideItItsSharedFenceLineIncluded() {
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         FarmMission mission = new FarmMission(5, 5, 63, FarmMission.Crop.STORES); // x 80..95, z 80..95
         missions.give(mission, 1_000);
         io.github.jayessdeesea.minecraft.bot.nav.BlockPos water = new io.github.jayessdeesea.minecraft.bot.nav.BlockPos(0, 63, 0);
@@ -806,7 +806,7 @@ class FarmMissionsTest {
     /** With none of a squad in the recovery drill, a floor is dealt a quarter of the chunk each, west to east in the squad's order, none another's. */
     @Test
     void aFloorIsDealtAStripEachInTheSquadsOrder() {
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         FarmMission floor = FarmMission.atSeaLevel(0, 0);
         missions.give(floor, 1_000);
         List<io.github.jayessdeesea.minecraft.command.SoldierStatus> squad = List.of(
@@ -829,7 +829,7 @@ class FarmMissionsTest {
      */
     @Test
     void aPaverInTheRecoveryDrillIsLeftOutAndTheRestAreDealtTheWholeFloor() {
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         FarmMission floor = FarmMission.atSeaLevel(0, 0);
         missions.give(floor, 1_000);
         io.github.jayessdeesea.minecraft.command.SoldierStatus bob = paver("Bob", 5.5, 64, 8.5, new io.github.jayessdeesea.minecraft.command.Report.Idle());
@@ -863,7 +863,7 @@ class FarmMissionsTest {
     /** One of a crew past the floor's last strip - more pavers than it has columns - is a paver with no cells, as it was. */
     @Test
     void aPaverPastTheFloorsLastStripHasNoCells() {
-        FarmMissions missions = new FarmMissions(cause -> { });
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
         List<io.github.jayessdeesea.minecraft.command.SoldierStatus> seventeen = java.util.stream.IntStream.range(0, 17)
                 .mapToObj(k -> paver("S" + k, 1.5, 64, 8.5, new io.github.jayessdeesea.minecraft.command.Report.Idle())).toList();
         assertEquals(columns(15, 15), java.util.Set.copyOf(missions.share(FarmMission.atSeaLevel(0, 0).layer(63), NO_FARM, seventeen, "S15").orElseThrow()));

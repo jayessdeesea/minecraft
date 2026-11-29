@@ -312,9 +312,10 @@ static void assertMinedToTheIron(SimServer server) {
         SimClock clock = new SimClock();
         SimServer server = new SimServer(clock, KeptStairs::keptStairsAllCut, 14_000); // an hour after dusk
         Roster roster = new Roster("Alpha:Alice,Bob");
+        LoggedEvents events = new LoggedEvents("simulation");
         SimSquad sim = SimSquad.of(clock, server, roster)
                 .orders(s -> new Objective("Cut the mine down to the iron", new Position(4, 16, 4),
-                "Stone and iron for the camp", new Objective.Task.Mine())).leaderAt(new Position(4, GROUND + 1, 4))
+                "Stone and iron for the camp", new Objective.Task.Mine())).leaderAt(new Position(4, GROUND + 1, 4)).events(events)
                 .kit(List.of(
                         new int[]{36, SimServer.ITEM_STONE_PICKAXE, 1},
                         new int[]{37, SimServer.ITEM_WOODEN_SWORD, 1},
@@ -331,14 +332,9 @@ static void assertMinedToTheIron(SimServer server) {
             assertTrue(at.y() < KeptStairs.KEPT.head().y() - 24, name + " under the ground by night, not at " + at);
         }
         // Waiting the night out down the mine is hiding, not a soldier stuck: no alert for it.
-        List<String> alerts;
-        try {
-            alerts = Files.readAllLines(Path.of("target/sim/byNightASquadWithItsMineCutWaitsAtTheLanding.log")).stream()
-                    .filter(l -> l.contains("[Alert]") && l.contains("stationary")).toList();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        assertEquals(List.of(), alerts);
+        assertEquals(List.of(), events.recorded().of(io.github.jayessdeesea.minecraft.command.telemetry.Incident.class).stream()
+                .filter(i -> i.note().kind() == io.github.jayessdeesea.minecraft.command.telemetry.Incident.Kind.ALERT && i.note().what().equals("stationary"))
+                .toList());
     }
 
     /**

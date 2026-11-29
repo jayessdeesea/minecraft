@@ -31,6 +31,7 @@ import io.github.jayessdeesea.minecraft.command.TimeOfDay;
 import io.github.jayessdeesea.minecraft.command.WorkArea;
 import io.github.jayessdeesea.minecraft.command.ai.SpringAiSquadLeader;
 import io.github.jayessdeesea.minecraft.command.ai.SquadLeaderPrompts;
+import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
 import io.github.jayessdeesea.minecraft.command.telemetry.EventSink;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -76,8 +77,8 @@ import java.util.stream.Collectors;
  * <p>Every exchange is logged like a radio net - orders down, reports up - so a run reads as a
  * transcript of how doctrine-shaped communication plays out between the echelons. Orders and
  * CANTCOs are also keyed out over the {@linkplain #setRadio radio}: in game chat, so anyone
- * watching in a Minecraft client sees the net too. SITREPs stay in the log - one every few seconds
- * would trip the server's chat spam kick.
+ * watching in a Minecraft client sees the net too. SITREPs are not on the radio - one every few
+ * seconds would trip the server's chat spam kick: each soldier's is a status row of the telemetry.
  *
  * <p>A failed decision (a rule's bug, a model's malformed reply, a model down) is logged loudly and
  * counted ({@link Faults}), and the squad keeps its last order - doctrine's "soldiers keep executing
@@ -232,7 +233,7 @@ public class ChainOfCommand implements DisposableBean {
         this.clockwork = clockwork;
         this.platoonLeaderThread = clockwork.thread("platoon-leader");
         this.pace = Pace.of(platoonLeader);
-        this.faults = new Faults(clockwork::millis);
+        this.faults = new Faults(clockwork::millis, n -> journal.incident(clockwork.millis(), Echelon.PLATOON, "", "", n));
         for (Roster.Squad squad : roster.squads()) {
             squads.put(squad.name(), new SquadCommand(squad.name(), squadLeaders.apply(squad.name()), this::transmit,
                     modelCalls, clockwork, faults, orders));
@@ -599,7 +600,7 @@ public class ChainOfCommand implements DisposableBean {
     /** The objective register, kept as objectives are given and squads report (app.ObjectiveBook) - read by the operator's chat; none until handed one. */ volatile Optional<ObjectiveBook> objectiveBook = Optional.empty();
     /** Keeps the objectives in {@code book}: the garrison's registers. */ void keepObjectives(ObjectiveBook book) { objectiveBook = Optional.of(book); farmMissions.keptIn(book); }
     /** The operator's farm missions, a step at a time (app.FarmMissions): their step under way a guardrail over the day's work. */
-    final FarmMissions farmMissions = new FarmMissions(cause -> wake(cause, true));
+    final FarmMissions farmMissions = new FarmMissions(cause -> wake(cause, true), n -> journal().incident(millis(), Echelon.PLATOON, "PL", "", n));
     /** What each of the operator's orders does here (app.OperatorOrdersReceived); built in the constructor, once the platoon leader is set. */
     private final OperatorOrdersReceived operatorOrdersReceived;
     final ScoutMissions scoutMissions = new ScoutMissions(cause -> wake(cause, true), this::radio, this::millis);

@@ -383,12 +383,12 @@ final class SimServer {
                 return;
             }
             health = Math.max(0, health - damage);
-            listeners.onHealth().accept(new HealthUpdate(health, 20));
-            if (health == 0) {
+            if (health == 0) { // the death packet first, then health 0 - as the server sends them: the client respawns on the second
                 deaths.merge(name, 1, Integer::sum);
                 log.add(name + " died: " + cause);
                 listeners.onDeath().accept(cause);
             }
+            listeners.onHealth().accept(new HealthUpdate(health, 20));
         }
 
         /** The chunks this soldier has been sent: those in view of where it joined, and of where it has walked since. */

@@ -87,8 +87,8 @@ down its mine for the night - or holds where it was sent and got to, a rifleman 
 leader's point or any soldier reporting itself in position, as a builder waiting where it stands
 for the next rectangle does (within the order's tolerances: live, one sent 60 blocks off and stood
 waist-deep in gravel was read as holding there for a day) - raises
-an alert in the log, once a spell (`[Alert]`, `app.IdleWatch`): its report, its order, which
-routine has its hands, and its squad's task. It's logged again when it moves on. A soldier held at
+an alert, once a spell (an `incident` row, `app.IdleWatch`): its report, its order, which
+routine has its hands, and its squad's task. Another says when it moves on. A soldier held at
 a table or furnace shows its routine; one with free hands and a task its routines can't start on is
 the chain of command's gap; one jumping in place is stuck. One holding where it was sent by day, while its squad has a task other than sheltering or its patrol base and isn't down the mine for the night, is without work, and is alerted too ("without work", operator 2026-11-18: are you tracking soldiers not getting commands?): the squad leader's gap, not the soldier's. Beside it, the space bubble (operator,
 2026-11-15): one within a body's width (0.6 blocks) of another for 10 seconds, moving or not,
@@ -474,11 +474,11 @@ its squad's mine for the night, it goes down that instead, neither waiting nor c
 shot four times in three minutes, at the spawn and on the way from it, its squad 140 blocks off and the mine 35). Recognition is
 just knowing where the squad is.
 
-Each death is logged as a casualty report (`[Casualty]`, `app.FlightRecorder`): the server's death
-message, where the soldier died and which routine had its hands, how far it fell if it stood 3 or
-more blocks higher in the 15 seconds before, and its last 5 seconds four times a second - position,
-report, health, food, routine and the nearest hostile within 24 blocks. A tally of deaths by cause
-since the app started follows each one.
+Each death is a casualty report, a death `incident` (`app.FlightRecorder`, `app.SoldierState.died`): the server's
+death message, its key and its killer, where the soldier died and which routine had its hands, how far it fell if it
+stood 3 or more blocks higher in the 15 seconds before, and its last 5 seconds four times a second - position,
+report, health, food, routine and the nearest hostile within 24 blocks. Deaths by cause are the store's to count
+(`telemetry.sh deaths`).
 
 ## 7. Risk acceptance
 
@@ -740,13 +740,13 @@ doubles its damage (`WorldView.isStalagmite`; live, two soldiers dropped 13 and 
   about it, from the soldier's kit and health, the hostile's kind and place, and what the ground says - asked of the
   soldier (`Contact.Ground`) only when it decides something, so the walks it plans stay on their one-second clock.
   `DeterministicSoldier` carries the response out. Its answers are tabled a row a combination (`ContactEvalTest`).
-- **Each contact is said** (`bot.ContactLog`, `[Contact]`), for an eval of it: when it starts and whenever the
+- **Each contact is an incident** (`bot.ContactLog`, a contact `incident` row), for an eval of it: when it starts and whenever the
   response changes, each hostile's type, place, distance, height off the soldier and whether it's in water;
   the soldier's health and kit; and the rule that chose the response - fights, shoots, takes cover (and why),
   backs off, gets clear of a creeper, carries on (no way between them; overhead). And when it ends - 2 seconds with no
   hostile, so one at the edge of contact isn't said begun and over each second - how long it went on and the
   health it cost.
-- **A soldier hurt with nothing in contact says what's round it** (`[Contact] ... hurt ... with nothing in contact`):
+- **A soldier hurt with nothing in contact says what's round it** (a contact incident, `hurt unseen`):
   every hostile out to 20, in its sight or not, so the shooter it didn't count is named for the eval of it - its
   ground kept at its death (`app.WorldRecords`; live, field605, a skeleton no line named shot Olga dead).
 - **What's hostile.** The curated list (`tools/entity-hostility-generator`, `HostileMobRegistry`): what
@@ -2238,9 +2238,9 @@ who fight. Where a rule of a clearing below meets the standard, it says which pa
    squad's best stone - left for one who has it" (`Clearer.oreWanting`), so a stall reported up says
    why and someone with the pickaxe can be sent; a soldier's own clearer says the same of ore its own
    tools can't take. A block of no known break time - a state past the client's tables - is no
-   diggable block, so no clear's cell: it's alerted once by name, `[Alert] unknown block <name or
-   state> at ... in the dig ... the block tables want it` (`Clearing.unknownIn`, `SiteClears`), for the
-   tables to be put right from the log, said up the same way, and a farm mission's flatten isn't
+   diggable block, so no clear's cell: it's alerted once by name, an `unknown block` alert whose cause is its name or
+   state (`Clearing.unknownIn`, `SiteClears`; `telemetry.sh unknown-blocks`), for the
+   tables to be put right from the store, said up the same way, and a farm mission's flatten isn't
    measured done while one stands. The cases are the eval `FlattenTopsSimulationTest`: a spike out of
    reach, a log under an overhang, ore past the squad's pickaxes, an unknown block, fence gates, a water source and a
    block put down on ground already cut. Water in the dig is no block to dig, and the clear breaks nothing beside it

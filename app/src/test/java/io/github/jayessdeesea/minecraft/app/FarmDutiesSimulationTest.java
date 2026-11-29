@@ -192,7 +192,8 @@ class FarmDutiesSimulationTest {
         SimServer server = new SimServer(clock, FarmDutiesSimulationTest::campTable, 24_000);
         server.stockedChest(3, GROUND + 1, 1, SimServer.itemOf(ItemClassRegistry.ItemClass.WHEAT), 64);
         java.nio.file.Files.writeString(state.resolve("chests_stores_by_chest.json"), "[[3,64,1,0,0,0,0,0,0,0,0,64,0,0]]");
-        SimSquad.farmSquad(clock, server).kit(bakersKit(15)).start(state);
+        LoggedEvents events = new LoggedEvents("simulation");
+        SimSquad.farmSquad(clock, server).kit(bakersKit(15)).events(events).start(state);
 
         for (int i = 0; i < 240; i++) { // a zombie by its table every second, from the start, for four minutes: the fight unbroken
             server.spawnZombie(2.5, GROUND + 1, -0.5);
@@ -203,7 +204,9 @@ class FarmDutiesSimulationTest {
         String scenario = "aBakerPulledOffByAFightIsShortForThatCauseNotReordered";
         boolean correct = said(scenario, "[Alpha] Dana short of its share").stream().anyMatch(l -> l.contains("its hands CONTACT's"));
         KnownFailure.eval("duty-orders/baker-pulled-off", correct, BAKER_PULLED_OFF_KNOWN, log(scenario).stream().filter(l -> l.contains("Dana drew") || l.contains("Dana made bread") || l.contains("Dana short of")).count()
-                + " draws, bakes and misses; " + log(scenario).stream().filter(l -> l.contains("[Contact] Dana at")).count() + " contacts");
+                + " draws, bakes and misses; " + events.recorded().of(io.github.jayessdeesea.minecraft.command.telemetry.Incident.class).stream()
+                .filter(c -> c.stamp().unit().equals("Dana") && c.note().kind() == io.github.jayessdeesea.minecraft.command.telemetry.Incident.Kind.CONTACT
+                        && !c.note().what().equals("over")).count() + " contacts");
     }
 
     /**

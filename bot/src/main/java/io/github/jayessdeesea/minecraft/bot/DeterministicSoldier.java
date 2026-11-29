@@ -191,8 +191,6 @@ public final class DeterministicSoldier extends Mover implements Soldier {
     private volatile float yaw;
     private volatile float pitch;
     private int ticksUntilAttack = 0; // tick-loop only
-    /** Ticks till it says again what's round it when hurt with nothing in contact - tick-loop only. */
-    private int hurtSaidIn;
     /** Whether this tick's hit is a knockback hit - sprinting told the server before it - and whether its arm swings alone. */
     private volatile boolean knockbackHit;
     private volatile boolean armSwing;
@@ -203,13 +201,14 @@ public final class DeterministicSoldier extends Mover implements Soldier {
 
     public DeterministicSoldier(String name, Position startingPosition) {
         super(name, startingPosition);
-        contactLog = new ContactLog(name);
         lip = new OffTheLip(name);
     }
 
-    /** Its contacts said as they go, for evals of them (ContactLog); and the response to the one under way, null out of contact. */
-    private final ContactLog contactLog;
+    /** Its contacts noted as they go, for evals of them (ContactLog); and the response to the one under way, null out of contact. */
+    private final ContactLog contactLog = new ContactLog();
     public String contactResponse() { return contactLog.response(); }
+    /** Its contacts noted since last taken, for its state to stamp: the tick thread's, as its ticks are. */
+    public List<io.github.jayessdeesea.minecraft.command.telemetry.Incident.Note> takeContacts() { return contactLog.take(); }
 
     @Override
     public void receiveOrder(Order order) {
@@ -445,15 +444,9 @@ public final class DeterministicSoldier extends Mover implements Soldier {
             underFireTicks--;
         }
         cutting = List.of(); // set again below only while navigating onto a step being cut
-        // Hurt with nothing in contact: what's round it, seen or not, for the eval - live (field605), Olga was shot dead by a
-        // skeleton no [Contact] line named, fighting zombies out of reach, and its place couldn't be replayed.
-        if (hurtSaidIn > 0) {
-            hurtSaidIn--;
-        }
-        if (hurtNow && threats.stream().noneMatch(t -> gait.position.distanceTo(t.position()) <= CONTACT_RADIUS) && hurtSaidIn == 0) {
-            hurtSaidIn = 40;
-            contactLog.hurtWithNothing(world, gait.position, lastReportedHealth, near);
-        }
+        // Hurt with nothing in contact: what's round it, seen or not, for the eval (ContactLog.hurt).
+        contactLog.hurt(hurtNow && threats.stream().noneMatch(t -> gait.position.distanceTo(t.position()) <= CONTACT_RADIUS), world, gait.position,
+                lastReportedHealth, near);
         int nearestId = threats.isEmpty() ? -1 : threats.get(0).entityId();
         contactTicks++;
         if (nearestId != pinnedOn) {

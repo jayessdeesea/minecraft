@@ -9,13 +9,19 @@ import io.github.jayessdeesea.minecraft.command.TaskRegister;
 import io.github.jayessdeesea.minecraft.command.TimeOfDay;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
+import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import io.github.jayessdeesea.minecraft.command.telemetry.RecordedEvents;
 import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
+import io.github.jayessdeesea.minecraft.command.telemetry.Status;
+import io.github.jayessdeesea.minecraft.protocol.HealthUpdate;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.OptionalInt;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -34,9 +40,12 @@ class SoldierStateTest {
     private static final TaskRegister.Tasking MINE = new TaskRegister.Tasking("S-7", "Alice", "cut the mine", 0, TaskRegister.State.UNDER_WAY,
             new Report.Mining(1, 9), OptionalInt.empty(), 0);
 
+    /** No contact this tick. */
+    private static final List<Incident.Note> NONE = List.of();
+
     private final RecordedEvents events = new RecordedEvents();
     private final ForceJournal journal = new ForceJournal(events, () -> Optional.of(new TimeOfDay(6_000, true)));
-    private final SoldierState state = new SoldierState("Alice");
+    private final SoldierState state = new SoldierState("Alice", "Alpha");
 
     private List<Activity> spans() {
         return events.of(Activity.class);
@@ -44,10 +53,10 @@ class SoldierStateTest {
 
     @Test
     void theFirstReadingClosesNothingAndTheMinuteIsCountedFromIt() {
-        state.observe(journal, 5_000, "Alpha", MOVING, FREE);
-        state.observe(journal, 64_999, "Alpha", MOVING, FREE);
+        state.observe(journal, 5_000, MOVING, FREE, NONE);
+        state.observe(journal, 64_999, MOVING, FREE, NONE);
         assertEquals(List.of(), spans(), "the first reading opens the span, and a minute hasn't passed");
-        state.observe(journal, 65_000, "Alpha", MOVING, FREE);
+        state.observe(journal, 65_000, MOVING, FREE, NONE);
         Activity segment = spans().getFirst();
         assertEquals(5_000, segment.from());
         assertEquals(5_000, segment.started());
@@ -59,10 +68,10 @@ class SoldierStateTest {
     @Test
     void aChangeClosesTheSpanOfTheActivityLeftAndSaysWhatFor() {
         journal.heard(123_456);
-        state.observe(journal, 0, "Alpha", MOVING, FREE);
-        state.observe(journal, 60_000, "Alpha", MOVING, FREE);
+        state.observe(journal, 0, MOVING, FREE, NONE);
+        state.observe(journal, 60_000, MOVING, FREE, NONE);
         state.tasked = Optional.of(MINE);
-        state.observe(journal, 75_000, "Alpha", MINING, MINER);
+        state.observe(journal, 75_000, MINING, MINER, NONE);
         assertEquals(2, spans().size(), "the segment, then the change");
         Activity change = spans().getLast();
         assertEquals(new Stamp(75_000, 123_456, 6_000, Echelon.SOLDIER, "Alice", "Alpha", ""), change.stamp());
@@ -84,16 +93,16 @@ class SoldierStateTest {
     @Test
     void backWithinTenSecondsIsAReturnAndTheSpanAfterStartsAtTheChange() {
         state.tasked = Optional.of(MINE);
-        state.observe(journal, 0, "Alpha", MINING, FREE);
+        state.observe(journal, 0, MINING, FREE, NONE);
         state.tasked = Optional.empty();
-        state.observe(journal, 50_000, "Alpha", MOVING, FREE);
+        state.observe(journal, 50_000, MOVING, FREE, NONE);
         state.tasked = Optional.of(MINE);
-        state.observe(journal, 53_000, "Alpha", MINING, FREE);
+        state.observe(journal, 53_000, MINING, FREE, NONE);
         Activity back = spans().getLast();
         assertTrue(back.returned(), "back to the mine after 3 s");
         assertEquals(50_000, back.from());
         assertEquals(50_000, back.started());
-        state.observe(journal, 113_000, "Alpha", MINING, FREE);
+        state.observe(journal, 113_000, MINING, FREE, NONE);
         assertEquals(53_000, spans().getLast().from(), "the next span from the change");
         assertEquals(53_000, spans().getLast().started());
     }
@@ -101,30 +110,30 @@ class SoldierStateTest {
     /** A span is stamped with the tasking it began under: a tasking given mid-span is the next span's. */
     @Test
     void aSpanCarriesTheTaskingItBeganUnder() {
-        state.observe(journal, 0, "Alpha", MOVING, FREE);
+        state.observe(journal, 0, MOVING, FREE, NONE);
         state.tasked = Optional.of(MINE);
-        state.observe(journal, 5_000, "Alpha", MINING, FREE);
+        state.observe(journal, 5_000, MINING, FREE, NONE);
         assertEquals("", spans().getLast().stamp().orderId(), "the span of no task began under none");
-        state.observe(journal, 65_000, "Alpha", MINING, FREE);
+        state.observe(journal, 65_000, MINING, FREE, NONE);
         assertEquals("S-7", spans().getLast().stamp().orderId(), "the mine's span, under its tasking");
         state.tasked = Optional.empty();
-        state.observe(journal, 70_000, "Alpha", MOVING, FREE);
+        state.observe(journal, 70_000, MOVING, FREE, NONE);
         assertEquals("S-7", spans().getLast().stamp().orderId(), "closed off its task: still the span it began under");
-        state.observe(journal, 130_000, "Alpha", MOVING, FREE);
+        state.observe(journal, 130_000, MOVING, FREE, NONE);
         assertEquals("", spans().getLast().stamp().orderId());
     }
 
     /** A fight taking a soldier off its task interrupts its tasking, named by its id; one with no task interrupts nothing. */
     @Test
     void aFightInterruptsTheTaskingTheSoldierWasOnAndNoneWithoutOne() {
-        state.observe(journal, 0, "Alpha", MOVING, FREE);
-        state.observe(journal, 2_000, "Alpha", FIGHTING, FREE);
+        state.observe(journal, 0, MOVING, FREE, NONE);
+        state.observe(journal, 2_000, FIGHTING, FREE, NONE);
         assertEquals(List.of(), events.of(OrderEvent.class), "fighting from no task interrupts nothing");
-        state.observe(journal, 4_000, "Alpha", MOVING, FREE);
+        state.observe(journal, 4_000, MOVING, FREE, NONE);
 
         state.tasked = Optional.of(MINE);
-        state.observe(journal, 10_000, "Alpha", MINING, FREE);
-        state.observe(journal, 12_000, "Alpha", FIGHTING, FREE);
+        state.observe(journal, 10_000, MINING, FREE, NONE);
+        state.observe(journal, 12_000, FIGHTING, FREE, NONE);
 
         List<OrderEvent> interrupted = events.of(OrderEvent.class);
         assertEquals(1, interrupted.size(), interrupted.toString());
@@ -135,7 +144,7 @@ class SoldierStateTest {
         assertEquals("cut the mine", e.kind());
         assertEquals("fighting", e.reason());
         assertEquals(12_000, e.ageMillis(), "since the tasking was given");
-        state.observe(journal, 14_000, "Alpha", MINING, FREE);
+        state.observe(journal, 14_000, MINING, FREE, NONE);
         assertEquals(1, events.of(OrderEvent.class).size(), "back on it interrupts nothing");
     }
 
@@ -143,11 +152,11 @@ class SoldierStateTest {
     @Test
     void aFightInterruptsTheTaskingHeldNowNotTheOneTheSpanBeganUnder() {
         state.tasked = Optional.of(MINE);
-        state.observe(journal, 0, "Alpha", MINING, FREE);
+        state.observe(journal, 0, MINING, FREE, NONE);
         state.tasked = Optional.of(new TaskRegister.Tasking("S-8", "Alice", "cut the mine", 5_000, TaskRegister.State.UNDER_WAY,
                 new Report.Mining(1, 9), OptionalInt.empty(), 5_000));
-        state.observe(journal, 5_000, "Alpha", MINING, FREE);
-        state.observe(journal, 8_000, "Alpha", FIGHTING, FREE);
+        state.observe(journal, 5_000, MINING, FREE, NONE);
+        state.observe(journal, 8_000, FIGHTING, FREE, NONE);
 
         assertEquals(List.of("S-8"), events.of(OrderEvent.class).stream().map(e -> e.stamp().orderId()).toList());
         assertEquals(3_000, events.of(OrderEvent.class).getFirst().ageMillis());
@@ -161,26 +170,170 @@ class SoldierStateTest {
     @Test
     void aTaskingTakenOffBeforeTheTickReadsItIsNotInterrupted() {
         state.tasked = Optional.of(MINE);
-        state.observe(journal, 0, "Alpha", MINING, FREE);
+        state.observe(journal, 0, MINING, FREE, NONE);
         state.tasked = Optional.empty();
-        state.observe(journal, 2_000, "Alpha", FIGHTING, FREE);
-        state.observe(journal, 4_000, "Alpha", MOVING, FREE);
+        state.observe(journal, 2_000, FIGHTING, FREE, NONE);
+        state.observe(journal, 4_000, MOVING, FREE, NONE);
         assertEquals(List.of(), events.of(OrderEvent.class), "taken off: nothing held to interrupt");
 
         state.tasked = Optional.of(MINE);
-        state.observe(journal, 6_000, "Alpha", MINING, FREE);
+        state.observe(journal, 6_000, MINING, FREE, NONE);
         state.tasked = Optional.of(new TaskRegister.Tasking("S-9", "Alice", "wall the camp", 7_000, TaskRegister.State.UNDER_WAY,
                 new Report.Fortifying(), OptionalInt.empty(), 7_000));
-        state.observe(journal, 7_000, "Alpha", FIGHTING, FREE);
+        state.observe(journal, 7_000, FIGHTING, FREE, NONE);
         assertEquals(List.of(), events.of(OrderEvent.class), "moved to the wall: the mine it was taken off is not the wall's tasking");
     }
 
     @Test
     void aStalledTickClosesOneSpanOverTheStall() {
-        state.observe(journal, 0, "Alpha", MOVING, FREE);
-        state.observe(journal, 200_000, "Alpha", MOVING, FREE);
+        state.observe(journal, 0, MOVING, FREE, NONE);
+        state.observe(journal, 200_000, MOVING, FREE, NONE);
         assertEquals(1, spans().size());
         assertEquals(0, spans().getFirst().from());
         assertEquals(200_000, spans().getFirst().stamp().ts());
+    }
+
+    /** A death closes the span open at it at its time, the tick after; the span after starts there. */
+    @Test
+    void aDeathClosesTheSpanOpenAtItAndTheNextStartsThere() {
+        state.tasked = Optional.of(MINE);
+        state.observe(journal, 0, MINING, MINER, NONE);
+        state.died(journal, 29_950, "death.fell.accident.generic[Alice]", new FlightRecorder.Casualty(List.of(), Optional.empty()));
+        Incident death = events.of(Incident.class).getFirst();
+        assertEquals(new Stamp(29_950, -1, 6_000, Echelon.SOLDIER, "Alice", "Alpha", "S-7"), death.stamp(), "under the tasking it held");
+        assertEquals(Incident.Kind.DEATH, death.note().kind());
+        assertEquals("death.fell.accident.generic", death.note().what());
+        assertEquals("", death.note().cause());
+        assertEquals(Optional.of(AT), death.note().at(), "where its tick last stood it");
+        assertEquals("death.fell.accident.generic[Alice]", death.note().detail().get("message"));
+        assertEquals(List.of(), spans(), "closed by the tick, not the connection's thread");
+        state.tasked = Optional.empty();
+        state.observe(journal, 30_000, MOVING, FREE, NONE);
+        assertEquals(List.of(Activity.EndedBy.DEATH, Activity.EndedBy.CHANGE), spans().stream().map(Activity::endedBy).toList());
+        Activity died = spans().getFirst(), after = spans().getLast();
+        assertEquals(29_950, died.stamp().ts());
+        assertEquals("cut the mine", died.activity());
+        assertEquals("", died.next(), "a death says nothing of what came next");
+        assertEquals(29_950, after.from(), "the span after from the death");
+        assertEquals("cut the mine", after.activity(), "the same activity, to its change");
+        assertEquals(0, after.started(), "and the same spell");
+        assertEquals("no task", after.next());
+        state.observe(journal, 89_999, MOVING, FREE, NONE);
+        assertEquals(2, spans().size(), "the next minute from the change");
+        state.observe(journal, 90_000, MOVING, FREE, NONE);
+        assertEquals(3, spans().size());
+    }
+
+    /**
+     * The race: the tick closes a minute's span to 60 000, then the connection's thread says the death it heard at 59 950.
+     * The incident stands, and the next tick says the span just closed was the one open at the death: a marker there.
+     */
+    @Test
+    void aDeathHeardAfterTheTickClosedItsSpanIsAMarkerNotDropped() {
+        state.observe(journal, 0, MOVING, FREE, NONE);
+        state.observe(journal, 60_000, MOVING, FREE, NONE);
+        state.died(journal, 59_950, "death.attack.mob[Alice, entity.minecraft.zombie]", new FlightRecorder.Casualty(List.of(), Optional.empty()));
+        state.observe(journal, 61_000, MOVING, FREE, NONE);
+        assertEquals(List.of(Activity.EndedBy.SEGMENT, Activity.EndedBy.DEATH), spans().stream().map(Activity::endedBy).toList());
+        Activity marker = spans().getLast();
+        assertEquals(60_000, marker.from());
+        assertEquals(60_000, marker.stamp().ts(), "no length: the span before it is the one open at the death");
+        assertEquals(1, events.of(Incident.class).size());
+        state.observe(journal, 120_000, MOVING, FREE, NONE);
+        assertEquals(60_000, spans().getLast().from(), "the next minute counts from the marker");
+    }
+
+    /** A connection lost before its soldier's state was made - joined, no position yet - is still its disconnect, stamped as its. */
+    @Test
+    void aDisconnectWithNoStateYetIsStillTheSoldiers() {
+        SoldierState.disconnected(journal, 3_000, Optional.empty(), "Bob", "Bravo", new IOException("Timed out"));
+        Incident row = events.of(Incident.class).getFirst();
+        assertEquals(new Stamp(3_000, -1, 6_000, Echelon.SOLDIER, "Bob", "Bravo", ""), row.stamp());
+        assertEquals("IOException", row.note().what());
+        state.tasked = Optional.of(MINE);
+        SoldierState.disconnected(journal, 4_000, Optional.of(state), "Alice", "Alpha", new IOException("Timed out"));
+        assertEquals("S-7", events.of(Incident.class).getLast().stamp().orderId(), "with a state, under its tasking");
+    }
+
+    /** A death before the first reading closes nothing: there's no span open. */
+    @Test
+    void aDeathBeforeTheFirstReadingIsDropped() {
+        state.died(journal, 1_000, "death.attack.mob[Alice, entity.minecraft.zombie]", new FlightRecorder.Casualty(List.of(), Optional.empty()));
+        state.observe(journal, 2_000, MOVING, FREE, NONE);
+        state.observe(journal, 62_000, MOVING, FREE, NONE);
+        assertEquals(List.of(Activity.EndedBy.SEGMENT), spans().stream().map(Activity::endedBy).toList());
+        assertEquals(Optional.empty(), events.of(Incident.class).getFirst().note().at(), "nowhere yet");
+        assertEquals("entity.minecraft.zombie", events.of(Incident.class).getFirst().note().cause());
+    }
+
+    /** A blow heard is damage at where the soldier stands: what it dealt and the health before; a heal or the first reading none. */
+    @Test
+    void aHealthDropIsDamage() {
+        state.observe(journal, 0, MOVING, FREE, NONE);
+        state.heard(journal, 1_000, Optional.empty(), new HealthUpdate(20, 20));
+        state.heard(journal, 2_000, Optional.of(new HealthUpdate(20, 20)), new HealthUpdate(17, 20));
+        state.heard(journal, 3_000, Optional.of(new HealthUpdate(17, 20)), new HealthUpdate(18, 20));
+        List<Incident> hurt = events.of(Incident.class);
+        assertEquals(1, hurt.size(), hurt.toString());
+        Incident.Note note = hurt.getFirst().note();
+        assertEquals(Incident.Kind.DAMAGE, note.kind());
+        assertEquals("hurt", note.what());
+        assertEquals(OptionalDouble.of(17), note.health());
+        assertEquals(Optional.of(AT), note.at());
+        assertEquals(Map.of("before", 20.0, "dealt", 3.0), note.detail());
+    }
+
+    /** A contact's note, made by the tick, is stamped as the soldier's under its tasking. */
+    @Test
+    void aContactTakenFromTheTickIsStampedAsTheSoldiers() {
+        state.tasked = Optional.of(MINE);
+        Incident.Note begun = new Incident.Note(Incident.Kind.CONTACT, "begun", "FIGHTS", Optional.of(AT), OptionalDouble.of(20), List.of("zombie"), 0, Map.of());
+        state.observe(journal, 4_000, FIGHTING, FREE, List.of(begun));
+        Incident contact = events.of(Incident.class).getFirst();
+        assertEquals(new Stamp(4_000, -1, 6_000, Echelon.SOLDIER, "Alice", "Alpha", "S-7"), contact.stamp());
+        assertEquals(begun, contact.note());
+    }
+
+    /** A soldier's SITREP: where, its report and order, its condition, what it carries and its activity, under its tasking. */
+    @Test
+    void aStatusIsTheSoldiersSitrepUnderItsTasking() {
+        state.tasked = Optional.of(MINE);
+        state.carried = Map.of("cobblestone", 12);
+        state.status(journal, 5_000, MINING, false);
+        Status before = events.of(Status.class).getFirst();
+        assertEquals("", before.activity(), "no activity before its first tick");
+        assertEquals("", before.hands());
+        assertFalse(before.blocksKnown());
+        state.observe(journal, 6_000, MINING, MINER, NONE);
+        state.status(journal, 10_000, MINING, true);
+        Status status = events.of(Status.class).getLast();
+        assertEquals(new Stamp(10_000, -1, 6_000, Echelon.SOLDIER, "Alice", "Alpha", "S-7"), status.stamp());
+        assertEquals("Mining[step=1, steps=9]", status.report());
+        assertEquals("Mining", status.reportKind());
+        assertEquals("Idle", status.order());
+        assertEquals("Idle", status.orderKind());
+        assertEquals(AT, status.at());
+        assertTrue(status.blocksKnown());
+        assertEquals(Optional.empty(), status.condition());
+        assertEquals("cut the mine", status.activity());
+        assertEquals("miner", status.hands());
+        assertEquals(Map.of("cobblestone", 12), status.carried());
+    }
+
+    /** A disconnect: the exception's class, and the server's reason; with no message, its class's name. */
+    @Test
+    void aDisconnectIsItsClassAndItsReason() {
+        Incident.Note gone = SoldierState.disconnect(new IOException("the server disconnected it: Timed out"));
+        assertEquals(Incident.Kind.DISCONNECT, gone.kind());
+        assertEquals("IOException", gone.what());
+        assertEquals("the server disconnected it: Timed out", gone.cause());
+        Incident.Note bare = SoldierState.disconnect(new IllegalStateException());
+        assertEquals("IllegalStateException", bare.what());
+        assertEquals("java.lang.IllegalStateException", bare.cause());
+        state.observe(journal, 0, MOVING, FREE, NONE);
+        state.incident(journal, 7_000, gone);
+        Incident row = events.of(Incident.class).getFirst();
+        assertEquals("Alice", row.stamp().unit());
+        assertEquals(Optional.empty(), row.note().at(), "as noted: a disconnect is no place");
     }
 }

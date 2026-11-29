@@ -5,6 +5,7 @@ import io.github.jayessdeesea.minecraft.command.Objective;
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.ReviewOrders;
 import io.github.jayessdeesea.minecraft.command.SquadStatus;
+import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import io.github.jayessdeesea.minecraft.bot.world.WorldView;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -40,6 +41,12 @@ final class BuiltReviews {
     private final Map<String, Long> overdueSaid = new HashMap<>();
     /** The squad whose review found each drift: the repair is its task. */
     private final Map<FarmMission, String> repairs = new HashMap<>();
+    /** Where a site gone past four days unreviewed is alerted, to be stamped: who's near it, and what each holds, says why. */
+    private final java.util.function.Consumer<Incident.Note> alerts;
+
+    BuiltReviews(java.util.function.Consumer<Incident.Note> alerts) {
+        this.alerts = alerts;
+    }
 
     /** {@code m} built, or built again, at {@code now}: reviewed as it was measured done; its repair over. */
     void built(FarmMission m, long now) {
@@ -140,8 +147,8 @@ final class BuiltReviews {
             if (now - s.reviewedAt() >= ReviewOrders.EVERY && open.stream().noneMatch(o -> o.site().equals(s.name()))
                     && (!overdueSaid.containsKey(s.name()) || now - overdueSaid.get(s.name()) >= ReviewOrders.DAY_MILLIS)) {
                 overdueSaid.put(s.name(), now);
-                LOG.warn("[Alert] {} unreviewed {} min, past four days, and no squad ordered to it - who's near it, and what each holds, says why",
-                        s.name(), (now - s.reviewedAt()) / 60_000);
+                alerts.accept(new Incident.Note(Incident.Kind.ALERT, "unreviewed", s.name(), Optional.empty(), java.util.OptionalDouble.empty(), List.of(),
+                        now - s.reviewedAt(), Map.of("minutes", (now - s.reviewedAt()) / 60_000)));
             }
         }
     }

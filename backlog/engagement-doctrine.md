@@ -50,7 +50,7 @@ it's doing, and nothing of a contact goes up the chain.
   (one more than 4 below is covered from, one in sight within 16 closed on by a soldier armed for melee).
 - **The order fields and their defaults** through `Order`, the squad leader and the soldier; the both-reach cell's
   criteria and weapons control read from the order; the engage budget in time or distance.
-- **Reports up the chain.** A contact is logged at the soldier (`bot.ContactLog`, `[Contact]`); the contact and
+- **Reports up the chain.** A contact is noted at the soldier (`bot.ContactLog`, a contact incident); the contact and
   capability-gap reports to the squad leader, and the platoon sergeant's answer to repeated gaps, aren't built.
 - **The rest of the fight on the exchange.** A health line still gates closing on an archer
   (`ContactThresholds.HURT_HEALTH`). Creepers, several hostiles at once and the bow aren't on the exchange. A

@@ -64,8 +64,10 @@ final class FarmMissions {
     /** What was last said of each mission's step under way, so each change is said once. */
     private final Map<FarmMission, String> said = new java.util.HashMap<>();
 
-    FarmMissions(Consumer<String> wake) {
+    /** @param alerts where a built site gone unreviewed past four days is alerted, to be stamped (BuiltReviews) */
+    FarmMissions(Consumer<String> wake, Consumer<io.github.jayessdeesea.minecraft.command.telemetry.Incident.Note> alerts) {
         this.wake = wake;
+        this.reviews = new BuiltReviews(alerts);
     }
 
     /** Keeps the missions' steps in {@code book}'s register: those open in it - before a restart - carried on. */
@@ -586,7 +588,7 @@ final class FarmMissions {
     /** When each mineshaft's head is next due a look while its shaft is worked: by mission, never one time for all. */
     private final Map<FarmMission, Long> reviewDue = new java.util.HashMap<>();
     /** The reviews of what's built, ordered to the squads near it. */
-    private final BuiltReviews reviews = new BuiltReviews();
+    private final BuiltReviews reviews;
     /** The built farms a squad was last given to keep. */
     private Set<FarmMission> tended = Set.of();
 

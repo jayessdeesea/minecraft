@@ -21,10 +21,12 @@ how old it is and that the checks needing time can't be judged yet.
 - Never `C:/mc-state/garrison/garrison.args`. No recursive scan of a home or cloud-sync folder.
 
 ## What you count and read
-- ` ERROR ` lines, `[Fault]`, `[Overrun]`: each count, and every distinct one quoted once.
-- Deaths: `is dead - respawning`, and each `[Casualty]` line in full.
-- Disconnects per soldier, with the server's reason; any soldier with more than one is named.
-- `[Alert]`: grouped by soldier and cause, the three largest groups with one example line each.
+- ` ERROR ` lines, `[Fault]` (each fault's first, with its stack), `[Overrun]`: each count, and every distinct one
+  quoted once; each fault's alarms and recovery: `sh tools/ops/telemetry.sh faults run=<run>`.
+- Deaths: `telemetry.sh deaths run=<run>`, each in full; `death-before hours=<n>` for the five minutes before one.
+- Disconnects per soldier, with the server's reason (`telemetry.sh disconnects run=<run>`); any soldier with more than
+  one is named.
+- Alerts (`telemetry.sh alerts run=<run>`): grouped by kind and soldier, the three largest groups with one example each.
 - `[Outcome]` lines that say SHORT, and `[Mission]` lines: what opened, closed, failed.
 - Each squad: its objective, and every soldier's latest activity, hands, order, report, position, health and food. A
   soldier idle or without work never alerts by itself: say who is, and for how long.

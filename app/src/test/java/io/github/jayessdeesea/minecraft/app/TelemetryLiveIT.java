@@ -2,10 +2,15 @@ package io.github.jayessdeesea.minecraft.app;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.jayessdeesea.minecraft.command.Condition;
+import io.github.jayessdeesea.minecraft.command.Kit;
+import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
+import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
+import io.github.jayessdeesea.minecraft.command.telemetry.Status;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
@@ -25,6 +30,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -102,7 +109,7 @@ class TelemetryLiveIT {
             assertEquals(0, sink.lost());
         }
         List<JsonNode> versions = query("SELECT version, name FROM force.schema_version ORDER BY version", Map.of());
-        assertEquals(List.of(1, 2, 3, 4, 5), versions.stream().map(v -> v.get("version").asInt()).distinct().toList(), "every file recorded: " + versions);
+        assertEquals(List.of(1, 2, 3, 4, 5, 6, 7), versions.stream().map(v -> v.get("version").asInt()).distinct().toList(), "every file recorded: " + versions);
 
         List<JsonNode> back = query("SELECT * FROM force.activity WHERE run = {run:String}", Map.of("run", run));
         assertEquals(1, back.size(), back.toString());
@@ -209,6 +216,115 @@ class TelemetryLiveIT {
         assertEquals(row.values().get("chose").asText(), r.get("chose").asText());
         assertEquals(List.of("T-8"), query("SELECT issued[2] AS second FROM force.decision WHERE run = {run:String}", Map.of("run", run))
                 .stream().map(x -> x.get("second").asText()).toList(), "an array the store indexes");
+    }
+
+    /** {@code s} for {@code unit} at {@code ts}. */
+    private static Stamp at(Stamp s, long ts, String unit) {
+        return new Stamp(ts, s.worldTick(), s.dayTick(), s.echelon(), unit, s.squad(), s.orderId());
+    }
+
+    private static Status status(Stamp s, long ts, String unit, Optional<Condition> condition) {
+        return new Status(at(s, ts, unit), "Mining[step=1, steps=9]", "Mining", "MoveTo (1, 64, -2)", "MoveTo", new Position(-26.5, 24, -22.5), true,
+                condition, "cut the mine", "miner", Map.of("cobblestone", 12, "logs", 3));
+    }
+
+    /** An incident goes in with its nulls and its hostiles an array; a status with its kit and what it carries maps the store indexes. */
+    @Test
+    void anIncidentAndAStatusGoInWithTheirNullsArraysAndMaps() throws Exception {
+        String run = "it-" + UUID.randomUUID();
+        String alice = "Alice-" + run;
+        long now = System.currentTimeMillis();
+        Incident shot = new Incident(at(EventRowsTest.SHOT.stamp(), now, alice), EventRowsTest.SHOT.note());
+        Incident fault = new Incident(at(EventRowsTest.SHOT.stamp(), now + 1, alice), new Incident.Note(Incident.Kind.FAULT, "Alice's tick", "sig",
+                Optional.empty(), OptionalDouble.empty(), List.of(), 60_000, Map.of("phase", "alarm", "count", 3)));
+        Kit kit = new Kit(Optional.of("stone_sword"), 5, 4, 0, 0, 0, 0, false, true, 0, false, 1);
+        try (ClickHouseSink sink = sink(run, 7)) {
+            sink.accept(shot);
+            sink.accept(fault);
+            sink.accept(status(shot.stamp(), now, alice, Optional.of(new Condition(17.5, 18, 2, Optional.of(kit)))));
+            sink.accept(status(shot.stamp(), now + 5_000, alice, Optional.empty()));
+            assertInstanceOf(StoreHealth.Landed.class, sink.flush());
+            assertEquals(0, sink.lost());
+        }
+        List<JsonNode> incidents = query("SELECT * FROM force.incident WHERE run = {run:String} ORDER BY ts", Map.of("run", run));
+        assertEquals(2, incidents.size(), incidents.toString());
+        JsonNode death = incidents.getFirst();
+        assertEquals("death", death.get("kind").asText());
+        assertEquals("death.attack.arrow", death.get("what").asText());
+        assertEquals("entity.minecraft.skeleton", death.get("cause").asText());
+        assertEquals(-26.5, death.get("x").asDouble());
+        assertTrue(death.get("health").isNull(), "health not known: null, not 0");
+        assertEquals(List.of("skeleton", "zombie"), JSON.convertValue(death.get("hostiles"), List.class));
+        assertEquals(EventRows.row(shot, run).values().get("detail").asText(), death.get("detail").asText());
+        JsonNode nowhere = incidents.getLast();
+        assertTrue(nowhere.get("x").isNull() && nowhere.get("y").isNull() && nowhere.get("z").isNull(), nowhere.toString());
+        assertEquals(60_000, nowhere.get("held_ms").asInt());
+        assertEquals(List.of("skeleton"), query("SELECT hostiles[1] AS first FROM force.incident WHERE run = {run:String} AND kind = 'death'",
+                Map.of("run", run)).stream().map(r -> r.get("first").asText()).toList(), "an array the store indexes");
+
+        List<JsonNode> statuses = query("SELECT * FROM force.status WHERE run = {run:String} ORDER BY ts", Map.of("run", run));
+        assertEquals(2, statuses.size(), statuses.toString());
+        JsonNode full = statuses.getFirst();
+        assertEquals(17.5, full.get("health").asDouble());
+        assertEquals(18, full.get("food").asInt());
+        assertEquals(2, full.get("deaths").asInt());
+        assertEquals("stone_sword", full.get("weapon").asText());
+        assertEquals(1, full.get("blocks_known").asInt());
+        assertEquals(kit.counts(), JSON.convertValue(full.get("kit"), new com.fasterxml.jackson.core.type.TypeReference<Map<String, Integer>>() { }));
+        assertEquals(Map.of("cobblestone", 12, "logs", 3), JSON.convertValue(full.get("carried"), new com.fasterxml.jackson.core.type.TypeReference<Map<String, Integer>>() { }));
+        JsonNode bare = statuses.getLast();
+        assertTrue(bare.get("health").isNull() && bare.get("food").isNull() && bare.get("deaths").isNull(), bare.toString());
+        assertEquals("{}", bare.get("kit").toString());
+        assertEquals(List.of(5, 0), query("SELECT kit['arrows'] AS arrows FROM force.status WHERE run = {run:String} ORDER BY ts", Map.of("run", run))
+                .stream().map(r -> r.get("arrows").asInt()).toList(), "a map the store indexes, 0 for a key it hasn't");
+    }
+
+    /** A death and its five minutes before, out of the store: its SITREPs, its spans and what befell it, oldest first, the death last. */
+    @Test
+    void theFiveMinutesBeforeADeathAreItsRowsOldestFirst() throws Exception {
+        String run = "it-" + UUID.randomUUID();
+        String bob = "Bob-" + run;
+        long died = System.currentTimeMillis() - 1_000;
+        Stamp s = EventRowsTest.SHOT.stamp();
+        Activity a = EventRowsTest.MINING;
+        try (ClickHouseSink sink = sink(run, 7)) {
+            sink.accept(status(s, died - 6 * 60_000, bob, Optional.empty())); // before the five minutes: not read
+            sink.accept(status(s, died - 4 * 60_000, bob, Optional.empty()));
+            sink.accept(status(s, died - 60_000, bob, Optional.of(new Condition(6, 12, 0, Optional.empty()))));
+            sink.accept(new Activity(at(s, died - 30_000, bob), a.kind(), a.activity(), died - 90_000, died - 90_000, Activity.EndedBy.CHANGE, "fighting",
+                    false, a.report(), a.orderKind(), a.hands(), a.at(), Map.of()));
+            sink.accept(new Incident(at(s, died - 10_000, bob), new Incident.Note(Incident.Kind.CONTACT, "hurt unseen", "", Optional.empty(),
+                    OptionalDouble.of(4), List.of("skeleton"), 0, Map.of())));
+            sink.accept(new Incident(at(s, died, bob), EventRowsTest.SHOT.note()));
+            // The span open at the death, closed at its time: the same ts as the incident, and read before it.
+            sink.accept(new Activity(at(s, died, bob), a.kind(), "fighting", died - 30_000, died - 30_000, Activity.EndedBy.DEATH, "", false,
+                    a.report(), a.orderKind(), a.hands(), a.at(), Map.of()));
+            // A death heard after the tick closed its span: the marker is at that span's end, a tick after the death.
+            sink.accept(new Activity(at(s, died + 50, bob), a.kind(), "fighting", died - 30_000, died + 50, Activity.EndedBy.DEATH, "", false,
+                    a.report(), a.orderKind(), a.hands(), a.at(), Map.of()));
+            sink.accept(status(s, died + 500, bob, Optional.empty())); // after the death, though within the second: not read
+            sink.accept(status(s, died + 60_000, "Carl-" + run, Optional.empty())); // another soldier's: not read
+            assertInstanceOf(StoreHealth.Landed.class, sink.flush());
+            assertEquals(0, sink.lost());
+        }
+        Path queries = Path.of("..", "tools", "ops", "telemetry");
+        List<JsonNode> before = query(Files.readString(queries.resolve("death-before.sql")), Map.of("hours", "1")).stream()
+                .filter(r -> r.get("unit").asText().equals(bob)).toList();
+        assertEquals(List.of("status", "status", "activity", "incident contact", "activity death", "activity death", "incident death"),
+                before.stream().map(r -> r.get("source").asText()).toList(), "the death last, its span at the same ts before it: " + before);
+        assertEquals(240.0, before.getFirst().get("s_before").asDouble());
+        assertEquals("death.attack.arrow", before.getFirst().get("key").asText());
+        assertTrue(before.getFirst().get("said").asText().contains("health ?"), "a health not known said so: " + before.getFirst());
+        assertTrue(before.get(1).get("said").asText().contains("health 6"), before.get(1).toString());
+        List<JsonNode> deaths = query(Files.readString(queries.resolve("deaths.sql")), Map.of("run", run));
+        assertEquals(1, deaths.size(), deaths.toString());
+        assertEquals("entity.minecraft.skeleton", deaths.getFirst().get("killer").asText());
+        assertEquals(4.0, deaths.getFirst().get("fell").asDouble());
+        for (String q : List.of("alerts", "unknown-blocks", "disconnects", "faults")) {
+            assertEquals(List.of(), query(Files.readString(queries.resolve(q + ".sql")), Map.of("run", run)), q + " runs, and finds none");
+        }
+        assertEquals(2, query(Files.readString(queries.resolve("soldier-incidents.sql")), Map.of("run", run, "unit", bob)).size());
+        assertEquals(4, query(Files.readString(queries.resolve("soldier-status.sql")), Map.of("unit", bob, "minutes", "10")).size(), "the four in ten minutes, the one after the death too");
     }
 
     /** A span the wall clock stepped back across - its end before its start - goes in as it was, and so does its batch. */

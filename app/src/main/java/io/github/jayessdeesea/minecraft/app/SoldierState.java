@@ -3,20 +3,30 @@ package io.github.jayessdeesea.minecraft.app;
 import io.github.jayessdeesea.minecraft.bot.ActivityTrack;
 import io.github.jayessdeesea.minecraft.bot.Hands;
 import io.github.jayessdeesea.minecraft.bot.SoldierActivity;
+import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.SoldierStatus;
 import io.github.jayessdeesea.minecraft.command.TaskRegister;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
+import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
+import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
+import io.github.jayessdeesea.minecraft.command.telemetry.Status;
+import io.github.jayessdeesea.minecraft.protocol.HealthUpdate;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalLong;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * One soldier's state between ticks, built with its connection: a soldier that reconnects starts it empty. Each
- * field says who writes it; what's read across threads is one value, swapped whole.
+ * field says who writes it; what's read across threads is one value, swapped whole. The one home of a soldier's
+ * stamp ({@link #stamp}): its events - its activity's spans, what befalls it, its SITREP - are stamped here.
  *
  * <p>The home the runner's maps keyed by a soldier's name move into, a routine family at a time
  * (backlog/soldier-state-machine.md); its tasking and its activity are the first of it.
@@ -32,25 +42,44 @@ final class SoldierState {
     final ActivityTrack activity = new ActivityTrack();
 
     private final String name;
+    private final String squad;
+    /** Where it stood at its tick's last reading, or null before the first - its tick writes, the connection's thread reads. */
+    private volatile Position at;
+    /** When it died, for its tick to close the span open then, or -1 - the connection's thread sets it, its tick takes it. */
+    private final AtomicLong diedAt = new AtomicLong(-1);
     /** Where the last span of its activity closed, or its first reading's time - its tick writes and reads. */
     private long emittedTo;
     /** The tasking the span of its activity open now began under - its tick writes and reads. */
     private Optional<TaskRegister.Tasking> spanOrder = Optional.empty();
 
-    SoldierState(String name) {
+    SoldierState(String name, String squad) {
         this.name = name;
+        this.squad = squad;
+    }
+
+    /** Its stamp at {@code ts}: a soldier's, of its squad, under the tasking it holds now. */
+    Stamp stamp(ForceJournal journal, long ts) {
+        return stamp(journal, ts, tasked);
+    }
+
+    private Stamp stamp(ForceJournal journal, long ts, Optional<TaskRegister.Tasking> under) {
+        return journal.stamp(ts, Echelon.SOLDIER, name, squad, under.map(TaskRegister.Tasking::id).orElse(""));
     }
 
     /**
-     * The tick's reading at {@code now}: its activity observed - a loop said ({@link LoopReports#changed}) - and the
-     * span of it that closes, if one does, to {@code journal} ({@link ActivityTrack#span}), stamped with the tasking it
-     * began under; a fight or a recovery taking it off its task interrupts its tasking on that task held now
+     * The tick's reading at {@code now}: the {@code contacts} its tick noted, stamped; its activity observed - a loop said
+     * ({@link LoopReports#changed}) - and the spans of it that close, if any do, to {@code journal}
+     * ({@link ActivityTrack#spans}: at a death since the last reading, at a change, at a minute), each stamped with the
+     * tasking it began under; a fight or a recovery taking it off its task interrupts its tasking on that task held now
      * ({@link ActivityTrack.Change#interrupts}). Its tasking is read once, first: the squad loop writes it before it
      * records what its register changed, so a tasking taken off is interrupted only by a tick that read it before then.
      */
-    void observe(ForceJournal journal, long now, String squad, SoldierStatus status, Optional<Hands.Routine> hands) {
+    void observe(ForceJournal journal, long now, SoldierStatus status, Optional<Hands.Routine> hands, List<Incident.Note> contacts) {
         Optional<TaskRegister.Tasking> on = tasked;
+        at = status.position();
+        contacts.forEach(note -> journal.record(new Incident(stamp(journal, now, on), note)));
         boolean first = activity.now().isEmpty();
+        long died = diedAt.getAndSet(-1);
         Optional<ActivityTrack.Change> change = activity.observe(now, SoldierActivity.of(status.report(), on.map(TaskRegister.Tasking::task)), hands);
         change.ifPresent(c -> LoopReports.changed(name, c, status.report(), GarrisonStatus.inWords(status.order())));
         if (first) {
@@ -59,30 +88,88 @@ final class SoldierState {
             return;
         }
         Optional<TaskRegister.Tasking> began = spanOrder;
-        ActivityTrack.span(emittedTo, now, change).ifPresent(span -> {
-            journal.record(span(journal, squad, span, change, status, hands, began));
+        List<ActivityTrack.Span> spans = ActivityTrack.spans(emittedTo, now, change, died < 0 ? OptionalLong.empty() : OptionalLong.of(died));
+        for (ActivityTrack.Span span : spans) {
+            journal.record(span(journal, now, span, change, status, hands, began));
             emittedTo = span.to();
+        }
+        if (!spans.isEmpty()) {
             spanOrder = on;
-        });
+        }
         change.filter(ActivityTrack.Change::interrupts).ifPresent(c -> on.filter(t -> t.task().equals(c.from().label())).ifPresent(t ->
                 journal.record(OrderEvents.tasking(journal, OrderEvent.Event.INTERRUPTED, squad, t, c.to().label(), Map.of(), now))));
     }
 
-    /** The span closed, as an event: the activity it held, the tasking it {@code began} under, and what it ended on. */
-    private Activity span(ForceJournal journal, String squad, ActivityTrack.Span span, Optional<ActivityTrack.Change> change,
+    /**
+     * The span closed, as an event: the activity it held - the one left, in a tick that changed it - the tasking it
+     * {@code began} under, and what it ended on; only the span the change closes says what came next.
+     */
+    private Activity span(ForceJournal journal, long now, ActivityTrack.Span span, Optional<ActivityTrack.Change> change,
                           SoldierStatus status, Optional<Hands.Routine> hands, Optional<TaskRegister.Tasking> began) {
         ActivityTrack.Now held = activity.now().orElseThrow();
+        Optional<ActivityTrack.Change> closed = change.filter(c -> span.by() == Activity.EndedBy.CHANGE);
         Map<String, Object> detail = new HashMap<>();
         detail.put("report", status.report().toString());
         detail.put("order", GarrisonStatus.inWords(status.order()));
         detail.put("changes", held.changes());
         detail.put("returns", held.returns());
-        change.ifPresent(c -> detail.put("returns_lately", c.returnsLately()));
-        return new Activity(journal.stamp(span.to(), Echelon.SOLDIER, name, squad, began.map(TaskRegister.Tasking::id).orElse("")), Activity.Kind.TASK,
+        closed.ifPresent(c -> detail.put("returns_lately", c.returnsLately()));
+        return new Activity(stamp(journal, span.to(), began), Activity.Kind.TASK,
                 change.map(c -> c.from().label()).orElse(held.activity().label()),
-                change.map(c -> span.to() - c.heldMillis()).orElse(held.since()), span.from(), span.by(),
-                change.map(c -> c.to().label()).orElse(""), change.map(ActivityTrack.Change::returned).orElse(false),
+                change.map(c -> now - c.heldMillis()).orElse(held.since()), span.from(), span.by(),
+                closed.map(c -> c.to().label()).orElse(""), closed.map(ActivityTrack.Change::returned).orElse(false),
                 status.report().getClass().getSimpleName(), status.order().getClass().getSimpleName(),
                 hands.map(h -> h.name().toLowerCase(Locale.ROOT)).orElse(""), status.position(), detail);
+    }
+
+    /**
+     * It died at {@code now}, as the server's {@code message} says, with what led up to it: the death recorded, where its
+     * tick last stood it, and its time kept for the tick to close the span open at it. The connection's thread's.
+     */
+    void died(ForceJournal journal, long now, String message, FlightRecorder.Casualty casualty) {
+        diedAt.set(now); // first: the tick closes its span whatever building the record does
+        Map<String, Object> detail = new HashMap<>(casualty.detail());
+        detail.put("message", message);
+        incident(journal, now, new Incident.Note(Incident.Kind.DEATH, Incident.key(message), Incident.killer(message), Optional.ofNullable(at),
+                OptionalDouble.empty(), List.of(), 0, detail));
+    }
+
+    /** Its health heard at {@code now}, {@code before} the last heard: the damage, if it was hurt, where it stands. The connection's thread's. */
+    void heard(ForceJournal journal, long now, Optional<HealthUpdate> before, HealthUpdate after) {
+        OptionalDouble was = before.map(b -> OptionalDouble.of(b.health())).orElse(OptionalDouble.empty());
+        Incident.dealt(was, after.health()).ifPresent(dealt -> incident(journal, now, new Incident.Note(Incident.Kind.DAMAGE, "hurt", "",
+                Optional.ofNullable(at), OptionalDouble.of(after.health()), List.of(), 0, Map.of("before", was.getAsDouble(), "dealt", dealt))));
+    }
+
+    /** {@code note}, what befell it at {@code now} - an alert, a disconnect - stamped as its own. */
+    void incident(ForceJournal journal, long now, Incident.Note note) {
+        journal.record(new Incident(stamp(journal, now), note));
+    }
+
+    /**
+     * {@code name} of {@code squad} lost its connection to {@code cause} at {@code now}: stamped by its {@code state}, or -
+     * lost before its state was made, joined with no position yet - as its, under no order.
+     */
+    static void disconnected(ForceJournal journal, long now, Optional<SoldierState> state, String name, String squad, Throwable cause) {
+        journal.record(new Incident(state.map(s -> s.stamp(journal, now)).orElseGet(() -> journal.stamp(now, Echelon.SOLDIER, name, squad)),
+                disconnect(cause)));
+    }
+
+    /** A connection lost to {@code cause}: its class, and its message - the server's reason - or, with none, its class's name. */
+    static Incident.Note disconnect(Throwable cause) {
+        return new Incident.Note(Incident.Kind.DISCONNECT, cause.getClass().getSimpleName(), cause.getMessage() == null ? cause.getClass().getName()
+                : cause.getMessage(), Optional.empty(), OptionalDouble.empty(), List.of(), 0, Map.of());
+    }
+
+    /**
+     * Its SITREP at {@code now}, as {@code status} reports it - {@code blocksKnown} whether the world model has blocks where
+     * it stands - with what it carries and what it's doing: the squad loop's.
+     */
+    void status(ForceJournal journal, long now, SoldierStatus status, boolean blocksKnown) {
+        Optional<ActivityTrack.Now> doing = activity.now();
+        journal.record(new Status(stamp(journal, now), status.report().toString(), status.report().getClass().getSimpleName(),
+                GarrisonStatus.inWords(status.order()), status.order().getClass().getSimpleName(), status.position(), blocksKnown, status.condition(),
+                doing.map(n -> n.activity().label()).orElse(""), doing.flatMap(ActivityTrack.Now::hands).map(h -> h.name().toLowerCase(Locale.ROOT)).orElse(""),
+                carried));
     }
 }

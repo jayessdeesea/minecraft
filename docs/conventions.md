@@ -92,7 +92,9 @@ soldier's tick - is cancelled by its executor for good, which is the quietest fa
 one line in the log, then soldiers working their last orders with no squad leader or platoon leader. So
 every periodic task runs guarded (`app.Faults`): a fault is logged with its stack trace the first
 time, counted after that and raised as an alarm once a minute while it lasts, its recovery said,
-and every fault since the last dawn is in the AAR. A guarded tick that runs through is a recovery,
+and every fault since the last dawn is in the AAR. The force's own faults are incidents of the telemetry - the first
+failure a row as well as its stack in the log, the alarms and the recovery rows alone; the sink's own stay lines of
+the log, since the store they'd be rows of may be the fault. A guarded tick that runs through is a recovery,
 whatever it did; a task that reports its own outcome can say it had nothing to try (`Faults.untried`,
 as the telemetry sink's flush does), and then its fault lasts, and is alarmed, until a try succeeds. A fault
 that is its input's and not the task's - an event the sink can't write - is named by its kind, never by its
@@ -280,7 +282,7 @@ alerts.
 
 What a soldier does on contact is one pure function (`bot.Contact.respond`), and `bot`'s `ContactEvalTest` is the table
 of its answers: a row a combination of weapon, armour, health, hostile and ground, with the response it gives. A
-`[Contact]` line whose combination isn't in the table is added as a row, with what the code answers today, before
+contact incident whose combination isn't in the table is added as a row, with what the code answers today, before
 anything is fixed (operator, 2026-11-24: as more combinations are found they join the eval suite). The fix then flips
 that row's expectation in its own commit, so the diff shows which answers a change moved and that no other did. A
 combination that only a table row holds is also one a later change can't break unseen. What the answers should be is
@@ -425,7 +427,7 @@ example, a "doesn't do X yet" that now does. And the backlog: an item the change
 moved to `landed`, or deleted when the field has nothing to show, one it advanced is trimmed to what's left. A fact found in two places is collapsed to one
 home, the other pointing at it.
 
-**After every live run, review the tenets.** Each death, `[Alert]`, timeout and order that was
+**After every live run, review the tenets.** Each death, alert, timeout and order that was
 awkward to give is checked against [docs/echelons/tenets.md](echelons/tenets.md): a soldier duty
 that didn't hold, a squad leader's miss, or something no echelon's API could say. A gap becomes a
 change to the tenets or the API, or a backlog item. Finding nothing to change is a fine outcome;

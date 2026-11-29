@@ -13,8 +13,10 @@ the garrison, no Maven job. `docs/watches/` describes the watch you serve and `D
   `POST /chat`.
 - The run's log: `C:/mc-state/garrison/logs/<yyyy>/<mm>/<dd>/*_application.log`, lines of the live run's process id
   (the last field of the last line of `C:/mc-state/garrison/runs.log`). A soldier's own lines are on its `<Name>-tick`
-  thread; `[Loop]`, `[Alert]`, `[Dig]`, `[Contact]` and CANTCO are the leads. A soldier's changes of activity are
-  rows of the store: `sh tools/ops/telemetry.sh activity-changes run=<run>` and `activity-transitions run=<run>`.
+  thread; `[Loop]`, `[Dig]` and CANTCO are the leads. A soldier's changes of activity and what befell it - its
+  deaths, contacts, damage, alerts - are rows of the store: `sh tools/ops/telemetry.sh activity-changes run=<run>`,
+  `activity-transitions run=<run>`, `soldier-incidents run=<run> unit=<name>` and `death-before hours=<n>`. A failed
+  simulation's events, incidents among them, are the `[Event]` lines of its scenario's log, each its row as JSON.
 - A world snapshot, when the question is what stands where: `garrison-state/worlds/<Soldier>-<time>.json`, its `states`
   indexed `((y-minY)*sizeZ+(z-minZ))*sizeX+(x-minX)`, block names from
   `bot/src/main/resources/io/github/jayessdeesea/minecraft/bot/world/block-classes-777.txt`.

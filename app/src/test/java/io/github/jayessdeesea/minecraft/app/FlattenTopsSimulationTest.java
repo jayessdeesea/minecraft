@@ -38,6 +38,8 @@ class FlattenTopsSimulationTest {
 
     @TempDir
     Path state;
+    /** The scenario's events: its alerts among them. */
+    private final LoggedEvents events = new LoggedEvents("simulation");
 
     @BeforeEach
     void nameTheScenario(TestInfo test) {
@@ -71,7 +73,7 @@ class FlattenTopsSimulationTest {
         SimSquad sim = SimSquad.of(clock, server, roster)
                 .orders(s -> new Objective("Keep the camp's farm", new Position(10.5, GROUND + 1, 2.5),
                 "Food for the force", new Objective.Task.Farm())).leaderAt(chunk)
-                .connector(new PlayerPosition(30.5, GROUND + 1, 8.5), kit)
+                .connector(new PlayerPosition(30.5, GROUND + 1, 8.5), kit).events(events)
                 .build(state);
         sim.chain.onOperatorFarm("Pat", FARM);
         sim.run();
@@ -180,10 +182,10 @@ class FlattenTopsSimulationTest {
         SimServer server = new SimServer(clock, with((x, y, z) -> x == 40 && z == 8 && y == GROUND + 1 ? UNKNOWN_STATE
                 : x == 42 && z == 8 && y == GROUND + 1 ? SimItems.FENCE : -1), 1000);
         List<String> log = run(server, clock, FarmMissionSimulationTest.kit(), 40);
-        assertEquals(List.of(), log.stream().filter(l -> l.contains("[Alert] unknown block") && l.contains("PASSABLE")).limit(4).toList(),
-                "nothing alerted that a body walks through");
-        assertTrue(log.stream().anyMatch(l -> l.contains("[Alert] unknown block state " + UNKNOWN_STATE)), "the unknown block alerted, by its state: "
-                + log.stream().filter(l -> l.contains("[Alert] unknown")).limit(4).toList());
+        List<String> unknown = events.recorded().of(io.github.jayessdeesea.minecraft.command.telemetry.Incident.class).stream()
+                .filter(i -> i.note().what().equals("unknown block")).map(i -> i.note().cause()).toList();
+        assertEquals(List.of(), unknown.stream().filter(c -> c.contains("PASSABLE")).limit(4).toList(), "nothing alerted that a body walks through");
+        assertTrue(unknown.stream().anyMatch(c -> c.startsWith("state " + UNKNOWN_STATE + " ")),"the unknown block alerted, by its state: " + unknown.stream().limit(4).toList());
         assertTrue(log.stream().anyMatch(l -> l.contains("[Request]") && l.contains("state " + UNKNOWN_STATE) && l.contains("no break time known")),
                 "said up the chain by name: " + log.stream().filter(l -> l.contains("[Request]")).limit(8).toList());
         assertTrue(log.stream().noneMatch(l -> l.contains("[Objectives] Alpha: " + FARM.said(FARM.steps().getFirst()) + " DONE")),

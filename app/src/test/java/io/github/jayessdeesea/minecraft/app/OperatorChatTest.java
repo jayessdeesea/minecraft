@@ -218,7 +218,7 @@ class OperatorChatTest {
         assertEquals("CANTCO: no farm mission is open on chunk (1, 3), x 16..31 z 48..63 - nothing cancelled.", again.get("done").get(0).asText());
 
         assertEquals(Map.of(), new ObjectiveBook(() -> registers).openMissions(), "after a restart, nothing to carry on");
-        FarmMissions restarted = new FarmMissions(cause -> { });
+        FarmMissions restarted = new FarmMissions(cause -> { }, alert -> { });
         restarted.keptIn(new ObjectiveBook(() -> registers));
         restarted.give(FarmMission.atSeaLevel(5, 5), 9_000);
         assertEquals(FarmMission.atSeaLevel(5, 5), restarted.current().orElseThrow().getKey(), "the cancelled one isn't carried on ahead of a new one");

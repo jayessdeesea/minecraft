@@ -27,19 +27,22 @@ build running is the one last deployed. A pass that finds the last one's work br
 ## A pass
 1. **Stats first.** `GET /status` and the latest hourly logs (`C:/mc-state/garrison/logs/`), against the last pass's
    numbers in the watch log:
-   - **Deaths** - each soldier's `deaths` in its condition, and `[Casualty]` lines. A new death is dug into before
-     anything else: who, where, what killed it, what it was ordered to do, whether a change of ours caused it.
+   - **Deaths** - each soldier's `deaths` in its condition, and `telemetry.sh deaths run=<run>` (the store's death
+     incidents; `death-before hours=1` the five minutes before each). A new death is dug into before anything else: who,
+     where, what killed it, what it was ordered to do, whether a change of ours caused it.
    - **Each goal's progress and its rate** - `[Mission]` lines: columns, cells, fixtures left. A count that hasn't moved
      since the last pass is a stall, and a stall is dug into, whatever else is going on.
    - **Retries that aren't working** - `[Retry]` (a thing failed four times running at one target, said again at each
      doubling: `bot.supply.Setbacks`), `[Outcome] loop` (four trips running that moved nothing: `app.ErrandLedger`),
-     `telemetry.sh stalled hours=1` (a task's count not falling), `couldn't` and `gives up` lines, crowding alerts. Each is somebody not
+     `telemetry.sh stalled hours=1` (a task's count not falling), `couldn't` and `gives up` lines, crowding alerts
+     (`telemetry.sh alerts run=<run>`). Each is somebody not
      accomplishing what it was sent to do: dug into from its count and its reason, not waited on.
    - **Orders, followed or not.** An order is followed down the chain: what was given (`[PL -> squad]`, the squad
      leader's FRAGO, a soldier's tasking - each issued under the one above it, `telemetry.sh orders run=<run>`),
      whether it was taken (WILCO, CANTCO, a decision
      that failed - by rules, `[Fault] PL's decision failed` or `[Fault] Alpha's squad leader's decision failed`, once with
-     its stack and then `[Fault] ALARM` a minute while it lasts, and in the dawn review; by a model, "no decision - keeping
+     its stack, then an alarm a minute while it lasts (`telemetry.sh faults run=<run>`), and in the dawn review; by a
+     model, "no decision - keeping
      the current objectives" or "no decision - squad keeps its last order" each time - a `[Guardrail]` putting a squad on
      something else), and how long from given to
      worked. Three things are dug into, each as a blocker is: an order **not followed** - given and never worked, or
@@ -61,7 +64,8 @@ build running is the one last deployed. A pass that finds the last one's work br
      conformance pass fixing a cell - the log says what was different and, where it can be told, who or what made it
      so (`[Place]` and `[Dig]` name the routine). A difference that comes back, or one the force itself made, is a
      defect upstream of the repair: found and fixed there, not left to the repair to keep mending.
-   - **Faults** (`[Fault]`), STALLED and CANTCO soldiers, squads with no task, the night's ore.
+   - **Faults** (`[Fault]`, the first of each with its stack; `telemetry.sh faults run=<run>`, each one's life), STALLED
+     and CANTCO soldiers, squads with no task, the night's ore.
 2. **The biggest blocker to the goals, one.** Found from the stats, not from a list of ideas. What doesn't serve the
    goals goes to `backlog/`, not into code.
 3. **Reproduce it first: a goal that isn't moving gets an eval, in that pass.** Not a reading of the log and a guess:

@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * is backlog/engagement-rules.md's, and a change there flips rows here, in the same commit.
  *
  * <p>To add a row (docs/conventions.md, "A contact met live is a row first"): copy a line of {@link #rows}, set its
- * columns from the {@code [Contact]} line, run, and put down what it answers.
+ * columns from the contact incident (its {@code hostiles}, {@code kit} and {@code facts}), run, and put down what it answers.
  *
  * <p>Columns:
  * <ul>

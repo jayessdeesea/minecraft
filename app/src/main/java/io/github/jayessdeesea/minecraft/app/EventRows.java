@@ -5,21 +5,31 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.jayessdeesea.minecraft.command.Condition;
+import io.github.jayessdeesea.minecraft.command.Kit;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
 import io.github.jayessdeesea.minecraft.command.telemetry.ForceEvent;
+import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
+import io.github.jayessdeesea.minecraft.command.telemetry.Status;
 
 import java.time.Instant;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.TreeMap;
 
 /**
  * Each of the force's events as a row of its table in the store, through Jackson: a column a field, in the table's
  * order; times as ISO-8601 instants (the store parses them with {@code date_time_input_format=best_effort}); names of
  * kinds in lower case; what's particular to an event, an activity's {@code detail}, an order event's {@code params}, a
- * decision's {@code shown} and {@code chose}, one JSON string, the keys of every map in it sorted; a decision's
- * {@code issued} an array.
+ * decision's {@code shown} and {@code chose}, an incident's {@code detail}, one JSON string, the keys of every map in
+ * it sorted; a decision's {@code issued} and an incident's {@code hostiles} arrays; a status's {@code kit} and
+ * {@code carried} objects, for the store's Map columns; what isn't known - an incident nowhere, a condition not yet
+ * reported - JSON null.
  */
 final class EventRows {
 
@@ -39,6 +49,8 @@ final class EventRows {
             case Activity a -> new Row("activity", activity(a, run));
             case OrderEvent o -> new Row("order_event", orderEvent(o, run));
             case Decision d -> new Row("decision", decision(d, run));
+            case Incident i -> new Row("incident", incident(i, run));
+            case Status s -> new Row("status", status(s, run));
         };
     }
 
@@ -118,6 +130,64 @@ final class EventRows {
         ArrayNode issued = row.putArray("issued");
         d.issued().forEach(issued::add);
         return row;
+    }
+
+    private static ObjectNode incident(Incident i, String run) {
+        ObjectNode row = stamped(i.stamp(), run);
+        Incident.Note n = i.note();
+        row.put("kind", lower(n.kind()));
+        row.put("what", n.what());
+        row.put("cause", n.cause());
+        coordinate(row, "x", n.at().map(p -> OptionalDouble.of(p.x())).orElse(OptionalDouble.empty()));
+        coordinate(row, "y", n.at().map(p -> OptionalDouble.of(p.y())).orElse(OptionalDouble.empty()));
+        coordinate(row, "z", n.at().map(p -> OptionalDouble.of(p.z())).orElse(OptionalDouble.empty()));
+        coordinate(row, "health", n.health());
+        ArrayNode hostiles = row.putArray("hostiles");
+        n.hostiles().forEach(hostiles::add);
+        row.put("held_ms", n.heldMillis());
+        try {
+            row.put("detail", JSON.writeValueAsString(n.detail()));
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException("an incident's detail isn't JSON: " + n.detail(), e);
+        }
+        return row;
+    }
+
+    private static ObjectNode status(Status s, String run) {
+        ObjectNode row = stamped(s.stamp(), run);
+        row.put("report_kind", s.reportKind());
+        row.put("report", s.report());
+        row.put("order_kind", s.orderKind());
+        row.put("order_said", s.order());
+        row.put("x", s.at().x());
+        row.put("y", s.at().y());
+        row.put("z", s.at().z());
+        row.put("blocks_known", s.blocksKnown() ? 1 : 0);
+        Optional<Condition> c = s.condition();
+        coordinate(row, "health", c.map(k -> OptionalDouble.of(k.health())).orElse(OptionalDouble.empty()));
+        c.ifPresentOrElse(k -> row.put("food", k.food()), () -> row.putNull("food"));
+        c.ifPresentOrElse(k -> row.put("deaths", k.deaths()), () -> row.putNull("deaths"));
+        Optional<Kit> kit = c.flatMap(Condition::kit);
+        row.put("weapon", kit.flatMap(Kit::weapon).orElse(""));
+        counts(row.putObject("kit"), kit.map(Kit::counts).orElse(Map.of()));
+        counts(row.putObject("carried"), s.carried());
+        row.put("activity", s.activity());
+        row.put("hands", s.hands());
+        return row;
+    }
+
+    /** {@code value} as the column {@code name}: JSON null where it isn't known. */
+    private static void coordinate(ObjectNode row, String name, OptionalDouble value) {
+        if (value.isPresent()) {
+            row.put(name, value.getAsDouble());
+        } else {
+            row.putNull(name);
+        }
+    }
+
+    /** {@code counts} into {@code map}, a column of the store's Map type, sorted by key. */
+    private static void counts(ObjectNode map, Map<String, Integer> counts) {
+        new TreeMap<>(counts).forEach(map::put);
     }
 
 

@@ -6,7 +6,9 @@ import io.github.jayessdeesea.minecraft.command.Objective;
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.Resource;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
+import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
+import io.github.jayessdeesea.minecraft.command.telemetry.Status;
 import org.apache.logging.log4j.ThreadContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -100,6 +102,7 @@ class ActivityEventsSimulationTest {
         }
         assertTrue(changes > 0, "the squad changed activity at least once: " + bySoldier);
 
+        assertEquals(0, events.unwritable(), "every event written as its line");
         List<String> log = Files.readAllLines(Path.of("target", "sim", scenario + ".log"));
         assertFalse(log.stream().anyMatch(l -> l.contains("[State]")), "a change of activity is an event, not a line of its own");
         assertEquals(events.recorded().of(Activity.class).size(), log.stream().filter(l -> l.contains("[Event] {\"table\":\"activity\"")).count(),
@@ -112,5 +115,51 @@ class ActivityEventsSimulationTest {
         Set<String> taskings = events.recorded().of(OrderEvent.class).stream().filter(e -> e.event() == OrderEvent.Event.ISSUED
                 && e.level() == OrderEvent.Level.TASKING).map(e -> e.stamp().orderId()).collect(Collectors.toSet());
         assertTrue(!spanOrders.isEmpty() && taskings.containsAll(spanOrders), "each span on a task under a tasking issued: " + spanOrders + " of " + taskings);
+    }
+
+    /**
+     * Alice killed outright two minutes in: one death incident, its key the server's; the span open at it ends at it, the
+     * next starts there; every soldier's SITREP a status row every 5 s - and none of it a line of the log.
+     */
+    @Test
+    void aDeathIsAnIncidentClosingTheSpanOpenAtItAndEachSoldiersSitrepIsAStatusRow() throws IOException {
+        SimClock clock = new SimClock();
+        SimServer server = new SimServer(clock, WoodDutiesSimulationTest::wood, 24_000);
+        List<String> squad = List.of("Alice", "Bob", "Carl", "Dana");
+        Position camp = new Position(0.5, GROUND + 1, 0.5);
+        Objective forWood = new Objective("Cut wood", camp, "Logs for the depot", new Objective.Task.Gather(Resource.WOOD));
+        LoggedEvents events = new LoggedEvents("simulation");
+        SimSquad.of(clock, server, new Roster("Alpha:" + String.join(",", squad))).orders(s -> forWood).leaderAt(camp).events(events)
+                .kit(List.of(new int[]{36, SimServer.ITEM_WOODEN_SWORD, 1}, new int[]{38, SimServer.ITEM_BREAD, 16}))
+                .start(state);
+        clock.advance(2 * 60_000);
+        server.kill("Alice", "death.fell.accident.generic[Alice]");
+        clock.advance(2 * 60_000);
+
+        List<Incident> deaths = events.recorded().of(Incident.class).stream().filter(i -> i.note().kind() == Incident.Kind.DEATH).toList();
+        assertEquals(1, deaths.size(), deaths + "; the server's: " + server.deaths);
+        Incident death = deaths.getFirst();
+        assertEquals("Alice", death.stamp().unit());
+        assertEquals("death.fell.accident.generic", death.note().what());
+        List<Activity> hers = events.recorded().of(Activity.class).stream().filter(a -> a.stamp().unit().equals("Alice")).toList();
+        List<Activity> ended = hers.stream().filter(a -> a.endedBy() == Activity.EndedBy.DEATH).toList();
+        assertEquals(1, ended.size(), "her span open at it ends at it: " + hers);
+        assertEquals(death.stamp().ts(), ended.getFirst().stamp().ts());
+        Activity after = hers.get(hers.indexOf(ended.getFirst()) + 1);
+        assertEquals(death.stamp().ts(), after.from(), "the span after starts at the death");
+        assertEquals(ended.getFirst().activity(), after.activity(), "and goes on with the same activity to its own end");
+
+        Map<String, List<Status>> statuses = events.recorded().of(Status.class).stream().collect(Collectors.groupingBy(s -> s.stamp().unit()));
+        assertEquals(Set.copyOf(squad), statuses.keySet(), "every soldier's SITREP");
+        for (Map.Entry<String, List<Status>> soldier : statuses.entrySet()) {
+            assertTrue(soldier.getValue().size() >= 4 * 60 / 5 - 2, "a row every 5 s - " + soldier.getKey() + ": " + soldier.getValue().size());
+            assertEquals("Alpha", soldier.getValue().getFirst().stamp().squad());
+        }
+
+        assertEquals(0, events.unwritable(), "every event written as its line");
+        List<String> log = Files.readAllLines(Path.of("target", "sim", scenario + ".log"));
+        assertFalse(log.stream().anyMatch(l -> l.contains("[Casualty]") || l.contains("is dead - respawning")), "a death is an incident, not a line");
+        assertFalse(log.stream().anyMatch(l -> squad.stream().anyMatch(n -> l.startsWith("  " + n + " at ("))), "a soldier's SITREP is a row, not a line");
+        assertTrue(log.stream().anyMatch(l -> l.contains("[squad -> Alpha] SITREP")), "the squad's SITREP stays a line");
     }
 }
