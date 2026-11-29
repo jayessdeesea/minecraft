@@ -69,13 +69,14 @@ Each points to its home, which has the reasons.
   the fault. [docs/conventions.md](docs/conventions.md#refactor-every-sixteenth-commit-between-profiles)
 - **A retry changes something:** wait longer and out of step, then another target, another means, ask for help, give
   it up and say so - never the same try again; and the count is logged. [docs/conventions.md](docs/conventions.md#a-retry-changes-something)
-- **Refactor every sixteenth commit, between profiles:** 8 past each profile, measure with `tools/ops/hotspots.sh` and make one
-  extraction with no change of behaviour; `ArchitectureTest`'s caps only come down.
+- **Refactor every sixteenth commit, between profiles:** 8 past each multiple of 16, measure with `tools/ops/hotspots.sh` and make one
+  extraction with no change of behaviour; `ArchitectureTest`'s caps only come down. Due until a commit marks it taken.
   [docs/conventions.md](docs/conventions.md#refactor-every-sixteenth-commit-between-profiles)
 - **A comment is the rule and its reason:** no incident history - that's git's.
   [docs/conventions.md](docs/conventions.md#a-comment-is-the-rule-and-its-reason)
-- **Profile every sixteenth commit:** at a commit count that's a multiple of 16, record the live
-  garrison with Flight Recorder and fix the worst offenders where it makes sense.
+- **Profile every sixteenth commit:** once main's commit count reaches a multiple of 16, record the live
+  garrison with Flight Recorder and fix the worst offenders where it makes sense; due until a commit marks it taken
+  (`tools/ops/due.sh` says what is due).
   [docs/conventions.md](docs/conventions.md#profile-every-sixteenth-commit)
 - **Don't ask the order of work.** What needs doing, do; ask only what changes what gets built.
   [docs/conventions.md](docs/conventions.md#working-without-guidance)

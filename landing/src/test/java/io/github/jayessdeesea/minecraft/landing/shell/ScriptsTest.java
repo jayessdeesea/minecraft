@@ -386,11 +386,11 @@ class ScriptsTest {
         assertEquals(List.of("m.txt"), calls());
     }
 
-    /** Landed (0): the count on main, and the pass that count makes due - a refactor at 8, a profile at 16, none at 9. */
+    /** Landed (0): the count on main, and what due.sh says is due there - a refactor at 8, a profile at 16, none at 7. */
     @ParameterizedTest
     @CsvSource({
+            "7, ''",
             "8, a refactor pass is due",
-            "9, ''",
             "16, a profile is due"})
     void commitShLandedSaysTheCountAndWhatIsDue(int commits, String due) throws IOException, InterruptedException {
         repoOf(commits);
@@ -402,6 +402,116 @@ class ScriptsTest {
         } else {
             assertTrue(ran.out().contains("commit " + commits + ": " + due), ran.out());
         }
+    }
+
+    /**
+     * This test's dir a git repository of {@code commits} empty commits, those {@code marks} names - {@code <count>:<kinds>},
+     * {@code ;} between them, the kinds {@code +} between them - with a last paragraph of a {@code Schedule:} trailer a
+     * kind; {@code <count>:<kind>/} puts a later paragraph under it, so it is no trailer.
+     */
+    private void repoMarked(int commits, String marks) throws IOException, InterruptedException {
+        Map<Integer, String> marked = new java.util.HashMap<>();
+        for (String mark : marks.split(";")) {
+            if (!mark.isBlank()) {
+                String[] at = mark.strip().split(":");
+                marked.put(Integer.parseInt(at[0]), at[1]);
+            }
+        }
+        StringBuilder script = new StringBuilder("git init -q . || exit 1\n");
+        for (int i = 1; i <= commits; i++) {
+            StringBuilder message = new StringBuilder(" -m c" + i);
+            String kinds = marked.get(i);
+            if (kinds != null) {
+                boolean above = kinds.endsWith("/");
+                List<String> trailers = new ArrayList<>();
+                for (String kind : kinds.replace("/", "").split("[+]")) {
+                    trailers.add("Schedule: " + kind);
+                }
+                message.append(" -m '").append(String.join("\n", trailers)).append("\nCo-Authored-By: t <t@t>'");
+                if (above) {
+                    message.append(" -m later");
+                }
+            }
+            script.append("git -c user.name=t -c user.email=t@t commit -q --allow-empty").append(message).append(" || exit 1\n");
+        }
+        Path make = dir.resolve("make-repo.sh");
+        Files.writeString(make, script.toString());
+        assertEquals(0, sh(make, Map.of(), "").exit());
+    }
+
+    /**
+     * due.sh: a profile due from a multiple of 16 reached, a pass from 8 past one, each until a commit at or past it is
+     * marked taken by its trailer - in the message's last paragraph - and each said once, with the latest count due.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "7  | ''                     | ''",
+            "8  | ''                     | commit 8: a refactor pass is due, since commit 8",
+            "9  | 8:refactor-pass        | ''",
+            "9  | 9:refactor-pass        | ''",
+            "15 | 7:refactor-pass        | commit 15: a refactor pass is due, since commit 8",
+            "9  | 8:refactor-pass/       | commit 9: a refactor pass is due, since commit 8",
+            "16 | 8:refactor-pass        | commit 16: a profile is due, since commit 16",
+            "17 | 16:profile+refactor-pass | ''",
+            "40 | 17:profile;25:refactor-pass | commit 40: a profile is due, since commit 32;commit 40: a refactor pass is due, since commit 40",
+            "40 | 33:profile;40:refactor-pass | ''",
+            "40 | 33:refactor-pass;34:profile | commit 40: a refactor pass is due, since commit 40"})
+    void dueShSaysWhatIsDueAndSinceWhichCount(int commits, String marks, String due) throws IOException, InterruptedException {
+        repoMarked(commits, marks);
+        Ran ran = sh(OPS.resolve("due.sh"), Map.of(), "", "HEAD");
+        assertEquals(0, ran.exit(), ran.out());
+        List<String> said = ran.out().lines().map(l -> l.replaceFirst(" [(]docs/.*", "")).toList();
+        assertEquals(due.isEmpty() ? List.of() : List.of(due.split(";")), said, ran.out());
+    }
+
+    /** due.sh with no commit given reads origin/main, not the worktree's HEAD: a mark not yet on main takes nothing. */
+    @Test
+    void dueShReadsMainByDefault() throws IOException, InterruptedException {
+        repoMarked(17, "17:profile");
+        Path ref = dir.resolve("ref.sh");
+        Files.writeString(ref, "git update-ref refs/remotes/origin/main HEAD~1\n");
+        assertEquals(0, sh(ref, Map.of(), "").exit());
+        Ran ran = sh(OPS.resolve("due.sh"), Map.of(), "");
+        assertEquals(0, ran.exit(), ran.out());
+        assertEquals(List.of("commit 16: a profile is due, since commit 16", "commit 16: a refactor pass is due, since commit 8"),
+                ran.out().lines().map(l -> l.replaceFirst(" [(]docs/.*", "")).toList(), ran.out());
+    }
+
+    /**
+     * due.sh reads a trailer whole, as git does: one folded onto a second line is that value unfolded, not its first line;
+     * and only main's own line of commits, not a side branch merged into it, whatever their dates.
+     */
+    @Test
+    void dueShReadsFoldedTrailersWholeAndTheFirstParentsOnly() throws IOException, InterruptedException {
+        Path make = dir.resolve("make-repo.sh");
+        Files.writeString(make, String.join("\n",
+                "git init -q . || exit 1",
+                "c() { git -c user.name=t -c user.email=t@t commit -q --allow-empty \"$@\" || exit 1; }",
+                "i=0; while [ $i -lt 7 ]; do i=$((i + 1)); c -m c$i; done",
+                "c -m c8 -m 'Schedule: refactor-pass",
+                "  extra'",
+                "i=8; while [ $i -lt 15 ]; do i=$((i + 1)); c -m c$i; done",
+                "c -m c16 -m 'Schedule: profile'",
+                "git checkout -q -b side HEAD~15",
+                "GIT_COMMITTER_DATE='2099-01-01T00:00:00Z' c -m side -m 'Schedule: profile'",
+                "git checkout -q -",
+                "git -c user.name=t -c user.email=t@t merge -q --no-ff --no-edit side || exit 1",
+                ""));
+        assertEquals(0, sh(make, Map.of(), "").exit());
+        Ran ran = sh(OPS.resolve("due.sh"), Map.of(), "", "HEAD");
+        assertEquals(0, ran.exit(), ran.out());
+        assertEquals(List.of("commit 18: a refactor pass is due, since commit 8"),
+                ran.out().lines().map(l -> l.replaceFirst(" [(]docs/.*", "")).toList(), ran.out());
+    }
+
+    /** due.sh at a commit given reads that commit's count and history, not the branch's tip. */
+    @Test
+    void dueShReadsTheCommitGiven() throws IOException, InterruptedException {
+        repoMarked(20, "18:refactor-pass");
+        Ran ran = sh(OPS.resolve("due.sh"), Map.of(), "", "HEAD~4");
+        assertEquals(0, ran.exit(), ran.out());
+        assertEquals(List.of("commit 16: a profile is due, since commit 16", "commit 16: a refactor pass is due, since commit 8"),
+                ran.out().lines().map(l -> l.replaceFirst(" [(]docs/.*", "")).toList(), ran.out());
     }
 
     /** Landed (0): the last verify's slowest tests, and none of hotspots.sh's other sections. */

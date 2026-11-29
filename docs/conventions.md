@@ -368,9 +368,21 @@ from one soldier to another every two minutes for five hours.
 
 ## Profile every sixteenth commit
 
-When the commit count on main (`git rev-list --count origin/main`) is a multiple of 16, the live
-garrison is profiled before the next change is started (operator, 2026-11-15), and the worst
-offenders are fixed where it makes sense to:
+When the commit count on main has reached a multiple of 16, the live garrison is profiled before the
+next change is started (operator, 2026-11-15), and the worst offenders are fixed where it makes sense to.
+
+**Due until taken** (operator, 2026-11-29), the profile and the refactor pass alike. A count is reached by the
+commit that stands at it - each member of a batch is a commit of its own, at a count of its own - and what it makes
+due stays due until a commit on main marks it taken, with a trailer in its message's last paragraph - beside its
+`Co-Authored-By`, as a `Backlog-Item` is ("Landing a change"): `Schedule:
+profile` on the commit of a profile's fixes, or of its write-up when nothing it found makes sense to fix; `Schedule:
+refactor-pass` on a pass's. A commit at or past the count takes it, and counts due don't stack: one profile takes
+every multiple of 16 reached before it, one pass every count 8 past one. The stream whose commit is at the count
+takes it before its next change; any stream that lands while it is still due takes it the same way.
+`sh tools/ops/due.sh` says what is due on `origin/main` and since which count, read from its count and those trailers;
+`tools/ops/commit.sh` runs it on the landed commit after a landing it waited out to 0.
+
+The profile:
 - **Record** three minutes of the running garrison with Java Flight Recorder, which attaches to the
   live JVM at about 1% cost: `sh tools/ops/profile.sh` (the recording under `GARRISON_RUNS/profiles/`).
 - **Read** the self-time hot spots it prints: the samples counted by top frame, then each put to the
@@ -385,9 +397,8 @@ offenders are fixed where it makes sense to:
 
 The operator's (2026-11-24): the code base is made easy to change - for whichever model is changing it - on a
 schedule, as its speed is - tick and tock: a profile at every multiple of 16 commits, a refactor pass 8 past it. When
-the commit count on main is 8 past a multiple of 16 (`tools/ops/commit.sh` says so of a landing it waited out to 0;
-otherwise `git rev-list --count origin/main`), the next commit is a refactor
-pass, before the next change is started:
+the commit count on main has reached 8 past a multiple of 16, the next commit is a refactor pass, before the next
+change is started - due until taken, as the profile is ("Profile every sixteenth commit", above):
 - **Measure** with `sh tools/ops/hotspots.sh`: the main sources by churn x size over the last 64 commits; the ones
   returned to in three of the last eight; the pairs that change together; the long lines; the slowest tests of the
   last verify. The lists are counts, not judgements - they say where a change costs most to make and to check.

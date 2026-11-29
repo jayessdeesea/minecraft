@@ -32,10 +32,6 @@ waiting on a live symptom or a measurement.
   fails at once, only a live symptom's text will say. `MainRefReadsTest` guards the one home by spelling, not by
   meaning, and `tools/ops/deploy.sh`'s bare `git rev-parse origin/main` is outside it.
 - `job-check` gives a false NO when `JAVA_TOOL_OPTIONS` or `_JAVA_OPTIONS` is set (neither is, here).
-- `commit.sh` says the commit count only when the landing exits 0 to its own waiter: one that ends 5 (more in the
-  worktree, or still queued at `--timeout`), one whose session died while it waited, or one found landed by a later
-  `commit.sh` that answers 2 does not say a profile or refactor pass fell due on it - `git rev-list --count
-  origin/main` does. Gone when the passes come off the commit count (watches.md).
 - The slowest tests `commit.sh` prints after a landing are read from the landing worktree's reports: with another
   entry queued, they may be that entry's verify, or one part-way through, not this landing's.
 - How long a tests-scope probe takes on a class late in `app`: a build-scope probe from clean classes took ~25 s of

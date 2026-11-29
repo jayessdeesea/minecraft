@@ -16,7 +16,7 @@ reached through a dot (`Digger.Progress`) is the outer type's. A main class no r
 name in `AREAS` that names no class as stale.
 
 <!-- generated:totals -->
-357 test files: 329 test classes and 28 support classes; 60980 lines of tests against 70504 of main code, 491 main classes in 14 layers once each cycle is taken as one.
+357 test files: 329 test classes and 28 support classes; 61090 lines of tests against 70504 of main code, 491 main classes in 14 layers once each cycle is taken as one.
 <!-- /generated:totals -->
 
 ## The hierarchy
@@ -60,7 +60,7 @@ tiers above it, not on those below, except within a cycle and along the edges "T
 | Command | platoon | 28 | 3241 | 21 | 4260 | 131 |
 | Command | model | 13 | 1736 | 5 | 976 | 43 |
 | Garrison shell | garrison-shell | 103 | 22858 | 76 | 10218 | 102 |
-| Landing queue | landing | 83 | 8844 | 51 | 9850 | 50 |
+| Landing queue | landing | 83 | 8844 | 51 | 9960 | 50 |
 | Test harness | simulator | 0 | 0 | 4 | 196 | 0 |
 | Test harness | suite | 0 | 0 | 1 | 344 | 0 |
 <!-- /generated:tiers -->
@@ -168,7 +168,7 @@ it is a level reading one above its own.
 | The soldier | 11 | 1 | - | 1 | - | 1 | - | 3396 |
 | Command | 35 | - | 2 | 7 | - | 2 | - | 9255 |
 | Garrison shell | 69 | - | 2 | - | 1 | 4 | - | 10218 |
-| Landing queue | 51 | - | - | - | - | - | - | 9850 |
+| Landing queue | 51 | - | - | - | - | - | - | 9960 |
 | Test harness | 1 | - | 3 | - | - | - | 1 | 540 |
 <!-- /generated:kinds -->
 
@@ -602,7 +602,7 @@ the server's rule its own way.
 | [QueueTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/QueueTest.java) | unit/table | 636 | 28 | slow | - |
 | [ReinstallTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/ReinstallTest.java) | unit/table | 46 | 1 |  | Reinstall |
 | [ReviewRowsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/ReviewRowsTest.java) | unit/table | 401 | 18 | slow | - |
-| [ScriptsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/ScriptsTest.java) | unit/table | 530 | 23 |  | - |
+| [ScriptsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/ScriptsTest.java) | unit/table | 640 | 27 |  | - |
 | [ShellPartsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/ShellPartsTest.java) | unit/table | 595 | 30 |  | - |
 | [StackingTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/StackingTest.java) | unit/table | 97 | 3 |  | Stacking |
 | [StaleTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/StaleTest.java) | unit/table | 107 | 4 |  | Stale |

@@ -323,9 +323,11 @@ remember across a restart - each camp wall's layout - is kept under `minecraft.s
   `refs/landing/failed/<id>`). `landing audit` notes, one line each and not counted against its exit, every flake,
   batch with no verdict and culprit whose waiter is gone of the last 24 hours, as `note: [Triage] <at> <what>: ...`
   (docs/conventions.md, "Landing a change"). Its exit says how it ended
-  (docs/conventions.md, "Landing a change"): 0 is landed, and it then prints the commit count, whether that makes a
-  profile or a refactor pass due, and the slowest tests of the last verify. With no queue installed it exits 6 and names
-  `install-landing.sh`.
+  (docs/conventions.md, "Landing a change"): 0 is landed, and it then prints the commit count, what `due.sh` says is
+  due, and the slowest tests of the last verify. With no queue installed it exits 6 and names `install-landing.sh`.
+- `due.sh [commit]` says whether a profile or a refactor pass is due on `origin/main` (or at the commit given), and since which
+  count: reached, and not yet marked taken by a `Schedule: profile` or `Schedule: refactor-pass` trailer at or past it
+  (docs/conventions.md, "Profile every sixteenth commit").
 - `profile.sh [seconds]` records the running garrison with Flight Recorder and prints its hot spots;
   `profile.sh --read <file.jfr>` reads one already made (docs/conventions.md, "Profile every sixteenth commit").
 - `deploy.sh [<run>]` builds `origin/main` - what's verified and pushed, whatever state the tree here is in - in a
