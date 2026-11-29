@@ -879,12 +879,12 @@ class DeterministicSoldierTest {
             fran.tick(lip);
         }
 
-        List<String> said = fran.offTheLipSaid();
+        List<io.github.jayessdeesea.minecraft.command.telemetry.Incident.Note> said = fran.offTheLipSaid();
         assertEquals(4, said.size(), "after " + tick + " ticks: " + said);
-        assertTrue(said.get(0).startsWith("[Contact] Fran off the lip: try 1, "), said.get(0));
-        assertTrue(said.get(1).startsWith("[Contact] Fran off the lip: try 2, "), said.get(1));
-        assertTrue(said.get(2).startsWith("[Contact] Fran off the lip: try 3, "), said.get(2));
-        assertTrue(said.get(3).matches("\\[Alert] Fran no way off the lip after 3 tries, put back by the server [1-9][0-9]* times in this contact"), said.get(3));
+        assertEquals(List.of("CONTACT off the lip 1", "CONTACT off the lip 2", "CONTACT off the lip 3", "ALERT no way off the lip 3"),
+                said.stream().map(n -> n.kind() + " " + n.what() + " " + n.detail().getOrDefault("try", n.detail().get("tries"))).toList());
+        assertTrue((int) said.get(3).detail().get("set_backs") > 0, "the server's set-backs counted: " + said.get(3));
+        assertTrue(fran.takeContacts().containsAll(said), "taken with its contacts, for its state to stamp");
         assertTrue(tick <= 80, "said in " + tick + " ticks");
         for (int i = 0; i < 40; i++) {
             fran.tick(lip);

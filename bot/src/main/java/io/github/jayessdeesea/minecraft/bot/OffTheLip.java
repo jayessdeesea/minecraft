@@ -2,37 +2,41 @@ package io.github.jayessdeesea.minecraft.bot;
 
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.command.Position;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
+import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.function.Consumer;
 
 /**
  * A soldier backing off the lip in one contact ({@link Contact.Response#OFF_THE_LIP}; operator, 2026-11-28): the try
  * it's on, the ground it has gained on it, the server's set-backs, and the route of the second try. A try that gains
  * nothing in a second is not tried again (a retry changes something): first straight away at a sprint, then a walk to
- * cover, then it holds and says so.
+ * cover, then it holds and says so. What it says is incidents - each try a contact's, the hold an alert - noted to
+ * the soldier's {@link ContactLog}, not lines.
  */
 final class OffTheLip {
-
-    private static final Logger LOG = LogManager.getLogger(OffTheLip.class);
 
     /** Straight away, a walk to cover, held: the last try is the third. */
     static final int TRIES = 3;
 
-    private final String name;
+    /** The response's rule, the cause of what it says. */
+    static final String RULE = Contact.Response.OFF_THE_LIP.name();
+
+    private final Consumer<Incident.Note> noted;
     private final Headway headway = new Headway();
     private int tryNo;
     private boolean fresh;
     private int setBacks;
     private final List<BlockPos> route = new ArrayList<>();
     /** What it said this contact, for a test to read: three tries and an alert at most. */
-    private final List<String> said = new ArrayList<>();
+    private final List<Incident.Note> said = new ArrayList<>();
 
-    OffTheLip(String name) {
-        this.name = name;
+    OffTheLip(Consumer<Incident.Note> noted) {
+        this.noted = noted;
     }
 
     /** The try this tick is, from where it stands: the next once a try has gone {@code ticks} with no ground gained. */
@@ -70,17 +74,23 @@ final class OffTheLip {
         headway.putBack();
     }
 
-    /** Says this try's means, once. */
-    void say(String means) {
-        log("[Contact] " + name + " off the lip: try " + tryNo + ", " + means);
+    /**
+     * Says this try's means, once, from {@code at} at {@code health}: the last with an alert of the server's set-backs in
+     * the contact.
+     */
+    void say(String means, Position at, double health) {
+        OptionalDouble known = health < 0 ? OptionalDouble.empty() : OptionalDouble.of(health);
+        note(new Incident.Note(Incident.Kind.CONTACT, "off the lip", RULE, Optional.of(at), known, List.of(), 0,
+                Map.of("try", tryNo, "means", means)));
         if (tryNo == TRIES) {
-            log("[Alert] " + name + " no way off the lip after " + TRIES + " tries, put back by the server " + setBacks + " times in this contact");
+            note(new Incident.Note(Incident.Kind.ALERT, "no way off the lip", RULE, Optional.of(at), known, List.of(), 0,
+                    Map.of("tries", TRIES, "set_backs", setBacks)));
         }
     }
 
-    private void log(String line) {
-        LOG.info(line);
-        said.add(line);
+    private void note(Incident.Note note) {
+        noted.accept(note);
+        said.add(note);
     }
 
     /** The second try's walk, its cells left to step through. */
@@ -101,7 +111,7 @@ final class OffTheLip {
     }
 
     /** What it said this contact. */
-    List<String> said() {
+    List<Incident.Note> said() {
         return List.copyOf(said);
     }
 

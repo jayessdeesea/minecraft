@@ -21,11 +21,13 @@ public record Incident(Stamp stamp, Note note) implements ForceEvent {
     /**
      * An incident as its maker saw it.
      *
-     * @param what       in its kind's terms: a death's message key; a contact's phase (begun, changed, over, hurt unseen);
-     *                   "hurt"; an alert's word (stationary, moving again, without work, crowded, room again, unknown
-     *                   block, unreviewed); a disconnect's exception class; a fault's task ("Alice's tick")
-     * @param cause      a death's killer; the rule that chose a contact's response; the soldier crowding it; an unknown
-     *                   block's description; the site unreviewed; a disconnect's message; a fault's signature
+     * @param what       in its kind's terms: a death's message key; a contact's phase (begun, changed, over, hurt unseen,
+     *                   off the lip); "hurt"; an alert's word (stationary, moving again, without work, crowded, room
+     *                   again, unknown block, unreviewed, no way off the lip); a disconnect's exception class; a fault's
+     *                   task ("Alice's tick")
+     * @param cause      a death's killer; the rule that chose a contact's response, and an alert's off the lip; the
+     *                   soldier crowding it; an unknown block's description; the site unreviewed; a disconnect's message;
+     *                   a fault's signature
      * @param at         where; empty for a fault or a site's alert
      * @param health     its health after; empty where not known
      * @param hostiles   kinds, nearest first: a contact's, at most four, and a hurt unseen's near ones

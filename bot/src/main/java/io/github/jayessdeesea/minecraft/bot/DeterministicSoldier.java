@@ -201,7 +201,7 @@ public final class DeterministicSoldier extends Mover implements Soldier {
 
     public DeterministicSoldier(String name, Position startingPosition) {
         super(name, startingPosition);
-        lip = new OffTheLip(name);
+        lip = new OffTheLip(contactLog::note);
     }
 
     /** Its contacts noted as they go, for evals of them (ContactLog); and the response to the one under way, null out of contact. */
@@ -699,7 +699,7 @@ public final class DeterministicSoldier extends Mover implements Soldier {
     private final OffTheLip lip;
 
     /** What it has said backing off the lip in this contact. */
-    List<String> offTheLipSaid() {
+    List<io.github.jayessdeesea.minecraft.command.telemetry.Incident.Note> offTheLipSaid() {
         return lip.said();
     }
 
@@ -720,7 +720,7 @@ public final class DeterministicSoldier extends Mover implements Soldier {
         if (tryNo == 1) {
             if (lip.fresh()) {
                 holdCoverTicks = 0; // a hold left from taking cover is no hold here: the lip's own begins out of sight
-                lip.say("straight away from the archer, at a sprint");
+                lip.say("straight away from the archer, at a sprint", gait.position, lastReportedHealth);
             }
             evade(world, threat);
         } else if (tryNo == 2) {
@@ -731,12 +731,12 @@ public final class DeterministicSoldier extends Mover implements Soldier {
                 lip.walk(walk != null && walk.reachesGoal() ? walk.path() : List.of());
                 lip.say(walk == null ? "no cover past a step" : walk.reachesGoal()
                         ? String.format(java.util.Locale.ROOT, "a walk of %d steps to cover at (%.1f, %.1f, %.1f)", walk.path().size(),
-                        cover.get().x(), cover.get().y(), cover.get().z()) : "no walk to cover past a step");
+                        cover.get().x(), cover.get().y(), cover.get().z()) : "no walk to cover past a step", gait.position, lastReportedHealth);
             }
             sprinting = canSprint();
             lip.next(gait.position).ifPresent(c -> stepGuarded(world, c.x() + 0.5, c.z() + 0.5, sprinting ? SPRINT_STEP : STEP));
         } else if (lip.fresh()) {
-            lip.say("holds");
+            lip.say("holds", gait.position, lastReportedHealth);
         }
         boolean hidden = outOfSight(world, threat);
         if (hidden) {

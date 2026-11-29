@@ -50,18 +50,13 @@ The store, its sink, `activity`, `order_event` - with the order ids and the task
 `decision`, `incident`, `status` and `act` are built, and `[State]`, `[Register]`, `[Verify]`, the OPORD, FRAGO and squad
 CANTCO lines, the platoon leader's wakes, holds and discarding lines, `[Contact]`, `[Casualty]`, `[Alert]`, the
 disconnect line, a fault's alarms and recovery, the SITREP's per-soldier lines, `[Dig]`, `[Place]` and the lines for
-a blow, an arrow loosed, a meal, a craft made and a take are out of the log
-(docs/architecture.md, Telemetry). Designs for what's left are kept under `C:/mc-state/garrison/telemetry-handoff/`
-until each lands.
+a blow, an arrow loosed, a meal, a craft made and a take are out of the log, and backing off a lip is a contact's
+incident each try and an alert at the hold (docs/architecture.md, Telemetry).
 
-What's left:
-
-1. `bot.OffTheLip`'s `[Contact]` and `[Alert]` lines become incidents, through the note-and-drain `ContactLog` has
-   (it landed after step 4's design); until then a watch reading only the store misses a soldier stuck on a lip.
-2. **The operator's views and queries** (the watch's assertions are backlog/watches.md's): a per-unit, per-minute
-   count of orders received (`SummingMergeTree`) for "more than x in y", the operator's three questions and the four
-   below as SQL files under `tools/ops/telemetry/`;
-   `[Idle]`, `[Errand]`, `[Productivity]` and `[Ledger]` out, the views replacing them.
+What's left, **the operator's views and queries** (the watch's assertions are backlog/watches.md's): a per-unit,
+per-minute count of orders received (`SummingMergeTree`) for "more than x in y", the operator's three questions and
+the four below as SQL files under `tools/ops/telemetry/`; `[Idle]`, `[Errand]`, `[Productivity]` and `[Ledger]` out,
+the views replacing them.
 Each kind's readers - `round-report.sh`, `soldier.sh`, docs/watches/garrison.md, DEVELOPMENT.md, the
 `garrison-checker` and `field-tracer` briefs, the simulation tests - move in the commit that takes its line out.
 Out of this item: the `[Mission]` lines and a mission's lifecycle, whose id belongs on the register's row
@@ -121,3 +116,4 @@ confirmed by the server's block or inventory update, so a refused one isn't coun
 - 2026-11-29: `act` submission 1 (20261129T053845Z-4af806f8, from `ea135d88`) failed in the `landing` module's tests,
   which it doesn't touch; the module's 779 tests pass on the same tree rebased onto `cdc4c9a7`, and the verify's log was
   overwritten before the test was named. Submitted again unchanged.
+- 2026-11-29: `act` landed `3311ef0c` on its second submission; `bot.OffTheLip`'s tries and hold as incidents submitted.

@@ -206,8 +206,9 @@ force reads the store to decide. A fact that is an event is not a log line.
 - **What befalls a unit is `incident`** (`command.telemetry.Incident`): a death with the server's cause, its killer
   and the flight recorder's last seconds - the span of activity open then closed at it, `ended_by = 'death'`; a contact
   begun, changed or over, or a hurt with nothing in contact, with its hostiles, the soldier's kit and the rule that
-  chose the response (`bot.ContactLog`, taken by the soldier's tick); damage; an alert - stood still, without work,
-  crowded, an unknown block, a site unreviewed; a disconnect with its reason; a fault - its first with the stack in the
+  chose the response (`bot.ContactLog`, taken by the soldier's tick), and each try off a lip with its means
+  (`bot.OffTheLip`); damage; an alert - stood still, without work, crowded, an unknown block, a site unreviewed, no way
+  off a lip after three tries; a disconnect with its reason; a fault - its first with the stack in the
   log as well, its alarms and recovery rows only. The sink's own faults stay in the log: the store they're about may be
   down. Whatever saw it makes a note of it, nothing of whose or when; the shell stamps it - a soldier's by its state
   (`app.SoldierState`), the rest by the journal.

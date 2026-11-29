@@ -110,6 +110,11 @@ final class ContactLog {
                                 new Position(t.position().x(), t.position().y() + BodyMeasures.EYE_HEIGHT, t.position().z()), target))).toList())));
     }
 
+    /** A note another part of the contact made - backing off the lip ({@link OffTheLip}) - taken with the rest: the tick thread's. */
+    void note(Incident.Note note) {
+        notes.add(note);
+    }
+
     /** What's been noted since last taken, and none after: the tick thread's. */
     List<Incident.Note> take() {
         if (notes.isEmpty()) {

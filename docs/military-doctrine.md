@@ -644,7 +644,8 @@ doubles its damage (`WorldView.isStalagmite`; live, two soldiers dropped 13 and 
   to assault, it goes straight away from the archer - the heading that gains ground and leaves it over no drop - at a
   sprint, till out of the archer's sight, and holds there. A step that gains nothing is not tried again: after a
   second with no ground gained it walks a planned route to the nearest cell out of the archer's sight; after another,
-  it says so - `[Alert]` with the server's set-backs in the contact counted - and holds (`bot.OffTheLip`). A tick out
+  it says so - an alert, "no way off the lip", with the server's set-backs in the contact counted - and holds
+  (`bot.OffTheLip`; each try is a contact's incident, "off the lip", with its means). A tick out
   of the archer's sight - its eye seeing neither the soldier's eye nor its body - spends no try. Ground gained is half
   a block from a mark over a second, a tick the server puts it back counting as none (`bot.Headway`); measured so for
   every archer it takes cover from, a soldier jittering along a wall or put back as it goes is boxed in a second after

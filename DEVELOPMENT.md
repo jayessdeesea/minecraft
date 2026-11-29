@@ -376,8 +376,8 @@ gives an order or changes its CANTCO - what woke it, what it was shown and chose
 `force.decision`; what befalls a unit a row of `force.incident` - each death with the server's cause and the
 soldier's last seconds (§ 6; `deaths`, and `death-before` for the five minutes before each), each contact's hostiles,
 the soldier's kit and the rule that chose its response (§ 8), damage, each alert - a soldier stuck in place for a
-minute other than while its squad hides or sleeps (§ 3), without work, crowded, an unknown block, a site unreviewed
-(`alerts`, `unknown-blocks`) - each disconnect with the server's reason (`disconnects`), and each fault's life past
+minute other than while its squad hides or sleeps (§ 3), without work, crowded, an unknown block, a site unreviewed,
+no way off a lip (`alerts`, `unknown-blocks`) - each disconnect with the server's reason (`disconnects`), and each fault's life past
 its first stack trace (`faults`); each soldier's SITREP every 5 s a row of `force.status` (`soldier-status`); and what
 a soldier does a row of `force.act` - each block it digs (with the tool in hand) or places (the block is the item, the
 tool empty), at any height, and the routine that had its hands ("route step" for its walk's, with the route's goal and

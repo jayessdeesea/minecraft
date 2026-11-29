@@ -1,8 +1,10 @@
 package io.github.jayessdeesea.minecraft.bot;
 
 import io.github.jayessdeesea.minecraft.command.Position;
+import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -20,7 +22,7 @@ class OffTheLipTest {
 
     @Test
     void hiddenTicksNeitherSpendNorClearATry() {
-        OffTheLip lip = new OffTheLip("Fran");
+        OffTheLip lip = new OffTheLip(n -> { });
         assertEquals(1, lip.tick(LIP, SECOND));
         for (int i = 0; i < 3 * SECOND; i++) {
             lip.hidden(); // under an overhang: it sees the archer, the archer sees neither its eye nor its body
@@ -36,7 +38,8 @@ class OffTheLipTest {
     /** Put back into sight every third tick, a step taking it out of sight in between: it still comes to try 2, 3 and the alert. */
     @Test
     void putBackIntoSightAndSteppedOutOfItItStillGoesThroughItsTries() {
-        OffTheLip lip = new OffTheLip("Fran");
+        List<Incident.Note> noted = new ArrayList<>();
+        OffTheLip lip = new OffTheLip(noted::add);
         int tick = 0;
         for (; tick < 200 && lip.said().size() < 4; tick++) {
             switch (tick % 3) {
@@ -45,21 +48,22 @@ class OffTheLipTest {
                 default -> {
                     lip.tick(LIP, SECOND); // put back where it's seen
                     if (lip.fresh()) {
-                        lip.say("try " + lip.tryNo());
+                        lip.say("try " + lip.tryNo(), LIP, 12);
                     }
                 }
             }
         }
-        List<String> said = lip.said();
+        List<Incident.Note> said = lip.said();
         assertEquals(4, said.size(), "after " + tick + " ticks: " + said);
-        assertTrue(said.get(1).startsWith("[Contact] Fran off the lip: try 2, "), said.get(1));
-        assertTrue(said.get(2).startsWith("[Contact] Fran off the lip: try 3, "), said.get(2));
-        assertTrue(said.get(3).startsWith("[Alert] Fran no way off the lip after 3 tries"), said.get(3));
+        assertEquals(List.of("CONTACT off the lip 1", "CONTACT off the lip 2", "CONTACT off the lip 3", "ALERT no way off the lip 3"),
+                said.stream().map(n -> n.kind() + " " + n.what() + " " + n.detail().getOrDefault("try", n.detail().get("tries"))).toList());
+        assertTrue((int) said.get(3).detail().get("set_backs") > 0, "the server's set-backs counted: " + said.get(3));
+        assertEquals(said, noted, "each noted as said, for the soldier's contact log");
     }
 
     @Test
     void groundGainedKeepsTheTry() {
-        OffTheLip lip = new OffTheLip("Fran");
+        OffTheLip lip = new OffTheLip(n -> { });
         for (int i = 0; i < 3 * SECOND; i++) {
             assertEquals(1, lip.tick(new Position(0.5 - 0.3 * i, 64, 0.5), SECOND), "gaining ground: tick " + i);
         }

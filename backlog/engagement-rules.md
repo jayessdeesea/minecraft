@@ -146,7 +146,7 @@ SAME: today's answer stands. CHANGE: the numbered change under "The changes" fli
 | The same, a bow alone | shoots | Backs off: arrows miss it | CHANGE 10 |
 | An archer, no melee weapon | takes cover, flees past 20 | Break contact | SAME |
 | An archer within 4 and a walk to it or in reach, the soldier boxed in (hurt where it stood a second, no ground gained) | fights, armed or bare-handed (`Contact.NEAR_AMBUSH`) | Assault through: the near ambush | BUILT 2026-11-25 |
-| An archer more than 4 below, the soldier boxed in | armed, backs off the lip at any health (`Contact.OFF_THE_LIP`): straight away at a sprint, then a walk to cover, then held with an `[Alert]`; boxed in is now a second with under half a block gained from a mark (`bot.Headway`), set-backs counting as none - sooner than a tick-to-tick stall, for every archer it takes cover from | Break contact (operator, 2026-11-28) | BUILT 2026-11-28 |
+| An archer more than 4 below, the soldier boxed in | armed, backs off the lip at any health (`Contact.OFF_THE_LIP`): straight away at a sprint, then a walk to cover, then held with an alert; boxed in is now a second with under half a block gained from a mark (`bot.Headway`), set-backs counting as none - sooner than a tick-to-tick stall, for every archer it takes cover from | Break contact (operator, 2026-11-28) | BUILT 2026-11-28 |
 | An archer no walk reaches, no hurt from it nor arrow seen in 30 s | no contact, at any range (`Contact.QUIET_SECONDS`) | Ineffective fire: carry on | BUILT 2026-11-25 |
 | An archer, armed, the exchange won | fights, closing at a sprint | Engage | SAME |
 | An archer, armed, the exchange lost, not begun | takes cover | Break contact | SAME |
