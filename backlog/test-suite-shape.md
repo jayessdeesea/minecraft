@@ -34,10 +34,31 @@ the squad sims' lines. A test that is mostly setup is one a smaller model can't 
    for the same faults, and its fixes added here.
 
 ## Done when
-- Every known case, in `bot`'s tests and `app`'s, goes through `KnownFailure`.
+1. Every known case, in `bot`'s tests and `app`'s, goes through `KnownFailure`.
+2. A soldier-tier test builds its ground through `SyntheticWorld` or a shared fixture, not a `WorldView` of its own.
+3. No sim asserts a log line where the world or a register can show the outcome.
+
+## In the field
+none: test code only; the verify shows it.
 
 ## Notes
 - Item 1 is behaviour-preserving and one refactor pass's extraction (docs/conventions.md, "Refactor every
   sixteenth commit, between profiles").
 - The two simulators' shared facts about the server, and checking them against the real one, are
   backlog/simulator-fidelity.md's (item 7), not this item's.
+
+## Questions
+1. Should the verify run `python -I tools/ops/test-map.py --check`, so a test added without regenerating the map fails
+   the build? Today nothing does, and the map drifts until someone regenerates it. Options: in `tools/ops/verify.sh`
+   (Python becomes a requirement of every verify); in the landing queue's checks only; or left to each refactor pass.
+   Recommendation: the verify, as the map is cheap to build and a stale one misleads the next test's author.
+   `returns-to: build`. answer:
+
+## History
+- 2026-11-27 agreed (the operator: map the tests, then fix what the map shows); 32f18ada landed the map and this item.
+- 2026-11-27 86afb97e landed: the soldier's constants below it, the movement and combat cycle broken.
+- 2026-11-28 f2e50c06 landed: `SimSquad`, one builder for the squad sims.
+- 2026-11-28 7ba2b820 landed: a player's body measures read from `BodyMeasures`; what's left of it is
+  backlog/one-home.md A4 and A5.
+- 2026-11-28 a7f01936 landed: `KnownFailure` for `app`'s evals.
+- 2026-11-29 the map regenerated on main; the stream that took the four items above retired, items 1-5 left ready.

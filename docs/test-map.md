@@ -16,7 +16,7 @@ reached through a dot (`Digger.Progress`) is the outer type's. A main class no r
 name in `AREAS` that names no class as stale.
 
 <!-- generated:totals -->
-346 test files: 318 test classes and 28 support classes; 58400 lines of tests against 69061 of main code, 487 main classes in 13 layers once each cycle is taken as one.
+357 test files: 329 test classes and 28 support classes; 60980 lines of tests against 70504 of main code, 491 main classes in 14 layers once each cycle is taken as one.
 <!-- /generated:totals -->
 
 ## The hierarchy
@@ -43,24 +43,24 @@ tiers above it, not on those below, except within a cycle and along the edges "T
 | Tier | Area | Main classes | Main lines | Own test classes | Test lines | Test classes reaching it |
 |---|---|---|---|---|---|---|
 | Foundations | values | 18 | 825 | 5 | 245 | 219 |
-| Foundations | contract | 14 | 1305 | 7 | 448 | 185 |
+| Foundations | contract | 14 | 1305 | 7 | 448 | 186 |
 | Foundations | wire | 96 | 4812 | 31 | 2215 | 115 |
-| Foundations | world-model | 11 | 2406 | 7 | 774 | 149 |
-| Foundations | telemetry | 10 | 326 | 2 | 88 | 86 |
+| Foundations | world-model | 11 | 2406 | 7 | 774 | 150 |
+| Foundations | telemetry | 10 | 328 | 2 | 88 | 87 |
 | Getting about | navigation | 14 | 2506 | 11 | 3413 | 120 |
 | Getting about | movement | 10 | 1577 | 3 | 368 | 111 |
-| Fighting | combat | 12 | 1424 | 16 | 2163 | 195 |
+| Fighting | combat | 12 | 1439 | 16 | 2167 | 195 |
 | Trades | dig-build | 14 | 4964 | 13 | 4790 | 62 |
 | Trades | craft | 8 | 1980 | 6 | 1056 | 56 |
 | Trades | stores-supply | 14 | 3636 | 10 | 1372 | 51 |
 | Trades | food-farm | 17 | 3608 | 21 | 5099 | 117 |
 | Trades | wood | 4 | 776 | 5 | 661 | 122 |
 | The soldier | soldier | 4 | 1185 | 14 | 3396 | 60 |
-| Command | squad | 18 | 2478 | 20 | 4019 | 149 |
+| Command | squad | 18 | 2478 | 20 | 4019 | 150 |
 | Command | platoon | 28 | 3241 | 21 | 4260 | 131 |
 | Command | model | 13 | 1736 | 5 | 976 | 43 |
 | Garrison shell | garrison-shell | 103 | 22858 | 76 | 10218 | 102 |
-| Landing queue | landing | 79 | 7418 | 40 | 7344 | 39 |
+| Landing queue | landing | 83 | 8844 | 51 | 9850 | 50 |
 | Test harness | simulator | 0 | 0 | 4 | 196 | 0 |
 | Test harness | suite | 0 | 0 | 1 | 344 | 0 |
 <!-- /generated:tiers -->
@@ -75,15 +75,15 @@ many name it directly.
 <!-- generated:key -->
 | Class | Area | Layer | Test classes reaching it | Naming it directly |
 |---|---|---|---|---|
-| `Pathfinder` | navigation | 3 | 97 | 14 |
+| `Pathfinder` | navigation | 3 | 98 | 14 |
 | `Footing` | navigation | 4 | 62 | 3 |
-| `Clearing` | navigation | 3 | 97 | 4 |
+| `Clearing` | navigation | 3 | 98 | 4 |
 | `Mover` | movement | 7 | 55 | 0 |
 | `Gait` | movement | 6 | 55 | 1 |
 | `Body` | movement | 5 | 56 | 0 |
 | `DeterministicSoldier` | soldier | 8 | 55 | 15 |
-| `Contact` | combat | 5 | 57 | 2 |
-| `Hardness` | world-model | 1 | 117 | 8 |
+| `Contact` | combat | 5 | 58 | 2 |
+| `Hardness` | world-model | 1 | 118 | 8 |
 | `Digger` | dig-build | 5 | 60 | 5 |
 | `Miner` | dig-build | 5 | 60 | 2 |
 | `Farmer` | food-farm | 7 | 45 | 3 |
@@ -109,6 +109,7 @@ The cycles in the main code. Each is a set of classes that can only be understoo
 - 2 classes (bot): `ChunkFarm`, `FarmPlan`
 - 2 classes (command-ai): `SpringAiPlatoonLeader`, `SpringAiSquadLeader`
 - 2 classes (landing): `MavenLog`, `MavenProgress`
+- 2 classes (landing): `IntegratorRun`, `TriageFiles`
 - 2 classes (protocol): `NettyPlaySession`, `PlayClientHandler`
 <!-- /generated:cycles -->
 
@@ -162,12 +163,12 @@ it is a level reading one above its own.
 |---|---|---|---|---|---|---|---|---|
 | Foundations | 46 | - | - | - | - | 6 | - | 3770 |
 | Getting about | 12 | 1 | - | 1 | - | - | - | 3781 |
-| Fighting | 9 | 7 | - | - | - | - | - | 2163 |
+| Fighting | 9 | 7 | - | - | - | - | - | 2167 |
 | Trades | 41 | 4 | 1 | 8 | - | 1 | - | 12978 |
 | The soldier | 11 | 1 | - | 1 | - | 1 | - | 3396 |
 | Command | 35 | - | 2 | 7 | - | 2 | - | 9255 |
 | Garrison shell | 69 | - | 2 | - | 1 | 4 | - | 10218 |
-| Landing queue | 40 | - | - | - | - | - | - | 7344 |
+| Landing queue | 51 | - | - | - | - | - | - | 9850 |
 | Test harness | 1 | - | 3 | - | - | - | 1 | 540 |
 <!-- /generated:kinds -->
 
@@ -297,7 +298,7 @@ the server's rule its own way.
 | [ContactLogTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/ContactLogTest.java) | unit/table | 148 | 5 |  | ContactLog |
 | [EngagementTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/EngagementTest.java) | unit/table | 102 | 8 |  | Engagement |
 | [HostileMobRegistryTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/world/HostileMobRegistryTest.java) | unit/table | 40 | 5 |  | HostileMobRegistry |
-| [OffTheLipTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/OffTheLipTest.java) | unit/table | 69 | 3 |  | OffTheLip |
+| [OffTheLipTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/OffTheLipTest.java) | unit/table | 73 | 3 |  | OffTheLip |
 | [ReactToContactTest](../command/src/test/java/io/github/jayessdeesea/minecraft/command/ReactToContactTest.java) | unit/table | 46 | 3 |  | ReactToContact |
 | [StrikeTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/StrikeTest.java) | unit/table | 53 | 5 |  | Strike |
 | [WeaponStatsTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/world/WeaponStatsTest.java) | unit/table | 29 | 2 |  | WeaponStats |
@@ -560,15 +561,21 @@ the server's rule its own way.
 
 ### Landing queue
 
-#### landing (40)
+#### landing (51)
 
 | Test | Kind | Lines | Tests | Slow | Subject |
 |---|---|---|---|---|---|
 | [Amendment2Test](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/Amendment2Test.java) | unit/table | 489 | 22 | slow | - |
 | [Amendment3ReviewTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/Amendment3ReviewTest.java) | unit/table | 112 | 6 |  | - |
 | [AuditTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/AuditTest.java) | unit/table | 343 | 14 |  | Audit |
+| [BatchAuditTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/BatchAuditTest.java) | unit/table | 145 | 1 |  | - |
+| [BatchFormingTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/BatchFormingTest.java) | unit/table | 149 | 5 |  | - |
+| [BatchOfOneTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/BatchOfOneTest.java) | unit/table | 224 | 11 | slow | - |
+| [BatchesOfMoreTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/BatchesOfMoreTest.java) | unit/table | 510 | 21 | slow | - |
 | [BatchesTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/BatchesTest.java) | unit/table | 132 | 2 |  | Batches |
-| [CrashTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/CrashTest.java) | unit/table | 62 | 1 | slow | - |
+| [ConfirmShellTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/ConfirmShellTest.java) | unit/table | 256 | 8 | slow | - |
+| [ConfirmTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/ConfirmTest.java) | unit/table | 222 | 7 |  | - |
+| [CrashTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/CrashTest.java) | unit/table | 90 | 2 | slow | - |
 | [CulpritTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/CulpritTest.java) | unit/table | 208 | 4 |  | Culprit |
 | [EntriesTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/EntriesTest.java) | unit/table | 151 | 3 |  | Entries |
 | [ExemptionTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/ExemptionTest.java) | unit/table | 64 | 4 |  | Exemption |
@@ -577,7 +584,7 @@ the server's rule its own way.
 | [FormingTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/FormingTest.java) | unit/table | 83 | 2 |  | Forming |
 | [InstalledJarTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/InstalledJarTest.java) | unit/table | 68 | 6 |  | InstalledJar |
 | [InstallerTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/InstallerTest.java) | unit/table | 409 | 19 |  | Installer |
-| [IntegratorTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/IntegratorTest.java) | unit/table | 364 | 6 |  | Integrator |
+| [IntegratorTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/IntegratorTest.java) | unit/table | 375 | 6 |  | Integrator |
 | [InterleavingTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/InterleavingTest.java) | unit/table | 117 | 1 | slow | - |
 | [JobTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/JobTest.java) | unit/table | 104 | 4 |  | Job |
 | [JournalCodecTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/JournalCodecTest.java) | unit/table | 269 | 5 |  | JournalCodec |
@@ -587,23 +594,28 @@ the server's rule its own way.
 | [MavenProgressTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/MavenProgressTest.java) | unit/table | 120 | 9 |  | MavenProgress |
 | [MayPushTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/MayPushTest.java) | unit/table | 122 | 2 |  | MayPush |
 | [MergeOutcomeTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/MergeOutcomeTest.java) | unit/table | 63 | 1 |  | MergeOutcome |
+| [MoreThanOneTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/MoreThanOneTest.java) | unit/table | 169 | 12 |  | - |
 | [ProgramsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/ProgramsTest.java) | unit/table | 48 | 4 |  | Programs |
+| [ProgressCodecTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/ProgressCodecTest.java) | unit/table | 56 | 2 |  | - |
 | [PruneTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/PruneTest.java) | unit/table | 98 | 4 |  | Prune |
 | [PushOutcomeTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/PushOutcomeTest.java) | unit/table | 86 | 2 |  | PushOutcome |
 | [QueueTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/QueueTest.java) | unit/table | 636 | 28 | slow | - |
 | [ReinstallTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/ReinstallTest.java) | unit/table | 46 | 1 |  | Reinstall |
 | [ReviewRowsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/ReviewRowsTest.java) | unit/table | 401 | 18 | slow | - |
-| [ScriptsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/ScriptsTest.java) | unit/table | 434 | 19 |  | - |
-| [ShellPartsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/ShellPartsTest.java) | unit/table | 584 | 29 |  | - |
+| [ScriptsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/ScriptsTest.java) | unit/table | 530 | 23 |  | - |
+| [ShellPartsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/ShellPartsTest.java) | unit/table | 595 | 30 |  | - |
 | [StackingTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/StackingTest.java) | unit/table | 97 | 3 |  | Stacking |
 | [StaleTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/StaleTest.java) | unit/table | 107 | 4 |  | Stale |
+| [TriageShellTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/TriageShellTest.java) | unit/table | 441 | 17 | slow | - |
+| [TriageTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/TriageTest.java) | unit/table | 84 | 4 |  | Triage |
 | [ValuesTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/ValuesTest.java) | unit/table | 122 | 7 |  | - |
 | [VerifyEstimateTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/VerifyEstimateTest.java) | unit/table | 186 | 13 |  | VerifyEstimate |
 | [VerifyHistoryTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/VerifyHistoryTest.java) | unit/table | 98 | 7 |  | VerifyHistory |
 | [VerifyOutcomeTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/VerifyOutcomeTest.java) | unit/table | 114 | 3 |  | VerifyOutcome |
 | [VerifyPassTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/VerifyPassTest.java) | unit/table | 178 | 9 |  | VerifyPass |
 | [VerifyWatchTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/VerifyWatchTest.java) | unit/table | 151 | 7 |  | VerifyWatch |
-| [WaitingTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/WaitingTest.java) | unit/table | 238 | 16 |  | Waiting |
+| [WaiterMarkTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/WaiterMarkTest.java) | unit/table | 103 | 4 |  | WaiterMark |
+| [WaitingTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/WaitingTest.java) | unit/table | 239 | 16 |  | Waiting |
 
 ### Test harness
 
