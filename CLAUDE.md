@@ -8,7 +8,7 @@ rules. What is wired for Claude Code alone lives under `.claude/` and is listed 
 | What | Where | For |
 |---|---|---|
 | Backlog pass | `.claude/skills/work-on-backlog/` | The procedure of [backlog/README.md](backlog/README.md), as a skill. |
-| Garrison watch | `.claude/loop.md` | A bare `/loop`: points at [docs/watches/garrison.md](docs/watches/garrison.md). |
+| Garrison watch | `.claude/loop.md` | What a bare `/loop` runs: points at [docs/watches/garrison.md](docs/watches/garrison.md) and the goals file. `/loop` with a prompt ignores it, so that prompt names both. |
 | `refactor-implementer` | `.claude/agents/` | Writes one behaviour-preserving refactor in its own worktree; never commits. |
 | `field-tracer` | `.claude/agents/` | Read-only: one symptom, live or in a failed simulation, down to its cause and the test that would pin it. |
 | `equivalence-reviewer` | `.claude/agents/` | Read-only: looks for the input that breaks what a diff claims - no change of behaviour, or the rule it states. |

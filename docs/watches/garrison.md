@@ -1,15 +1,17 @@
 # The garrison watch
 
 How an agent watches the running garrison toward goals the operator has set, pass after pass, with nobody at the
-keyboard (operator, 2026-11-23: watch over the runtime for consistent goals). Started with `/loop` and a prompt that
-names the goals and points here; this file is the standing procedure, the prompt only what's particular to the run.
+keyboard (operator, 2026-11-23: watch over the runtime for consistent goals). A run is started by hand, with a prompt
+that names the goals and points here; this file is the standing procedure, the prompt only what's particular to the
+run. Where it's going - precomputed assertions on a schedule, a fresh session only for a finding - is
+backlog/watches.md.
 
 ## What a run is given
 - **The goals**, each with what "met" looks like in the world or the registers - "the tree farm mission at chunk
-  (2, 3) DONE", not "improve farming". The loop stops when they're all met.
+  (2, 3) DONE", not "improve farming". The watch stops when they're all met.
 - **What it may order.** Orders to the garrison go through the operator's chat (`POST /chat`), and only for the goals.
-- **What it may not touch.** `C:/mc-state/garrison/garrison.args` is the operator's: `.claude/settings.json` denies
-  editing it, and any shell command that names it. It's read with the Read tool.
+- **What it may not touch.** `C:/mc-state/garrison/garrison.args` is the operator's: the assistant's settings deny
+  editing it, and any shell command that names it. It's read as a file, never through a shell command.
 
 ## State between passes
 A pass may begin in a new context with nothing remembered, so what a run knows is on disk, and a pass starts by
@@ -48,18 +50,15 @@ build running is the one last deployed. A pass that finds the last one's work br
      worked. Three things are dug into, each as a blocker is: an order **not followed** - given and never worked, or
      overridden every cycle; one that **takes too long** - given at dawn and its squad on it an hour later, a mission
      opened and nobody on it; and one **mangled or unclear** - cut short, over-long, naming a place or a thing that
-     isn't there, or reading differently at the echelon below. On the day this was written every platoon decision was
-     dropped for an hour over one order 257 characters long, and nothing but the squads standing in the mine by day
-     said so.
+     isn't there, or reading differently at the echelon below. A dropped decision can be silent but for what the squads
+     do: squads standing where the hour's order wouldn't put them are an order to follow down.
    - **Transit against work.** `[Productivity]` says, for each spell of a routine, the blocks walked and the items moved,
      and `[Errand]` sums them by routine every ten minutes. A routine walking more than it works - tens of blocks an
      item, spells that move nothing - is dug into like a stall, whatever its mission's count is doing: the walking is
      where the time went. The questions, each answered by an eval and not a guess (`PavingRateIT` is the pattern: the
      same job, the squad set up two ways, minutes and blocks-an-item for each): is it the pack (what it carries that
      the job doesn't want, what it lacks that it does), the stores (too far, full, the wrong thing in them), or the way
-     the job is done? On the day this was written a slab was paved at seven cells a minute by four soldiers, its
-     masons walking 140 blocks a block paved; the eval showed a squad with only the job's load paving it in a minute,
-     and one with full packs never - it had dumped the cobblestone the slab wanted.
+     the job is done?
    - **Anti-entropy, and why it ran.** Whenever a built site is put back to its template - a review reopening one, the
      conformance pass fixing a cell - the log says what was different and, where it can be told, who or what made it
      so (`[Place]` and `[Dig]` name the routine). A difference that comes back, or one the force itself made, is a
@@ -67,12 +66,14 @@ build running is the one last deployed. A pass that finds the last one's work br
    - **Faults** (`[Fault]`, the first of each with its stack; `telemetry.sh faults run=<run>`, each one's life), STALLED
      and CANTCO soldiers, squads with no task, the night's ore.
 2. **The biggest blocker to the goals, one.** Found from the stats, not from a list of ideas. What doesn't serve the
-   goals goes to `backlog/`, not into code.
+   goals goes to `backlog/`, not into code. A blocker that is held - waiting on the operator's word (step 4) or on the
+   deploy of its landed fix (step 7) - is set aside, named in the watch log with what holds it, and the pass takes the
+   next; a held fix isn't one of step 4's two that didn't move the goal. A pass with nothing but held blockers is one
+   in which no goal's measure moved ("Stopping").
 3. **Reproduce it first: a goal that isn't moving gets an eval, in that pass.** Not a reading of the log and a guess:
    a simulation or a unit test of the thing the goal is waiting on, written to fail for the reason seen live - and
    more than one where the cause isn't sure, each a different guess at it. An eval that passes has ruled its guess
-   out, which is worth as much: on the day this was written a tree farm had stood five hours; "a floor laid out over a
-   pit" passed, "a trunk over a pit given ground" failed, and the second was the fault. The evals stay in the suite.
+   out, which is worth as much as the one that fails. The evals stay in the suite.
    **For a soldier that can't get somewhere, the eval is already half written.** Whenever a soldier stands stuck the
    garrison keeps the ground round it and drafts a case beside it (`garrison-state/worlds/<soldier>-<time>.json` and
    `.case.json`: where it stood, what it carried, where it was going). So the first move isn't a scenario built by
@@ -82,29 +83,45 @@ build running is the one last deployed. A pass that finds the last one's work br
    gap in the simulated server (both have been found this way); read its replay's log
    (`app/target/sim/triage-<case>.log`), fix it, and register the case under `app/src/test/resources/stuck/` so it
    holds the fix (docs/architecture.md, the stuck evals). BEYOND: its goal lay past the ground kept - no verdict. A
-   thousand cases were drafted before any were read; a pass that sees "no route", CANTCO or a soldier stationary reads
-   the newest ones.
-4. **Fix it at the root**, by the project's rules (AGENTS.md). A retry that repeats what failed is not a fix
-   (docs/conventions.md, "A retry changes something") - and that holds for the loop itself: two fixes for one blocker
-   that didn't move its goal, and the third isn't another patch. What was learned is written in the watch log, and the
-   blocker is looked at afresh - its eval and its log handed to a subagent with a clean context, told the facts and
-   not the theory.
+   pass that sees "no route", CANTCO or a soldier stationary reads the newest cases.
+4. **Fix it at the root**, by the project's rules (AGENTS.md) and the way any change is made
+   (docs/development-lifecycle.md): a fix that touches shared state is designed first, and a re-design is in scope.
+   What a pass can't supply is the operator's word: where the fix needs a rule not written, or the design names a
+   decision for the operator, the pass builds nothing of it until the operator has given it: the design and the
+   question go in its backlog item (step 9), and the watch log points at it. A retry that repeats what failed is not a
+   fix (docs/conventions.md, "A retry changes something") - and that holds for the watch itself: two fixes for one
+   blocker that didn't move its goal, and the third isn't another patch. What was learned is written in the watch
+   log, and the blocker is looked at afresh - its eval and its log handed to another agent with a clean context, told
+   the facts and not the theory.
 5. **Prove it before the verify.** `sh tools/ops/quick.sh`, then the slow simulations the change touches, by name: a
    verify takes 38 to 59 minutes, and one failed on a test that could have been run first is most of an hour lost.
 6. **Land** with `sh tools/ops/commit.sh <message file>` - docs and backlog in the same change - and read its exit by
    the table (docs/conventions.md, "Landing a change"). One landing in flight; what is edited while it waits is the
    next landing's. Halted (4) or landing itself failed (6) is written in the watch log for the operator, and the pass
    goes on with what needs no landing.
-7. **Deploy** with `sh tools/ops/deploy.sh`, only what has landed, and not more than once in 45 minutes: every
-   restart takes the squads off their work. Fixes are batched into one restart where they can be.
+7. **Deploy** with `sh tools/ops/deploy.sh`, which starts main as it stands: every commit landed since the build
+   running goes out, not only the watch's. Not more than once in 45 minutes, and not while the watch's own landing is
+   in flight: every restart takes the squads off their work, so fixes are batched into one restart where they can be,
+   and one that must wait waits for a later pass. The watch deploys on its own (operator, 2026-11-28) when a fix of
+   the watch's to an obvious defect has landed and isn't running - an eval reproduced its finding, failing before and
+   passing after, nothing in it waits on a decision the operator hasn't given (step 4), and it passed review and
+   landed with its verify green - or for the revert of step 8. The test decides what may start a deploy, not what
+   goes out with it: whatever else reached main through the queue goes too - the watch's own commits, a fix of its
+   that didn't meet the test among them, and other streams' changes alike (operator, 2026-11-28: "Yes, all ride
+   along"). A commit on main from outside the queue holds the deploy for the operator, save step 8's revert, which
+   goes out whatever main holds. Each fix the watch lands, and whether it met the test, is in the watch log, so a
+   later pass deploys what an earlier one landed; a fix that didn't meet it starts no deploy of its own, the watch log
+   naming it.
 8. **Canary.** Read once the run is ten minutes old or more - earlier, the checks that need time (counts falling,
    reviews, orders) can't be judged yet: faults, loops, retries, deaths and each goal's rate against before
-   it. Clearly worse, the commit is reverted (`git revert`), the revert landed the same way and redeployed, and why is
-   written down. Every `landed` backlog item whose commit the running build holds is read against its In the field
-   rows over its window: at the window's end the verdict and its evidence are appended to the item's History; when
-   every row is mechanical and met (backlog/README.md), the watch deletes the item, else the operator accepts and the
-   session they tell deletes it; a "Revert when" met is a revert as above, its commit keeping the item's record and setting `rework`
-   (backlog/README.md, "Lifecycle").
+   it. Clearly worse, the deploy's commits are reverted (`git revert`) - the one that made it worse where that can be
+   told, else each that changes what the garrison runs, never one that changes only docs, backlog or agent files -
+   the revert landed the same way and redeployed, and why is written down; a reverted commit's backlog item goes to
+   `rework` (backlog/README.md, "Lifecycle"). Every `landed` backlog item whose commit the running build holds is
+   read against its In the field rows over its window: at the window's end the verdict and its evidence are appended
+   to the item's History; when every row is mechanical and met (backlog/README.md), the watch deletes the item, else
+   the operator accepts and the session they tell deletes it; a "Revert when" met is a revert as above, its commit
+   keeping the item's record and setting `rework` (backlog/README.md, "Lifecycle").
 9. **The watch log, and the goals.** One dated entry a pass, appended to `C:/mc-state/garrison/watch-log.md`: the
    stats, what was found, what was changed, what was deployed, deaths and their causes, and what needs the operator's
    decision (the question itself written in its backlog item, docs/conventions.md "Docs") - with the lines it rests
@@ -115,15 +132,14 @@ build running is the one last deployed. A pass that finds the last one's work br
 
 ## Stopping
 All the goals met; or three landings failed in a row (exit 1); or the garrison or the Minecraft server down and a restart not
-bringing it back; or six passes running in which no goal's measure moved - the loop is then spending the operator's
-time and money on nothing, and says what it tried. Stopped, the loop says why in the watch log and to the operator.
+bringing it back; or six passes running in which no goal's measure moved - the watch is then spending the operator's
+time and money on nothing, and says what it tried and what holds each blocker. Stopped, the watch says why in the
+watch log and to the operator.
 
 ## Pacing
 A pass ends by scheduling the next: when a landing's answer or a deploy's canary is due, else in 20 to 30 minutes. A
-background job finishing wakes it sooner. The loop runs only while its session and the machine stay up, and a
-self-paced loop isn't restored when a session is resumed: it's started again. A bare `/loop`, with no prompt, runs
-`.claude/loop.md`, which points here and at the goals file; `/loop` with a prompt ignores that file, so a run's
-prompt names this file itself.
+background job finishing wakes it sooner. The run lasts only while its session and the machine stay up, and isn't
+restored when the session is resumed: it's started again.
 
 ## Where this comes from
 The project's own failures, and Anthropic's guidance for long-running agents (its engineering notes on harnesses for

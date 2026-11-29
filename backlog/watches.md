@@ -1,5 +1,5 @@
 ---
-status: needs-decision
+status: ready
 priority: P1
 depends-on: [landing-queue]
 ---
@@ -13,65 +13,133 @@ should be read periodically "and find stuff like soldiers sitting idle, looping,
 being unable to accomplish missions. We want these loops to run and to spin of work"; and "I wonder if we need a
 periodic task to re assess our evals, are they duplicate, overlapping." A watch's run is a stream of work like any
 other: in a worktree of its own, serial within, landing through the queue ([landing-queue.md](landing-queue.md)).
-Today only the garrison watch exists, run by hand, and the profile and refactor passes fire on the commit count.
+Today only the garrison watch exists, one session pacing itself pass after pass (docs/watches/garrison.md), and the
+profile and refactor passes fire on the commit count.
+
+## Decided (operator, 2026-11-28)
+- **A run starts from a desktop-app scheduled task**, one launcher shared with the dispatcher - not an OS launcher
+  starting a headless session, whose runs the operator can't open in the app. A launcher run runs the assertions as
+  one plain command; **a fresh session is started only for a finding**, never one session pacing itself, whose context
+  grows pass after pass. The procedure already keeps its state on disk and reads it at the start of a pass, so a
+  session needs nothing from the last but its files. Local, not in the cloud: it reads the garrison on loopback and
+  the state directory.
+- **Every four hours, and a PAGE at once** (Question 2): the whole set of assertions every four hours; those whose
+  finding is a PAGE - a death, a fault, the garrison down - at every launcher run, a new one starting a session at
+  once from the PAGE reserve: a PAGE skips the spacing, not the cap (operator, 2026-11-28, as
+  backlog/objective-lifecycle.md says).
+- **Its sessions are under the one cap** for the watches and the dispatcher: one at a time, 30 minutes apart, eight a
+  day, two reserved for a PAGE (backlog/objective-lifecycle.md, "Decided"). A launcher run that finds nothing starts no
+  session and isn't one of them, so a quiet day leaves the dispatcher its six.
+- **What a run looks for is exceptional circumstances, precomputed as assertions** - soldiers stuck, churning, idle
+  with work open, dead, a task not completing in its time - not goals the operator sets. Goals stay an optional input.
+  A run never stops the watch; it ends.
+- **An assertion is a query over the force's telemetry that returns rows only when it fails**: a file under
+  `tools/ops/telemetry/assert/`, its rule and reason in its head comment, run as one plain command. No rows from any is
+  a quiet run: a line in the watch log and the run ends, having read no hours (operator: "Yes, that's fine").
+- **A finding is fingerprinted by assertion, unit and cause**; a session digs a fingerprint not seen before, or one
+  whose count has doubled since it was last dug. The watch's running records - findings, verdicts, heartbeat, briefs,
+  digest - are in `C:/mc-state/garrison/watch/`, with what runs, not the store's: the store is the force's record.
+- **What is decided lives in git** (docs/conventions.md, "Docs"): a question a session raises is written in its backlog
+  item, and an item made for one with none - never a decision register under `C:/mc-state`. Wherever the design below
+  says the decision register or `decisions.md`, read that.
+- **One session at a time**: a lock in the watch's state, stale after a set age, so a session that died blocks the
+  next for no longer than that.
+- **The canary goes**: a deploy that makes things worse shows as new findings in the next launcher run's assertions. A
+  finding first seen after a deploy names that deploy as a suspect.
+- **A session may build and deploy on its own** by the rules now in docs/watches/garrison.md (steps 4 and 7): a change
+  that touches shared state is designed first, as any is; a session stops only where the design or the rule needs the
+  operator's word. Anything landed through the queue goes out with its deploy (Question 1).
+- **No watch posts to /chat**: orders are the operator's, the chat probe attended only; **a squad with no task and no
+  mission open is a DIG at the platoon leader**; and **a week's shadow** - sessions that file findings and build
+  nothing - before the first that builds (Question 4).
+- **A session has a token cap** beside the one cap, which counts sessions: 1.5M agents' tokens plus the session's own
+  (Question 3). An agent can't be stopped part-way, so a session may overrun by one agent's cost. One that would pass
+  it stops, writes the finding and what was spent in the watch log for the operator, and lands nothing half done.
+- **The name** is "watch" for the duty, docs/watches/ its home; the mechanism (the schedule, a session) only in
+  CLAUDE.md and DEVELOPMENT.md (Question 5).
 
 ## Done when
-- The garrison watch is detectors on a clock, a model session started only on a trigger, with no model reading quiet
-  hours (the operator, 2026-11-26: "Yes, detectors first").
-  A launcher run that runs one plain command, finds no brief and ends reads no hours and meets it (operator,
-  2026-11-28: "Yes, that's fine").
-- Refactor, profile, backlog and eval watches each run on a clock, decide from their own measures whether a pass is due,
-  and file or land at most one thing a run.
-- The commit-count triggers in docs/conventions.md are retired in the same change that puts the refactor and profile
-  watches on their clocks, never before.
-- Each watch's procedure is a file under docs/watches/, what they share is its README, and docs/ names no tool.
+1. The garrison watch runs from the scheduled-task launcher, a fresh session only for a finding, and the session's own
+   pacing (docs/watches/garrison.md, "Pacing") is gone. No hours are read with a model unless an assertion fires (the
+   operator, 2026-11-26: "Yes, detectors first").
+2. A session's spend can be told apart: what each agent cost is kept by session, with the session's own tokens in it,
+   so the cap is summed over that session alone. The agent ledger today has neither a run's column nor the session's
+   tokens until it ends.
+3. Each assertion has a fixture test - rows it must flag and rows it must pass - run in the quick tier with no store
+   (`clickhouse-local`), its tables built from the store's own schema files, so a change of the schema that breaks an
+   assertion fails that change's verify.
+4. A run calls itself quiet only once it has shown the assertions read live data: rows in the window from the build
+   running. A garrison down, a sink failing or a store empty returns no rows from any assertion too.
+5. A suspect deploy that is clearly worse is reverted as docs/watches/garrison.md's step 8 does now; a fingerprint
+   whose fix has landed and waits for a deploy isn't dug again; the lock goes stale after the longest a session takes
+   and before the next four-hour run is due.
+6. Assertions cover a soldier stuck, churning, idle with work open, dead, and a task not completing in its time.
+7. The canary (docs/watches/garrison.md, step 8; CLAUDE.md; docs/development-lifecycle.md; the garrison-checker brief)
+   is retired in the same change that puts the assertions on the schedule, never before. Step 8's reading of landed
+   items against their In the field rows stays (backlog/objective-lifecycle.md, "Acceptance in the field"), done by the
+   assertions where a row is mechanical and by a session where it is a judgement: a window ending with a judgement row
+   is a finding, which starts one under the cap.
+8. The eval watch's design is asked of `designer` once the garrison watch's assertions run, reusing its findings and
+   fingerprints: duplicate rows, overlapping tests, knownFailure rows that now pass, tests nothing else needs, the
+   slowest (Question 6).
+9. Refactor, profile, backlog and eval watches each run on a clock, decide from their own measures whether a pass is
+   due, and file or land at most one thing a run.
+10. The commit-count triggers in docs/conventions.md are retired in the same change that puts the refactor and profile
+    watches on their clocks, never before.
+11. Each watch's procedure is a file under docs/watches/, what they share is its README, and docs/ names no tool in an
+    instruction.
+12. The garrison watch's own orders through `POST /chat` (docs/watches/garrison.md, "What a run is given") and the
+    garrison-checker brief's unattended chat probe are retired in the same change that schedules the watch
+    (Question 4).
 
 ## Notes
 
-### Decisions waiting
-1. The name: "watch" for the duty, docs/watches/ for its home; the mechanism (a scheduler, a session's loop) only in
-   CLAUDE.md and DEVELOPMENT.md. Recommended.
-2. The garrison detector design's nine recommendations ("The operator's decisions" in the design below):
-   the seam (prose and a contract test now, typed signals behind a ratchet); a Java `watch` module; a session started by
-   an OS launcher when a brief exists if permitted, else briefs queued for the operator; one session at a time, 30 min
-   apart, eight a day; attended deploys with the canary in shadow; no watch posts to /chat; one decision register in the
-   state directory; a triggered session builds only where a written rule gives the answer; a squad with no task and no
-   mission open is a finding at the platoon leader.
-   Overtaken in one point (operator, 2026-11-28): what is decided lives in git (docs/conventions.md, "Docs"), so the
-   decision register is not a file under `C:/mc-state`. Wherever the design below says the decision register or
-   `decisions.md`, read: the question written in its backlog item, and an item made for one with none. The watch's
-   running records (findings, verdicts, heartbeat, briefs, digest) stay with what runs.
-   Taken for its decisions 3 and 4 (operator, 2026-11-28): a session starts from a desktop-app scheduled task, one
-   launcher shared with the dispatcher, not an OS launcher starting a headless session, whose runs the operator can't
-   open in the app; and its cap - one at a time, 30 minutes apart, eight a day, two reserved for a PAGE - is the one cap
-   for the watches and the dispatcher (backlog/objective-lifecycle.md, "Decided").
-3. The eval watch's design, after the `watch` module exists, reusing its findings and fingerprints: duplicate rows,
-   overlapping tests, knownFailure rows that now pass, tests nothing else needs, the slowest.
+### With the telemetry stream
+This item waits on backlog/force-telemetry.md's tables as each lands. The store is that item's: its tables, schema,
+sink, `telemetry.sh` and the operator's views. Which assertions exist, their thresholds and their rules are this
+item's. The fixture tests are the seam between them; a schema change on that side is a new numbered file, never an
+edit.
 
-### The design so far
-The detector design (summary; the full text is below): the app senses as today ([Alert],
-[Idle], [Loop], [Retry], [Outcome] loop, [Fault]); a pure-Java `watch` module judges over windows - twelve detectors,
-each a pure decision with its table and replay hours, emitting findings fingerprinted by cause so one cause is one
-finding; `Trigger.decide` starts a session only for a new cause or one doubled since last briefed; state in
-`C:/mc-state/garrison/watch/`; recorded incident hours replayed in `quick.sh`; a contract test on the log lines it reads;
-a silent-detector check; a shadow period before any session is started for real.
+What each assertion reads, and when it can be written:
 
-What any watch design must hold, from a review of a first draft of shared rules:
+| Assertion | Reads | When |
+|---|---|---|
+| Stuck: on a task, its position unchanged a while | `activity`: x, y, z, `held_ms` | Now |
+| Churning: activities left and returned to | `activity.returned` | Now |
+| Idle with work open | `activity`, and the missions open | Gap: missions are the registers', not the store's (backlog/authority-and-missions.md); written with the gap stated until a mission's work is known beside the store |
+| A task not completing in its time | `order_event`: a tasking `stalled`, or given with no `done` past an age | Now |
+| Dead, alerts, contacts, faults, disconnects | `incident`: `kind`, `what`, `cause`, `detail.phase` for a fault; `activity.ended_by = 'death'` | Now |
+| A soldier's kit, health and order over time | `status`, a row every 5 s | Now |
+
+What the rows hold: `activity.kind` is `task`, `hands` or `still`, only `task` emitted so far (`hands` and `still`
+later, by the telemetry stream's word, 2026-11-28); `ended_by` is `change`, `segment` or, with `incident`, `death`;
+`held_ms` may be negative after the wall clock steps back, so an assertion over it guards that and its fixture has the
+row; a spell is the rows grouped by unit and `started`. `order_event`'s taskings carry `order_id` (S-n) and
+`parent_id`.
+
+### What the 2026-11-28 decisions take from the design below
+Its section 11, decision by decision:
+- 1, the seam, and 2, a Java `watch` module over log lines: replaced by assertions in SQL over the telemetry store,
+  their fixture tests the contract test. As each kind of line leaves the log, its row in section 1 reads from the
+  store (`[Alert]`, `[Casualty]`, the death and disconnect lines and `[Fault]`'s alarms are `force.incident`).
+- 3, how a session starts: decided otherwise - a desktop-app scheduled task, none of its (a) to (c).
+- 4, the caps: the session cap taken; its pass every ten minutes replaced by every four hours and a PAGE at once.
+- 5, deploys: replaced by docs/watches/garrison.md's step 7.
+- 7, the decision register: overtaken - backlog items, as Decided says.
+- 8, what a triggered session may build: replaced by docs/watches/garrison.md's step 4.
+- 6 and 9, and the shadow period of section 10's step 7: taken, (a) each and a week (Question 4).
+Its silent-detector check (section 8) is Done when 4.
+
+### What any watch design must hold
 - **Deploy from the checkout whose state the garrison keeps.** `deploy.sh` and `start-garrison.sh` start the garrison
   from their own repository's toplevel, and `minecraft.state-dir` (`garrison-state`) is relative to it: a deploy from a
   per-run worktree starts on empty state in a directory the run then removes.
 - **Stuck triage reads `../garrison-state/worlds`** (`StuckTriageIT`) and is skipped where it isn't: a watch in a fresh
   worktree needs that path given to it.
-- **One stop rule per watch.** "All the goals met" stopping the garrison watch durably contradicts reading what the force
-  is sent to do whatever the goals say; goal-based stop conditions mean nothing to the refactor, profile or backlog
-  watches.
-- **What the garrison watch may build** is said once: the procedure's "fix it at the root" and a cap of "only a fix to a
-  rule already written" can't both stand.
-- **A "due" measure is since the watch's last pass**, kept in its own state: `hotspots.sh` windows on commits (8, 64), so
-  two runs with no commit between read the same list and "returned to twice running" fires on no new evidence.
+- **A "due" measure is since the watch's last pass**, kept in its own state: `hotspots.sh` windows on commits (8, 64),
+  so two runs with no commit between read the same list and "returned to twice running" fires on no new evidence.
 - **Nothing a dead run leaves blocks the next for long**: a lock held, a finding marked taken.
-- **A priority is the operator's** (backlog/README.md): a triage watch proposes demotions, it doesn't make them - 35
-  items are P1 today.
+- **A priority is the operator's** (backlog/README.md): a triage watch proposes demotions, it doesn't make them.
 - **One home each** for a finding's expiry, the profile's due rule, the lock and stop files, each cadence.
 
 ### The garrison watch as detectors on a clock, a model only on a trigger - the design (2026-11-26)
@@ -298,3 +366,46 @@ No step changes what the force does.
    can verify. Recommend (a).
 9. A squad with no task and no mission open: (a) a DIG at the platoon leader; (b) a NOTE. Recommend (a), by "there is
    always work".
+
+## Questions
+1. What may go out with a run's own deploy? `deploy.sh` starts main as it stands, so a deploy carries every commit
+   landed since the build running, not only the run's. As docs/watches/garrison.md's step 7 is written, any commit
+   that isn't the run's obvious-defect fix - a docs commit, another stream's change - holds the deploy for the
+   operator, and on most days main has one. Options: (a) anything landed through the queue goes with it - the
+   defect test is for the run's own fixes; other streams' commits passed the queue and were landed to be deployed;
+   (b) only commits that change nothing the garrison runs (docs, backlog, agent files, tests) go with it; any other
+   code holds the deploy for the operator. Recommended (a): under (b) the run would rarely deploy, and its fix would
+   wait behind code its own stream already judged fit. `returns-to: build` (a line in step 7). `answer:` "Anything
+   queue-landed" (operator, 2026-11-28); "All queue landings (Recommended)", (a), and "Yes, all ride along"
+   (operator, 2026-11-28, in the deployment-pipeline session) - in step 7.
+2. How do "every four hours" and the one cap fit? Options: (a) the launcher every four hours, at most one session a
+   run, inside the one cap; (b) the launcher on the one cap's spacing, every 30 minutes, a session only where an
+   assertion fires, eight a day; (c) every four hours for the routine run, and a PAGE - a death, a fault, the garrison
+   down - starts a session at the next 30-minute slot from the PAGE reserve. Recommended (c): a death doesn't wait
+   four hours, and quiet hours still cost one plain command. `returns-to: design`. `answer:` "4h + PAGE slots
+   (Recommended)", (c) (operator, 2026-11-28, in the deployment-pipeline session) - in Decided, a quiet launcher run
+   starting no session.
+3. The token cap: does a per-run token cap stand beside the one cap, which counts sessions, and at what figure? On
+   Done when 2's measure (a run's agents and its own session), proposed 1.5M agents' tokens plus the session's - from
+   the ledger, one whole re-design (designer, implementer, two reviews and their fixes) costs 0.9M to 1.5M in agents,
+   so the cap allows one and stops a second. Recommended: yes, beside it, at that figure. `returns-to: design`.
+   `answer:` "Yes, 1.5M agents (Recommended)" (operator, 2026-11-28, in the deployment-pipeline session) - in Decided.
+4. The design's decisions 6 (no watch posts to /chat; the chat probe attended only) and 9 (a squad with no task and no
+   mission open is a DIG at the platoon leader), and a shadow period - runs that file findings and build nothing -
+   before the first run that builds. Recommended: 6 (a), 9 (a), and a week's shadow. `returns-to: design`. `answer:`
+   "6a, 9a, a week's shadow (Recommended)" (operator, 2026-11-28, in the deployment-pipeline session) - in Decided.
+5. The name: "watch" for the duty, docs/watches/ for its home; the mechanism (the schedule, a session) only in
+   CLAUDE.md and DEVELOPMENT.md. Recommended. `returns-to: triage`. `answer:` the recommendation (operator,
+   2026-11-28, in the deployment-pipeline session, told it: "answer Q5 and Q6 too") - in Decided.
+6. The eval watch's design, reusing the garrison watch's findings and fingerprints: duplicate rows, overlapping tests,
+   knownFailure rows that now pass, tests nothing else needs, the slowest - a design to ask for once the garrison
+   watch's assertions run. Recommended. `returns-to: design`. `answer:` the recommendation (operator, 2026-11-28, in the
+   deployment-pipeline session, told it: "answer Q5 and Q6 too") - Done when 8.
+
+## History
+- 2026-11-26 design: the detector design, by `designer`, in Notes.
+- 2026-11-28 decided: the launcher, the one cap and the register in git, in the objective-lifecycle stream; a fresh
+  session only for a finding, assertions over telemetry, fingerprints, the canary's end, unattended build and deploy
+  and a token cap, in the watch-docs stream.
+- 2026-11-28 answered: Questions 1 to 6; the item `ready`. A PAGE skips the spacing, and a watch fix that misses the
+  obvious-defect test rides with a deploy but starts none (operator, 2026-11-28).

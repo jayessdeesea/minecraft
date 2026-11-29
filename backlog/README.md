@@ -73,7 +73,7 @@ any of them, after it is deleted too.
 | answered | a session the operator speaks to, writing the answer verbatim and dated | then `returns-to` is taken up |
 | landed - verdict | the watch, at the window's end | History: met or not, with the lines it rests on |
 | landed - deleted | the watch, when every row is mechanical and met; else the operator accepts and the session they tell deletes it | the evidence in the commit's message |
-| landed - rework | the watch: a revert threshold met, `git revert` through the queue; the revert's commit keeps the item as it stands on main (a revert of the landing would undo its record), sets `rework` and appends | History: the lines it rests on, the revert |
+| landed - rework | the watch: a revert threshold met, or its commit reverted after a deploy clearly worse (docs/watches/garrison.md, step 8), `git revert` through the queue; the revert's commit keeps the item as it stands on main (a revert of the landing would undo its record), sets `rework` and appends | History: the lines it rests on, the revert |
 | rework - in-progress | a design session | as the first row |
 
 - What stays true moves into `docs/`, `DEVELOPMENT.md` or the code in the commit that lands the work, so a `landed`
