@@ -37,6 +37,14 @@ public sealed interface Step {
         }
     }
 
+    /**
+     * Take batch {@code batch} of more than one, left open by an earlier pass - a crash, a fault, a back-off - on from
+     * where its records leave it, as {@link Culprit#next} reads them: its probes, its landing or its charge; or, a probe
+     * with no answer, say it came to no verdict.
+     */
+    record Resume(BatchId batch) implements Step {
+    }
+
     /** Nothing to do now: the queue is empty, or an integrator fault is being waited out {@code until}. */
     record Idle(Optional<Instant> until) implements Step {
     }

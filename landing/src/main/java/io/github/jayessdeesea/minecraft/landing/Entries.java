@@ -123,4 +123,31 @@ public final class Entries {
     static boolean about(JournalRecord record, EntryId id) {
         return record.entry().filter(id::equals).isPresent();
     }
+
+    /**
+     * Whether {@code record} is said of entry {@code id}: about it, or a fault naming no entry in one of
+     * {@code batches}, the batches of more than one it was stacked in - no strike of its, but what became of its try.
+     */
+    static boolean said(JournalRecord record, EntryId id, java.util.Set<BatchId> batches) {
+        return about(record, id) || record instanceof JournalRecord.Fault f && f.entry().isEmpty()
+                && f.inBatch().filter(batches::contains).isPresent();
+    }
+
+    /** The batches entry {@code id} was stacked in, by their headers. */
+    static java.util.Set<BatchId> batchesOf(EntryId id, List<JournalRecord> journal) {
+        java.util.Set<BatchId> batches = new java.util.HashSet<>();
+        for (JournalRecord record : journal) {
+            if (record instanceof JournalRecord.Batch b && b.members().stream().anyMatch(m -> m.id().equals(id))) {
+                batches.add(b.batch());
+            }
+        }
+        return batches;
+    }
+
+    /** The faults said of entry {@code id} ({@link #said}), in journal order: its own, and its batches' that name none. */
+    public static List<JournalRecord.Fault> faultsSaid(EntryId id, List<JournalRecord> journal) {
+        java.util.Set<BatchId> batches = batchesOf(id, journal);
+        return journal.stream().filter(r -> r instanceof JournalRecord.Fault && said(r, id, batches))
+                .map(r -> (JournalRecord.Fault) r).toList();
+    }
 }

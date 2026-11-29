@@ -19,6 +19,13 @@ public enum FaultKind {
      * ({@link Reinstall}).
      */
     VERIFY_STALLED(Blame.ENTRY),
+    /**
+     * A batch of more than one came to no verdict - a run died mid-probe, or the tip, red naming no failing class,
+     * builds: no one is charged, and its members go next alone, where red is final. It names the batch and no entry, so
+     * it is no strike; and, read as a probe's answer, it ends the search as the death it says. Unreadable to a jar older
+     * than it, whose waiter lands again ({@link Reinstall}).
+     */
+    NO_VERDICT(Blame.ENTRY),
     /** The verify's output held no BUILD line, or said BUILD SUCCESS and exited otherwise than 0. */
     VERIFY_NO_RESULT(Blame.INTEGRATOR),
     /** HEAD was not the candidate before or after the verify, or the tracked tree was dirty after it: nothing pushed. */

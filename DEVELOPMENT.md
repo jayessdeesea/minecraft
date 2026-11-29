@@ -297,7 +297,9 @@ remember across a restart - each camp wall's layout - is kept under `minecraft.s
   started from; the jar just superseded is kept to the next install, `landing.jar` is pruned only once the task runs on
   `landing.args` (after the cutover), and any other jar no process holds is pruned (a `kept, a process runs from it`
   line names those that are not). Run it from a shell that is
-  not elevated; again after a change under `landing/` lands, a JDK moves, or `run.budget.minutes` changes. It asks five questions only the scheduler can answer, the fifth that the task runs at
+  not elevated; again after a change under `landing/` lands, a JDK moves, or `run.budget.minutes` changes. A jar from
+  before batches of more than one cannot read a journal written after them (a `NO_VERDICT` fault), so the install is
+  not rolled back past them. It asks five questions only the scheduler can answer, the fifth that the task runs at
   normal priority, through a check task made from the same template. It worked when its last line is
   `== installed, the task enabled: every question yes, the audit clean` - or `the task disabled`, on a first install or
   when the task was disabled, which it keeps. At the first verify after an install, read the priority of the whole tree

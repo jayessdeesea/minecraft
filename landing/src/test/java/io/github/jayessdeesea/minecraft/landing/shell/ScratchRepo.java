@@ -57,6 +57,27 @@ final class ScratchRepo {
     final PrintStream out = new PrintStream(printed, true, StandardCharsets.UTF_8);
     final Sha init;
     String verify = VERIFY;
+    /**
+     * A verify that honours its scope, for a culprit search: each file {@code fail-<class>} at the root or under
+     * {@code docs/} is that class failing in a whole run, and in a tests run that names it; {@code nobuild} fails the
+     * build with no class named; {@code wholered} fails a whole run with no class named while the build alone passes.
+     */
+    static final String SCOPED = """
+            log="$VERIFY_LOG"; : > "$log"; scope="${VERIFY_SCOPE:-whole}"
+            if [ -e nobuild ]; then echo '[INFO] BUILD FAILURE' >> "$log"; exit 1; fi
+            if [ "$scope" = build ]; then echo '[INFO] BUILD SUCCESS' >> "$log"; exit 0; fi
+            if [ "$scope" = whole ] && [ -e wholered ]; then echo '[INFO] BUILD FAILURE' >> "$log"; exit 1; fi
+            red=0
+            for f in fail-* docs/fail-*; do
+              [ -e "$f" ] || continue
+              c="${f##*/}"; c="${c#fail-}"
+              if [ "$scope" = tests ]; then case ",$VERIFY_TESTS," in *",$c,"*) ;; *) continue;; esac; fi
+              echo "[ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 0.1 s <<< FAILURE! -- in $c" >> "$log"
+              red=1
+            done
+            if [ $red = 1 ]; then echo '[INFO] BUILD FAILURE' >> "$log"; exit 1; fi
+            echo '[INFO] BUILD SUCCESS' >> "$log"
+            """;
     /** The watchdog: a minute quiet, two minutes in all, a look each 100 ms - on this world's clock, which ticks only if told. */
     VerifyWatch.Limits verifyLimits = new VerifyWatch.Limits(Duration.ofMinutes(1), Duration.ofMinutes(2),
             Duration.ofMillis(100));
@@ -137,8 +158,11 @@ final class ScratchRepo {
                 verifyCommand.orElse(List.of("sh", script.toString())), verifyLimits, state.resolve("verify.log"), List.of(), poll,
                 Optional.of(hook), sha256(hook), state.resolve("landing.args"), "landing", "landing@localhost", gitTimeout, gitTimeout, runBudget,
                 List.of(), state.resolve("verify-progress.json"), state.resolve("verify-history.json"), feedback,
-                new io.github.jayessdeesea.minecraft.landing.Policy(1, false));
+                policy);
     }
+
+    /** The operator's batching decisions: batching off, as the queue ran before batches, unless a row says otherwise. */
+    io.github.jayessdeesea.minecraft.landing.Policy policy = new io.github.jayessdeesea.minecraft.landing.Policy(1, false);
 
     /** How often a waiter says where its entry is when nothing has changed. */
     Duration feedback = Duration.ofSeconds(60);
@@ -152,7 +176,7 @@ final class ScratchRepo {
                 "repo=" + slash(c.repo()), "worktree=" + slash(c.worktree()), "journal=" + slash(c.journal()),
                 "lock=" + slash(c.lock()), "verify=" + verify, "verify.log=" + slash(c.verifyLog()), "poke=",
                 "hook=" + slash(c.hook().orElseThrow()), "hook.hash=" + c.hookHash(),
-                "args=" + slash(c.args())) + "\n";
+                "args=" + slash(c.args()), "batch.max=" + c.policy().max()) + "\n";
         Path file = root.resolve("config");
         write(file, text);
         return file;

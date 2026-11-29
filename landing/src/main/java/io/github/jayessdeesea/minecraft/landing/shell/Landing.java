@@ -271,7 +271,7 @@ public final class Landing {
     /**
      * The entry's state as a waiter's exit, main as the integrator last fetched it - or, the entry verified and
      * unsettled, as this worktree fetches it once for itself, as a waiter does. Under it, the line a waiter would say,
-     * then each fault journaled about the entry.
+     * then each fault journaled about the entry, or about a batch of more than one it was in that names no entry.
      */
     private int state(EntryId id) {
         Git git = repo();
@@ -290,8 +290,7 @@ public final class Landing {
         EntryState state = Entries.state(id, records, gather.landings(tip));
         out.println(id + ": " + state);
         out.println(submitter(git).where(id, state, records, shared).text());
-        records.stream().filter(r -> r instanceof JournalRecord.Fault f && f.entry().filter(id::equals).isPresent())
-                .map(r -> (JournalRecord.Fault) r).forEach(f -> out.println(f.at() + " " + f.kind() + " " + f.detail()));
+        Entries.faultsSaid(id, records).forEach(f -> out.println(f.at() + " " + f.kind() + " " + f.detail()));
         return ExitCode.of(state, Integrator.halted(records).isPresent());
     }
 

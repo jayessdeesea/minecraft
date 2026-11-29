@@ -34,10 +34,12 @@ what this file says of main holds for what the queue landed.
 
 ## The verify is the bottleneck
 
-Everything before the queue runs in parallel, one stream beside another; the queue runs one verify at a time, so changes land
-at most one a verify's length, however many streams are open. That length is measured at each verify that passes
-(the expected time in ["Landing a change"](conventions.md#landing-a-change)). That is why a change is proven in its
-worktree before it's queued.
+Everything before the queue runs in parallel, one stream beside another; the queue runs one verify at a time, but a
+verify is of a batch - up to eight entries queued, stacked, the tip verified whole - so a green batch lands all of them
+on one verify's length. A red one costs its bisect: a probe of a few classes per halving, minutes early in the reactor
+and most of a verify late in it, then the next batch's whole verify for the rest. That length is measured at each
+verify of the whole suite that passes (the expected time in ["Landing a change"](conventions.md#landing-a-change)).
+That is why a change is proven in its worktree before it's queued: a red member costs every member behind it a bisect.
 
 ## When it fails
 

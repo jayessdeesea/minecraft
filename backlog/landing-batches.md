@@ -145,7 +145,8 @@ own batch, landed with no verify.
 `Stacking.place(againstMain, againstStack)`: what is the entry's own against main bounces as today (conflict, nothing
 to land, carries a landed change, malformed); what arises only against members ahead holds it for the next batch, `Held` naming the files and the members ahead
 whose paths meet them. A fault on either merge is an integrator fault about the entry and ends forming with no `Batch`
-written. `Stale.check` is given `base..stackTip` where it is given `base..mainTip` today.
+written. `Stale.check` reads only what is landed, `base..mainTip`: an entry built on a member ahead is not stale, and
+stacks on it with its own diff.
 
 `Culprit.next(batch, landed, mainTip, policy)`:
 
@@ -230,10 +231,25 @@ confirm off; the shell is `IntegratorRun`, its crash points `Steps` 11-13.
 - A batch's `Fault` with no entry still has no reader (decision 10, above).
 - Probe logs under `probes/<batch>` are not kept yet (commit 8).
 
+#### What commit 7 on must honour of batches (commit 6, review 2026-11-29)
+Batches of up to `batch.max` (1 to 8, default 8; the live config names none, so 8 from the install) form, hold, bisect
+and charge, the confirm off. A batch of more than one open with a `Probe` resumes through `Culprit.next`; one with no
+`Probe` sends its members next alone (`Forming.alone`, "in a batch left with no probe"), so a crash before the first
+probe is bounded by tries - an all-exempt batch whose push is refused also goes alone, each still with no verify.
+- With the confirm off a red tip goes straight to the bisect, and a flake in any bisect probe charges an innocent ("red
+  is red"); commit 7's confirm is at the tip only.
+- `NO_VERDICT` is a new `FaultKind`: a jar from before commit 6 cannot read a journal holding one, so installing an
+  older jar stops the queue until the journal is edited (DEVELOPMENT.md says so; nothing refuses it).
+- An entry built on a member ahead holds that member's commits in its own candidate: if the member is charged, its change
+  lands under the later entry's id, as at a batch of one.
+- A withdrawal is read before each probe after the first, before `Charge` and before `Land`; one asked between that
+  check and the push still lands.
+- A batch's no-entry `OUTSIDE_PUSH` counts toward the halt of three with the integrator's own faults, and starts no
+  back-off; `Waiting` reads a batch's faults with no strikes, and a later `Probe` of the batch supersedes one.
+
 #### Commits, each landing through the queue and taking effect at a reinstall
 | # | Commit | Size | Risk |
 |---|---|---|---|
-| 6 | Batches of more than one: held, bisect, charge, no verdict going alone; docs | ~200 + ~500 scenario tests | |
 | 7 | The flake confirm and its record | ~150 | |
 | 8 | Triage: `landing state`, `refs/landing/failed`, audit notes, pruning | ~200 | |
 
@@ -247,9 +263,9 @@ confirm off; the shell is `IntegratorRun`, its crash points `Steps` 11-13.
 - How much of `QueueTest`, `CrashTest`, `Amendment2Test` and `ReviewRowsTest` asserts journal shapes commit 5 changes.
 
 ## Proven
-1. not proven: batches of more than one are commit 6's; at a batch of one the rows are `BatchOfOneTest`,
-   `BatchFormingTest` and `CrashTest`, the decisions' `FormingTest`, `StackingTest`, `CulpritTest` and `MayPushTest`.
-2. not proven: as 1; `CulpritTest`'s bisect and charge rows.
+1. `BatchesOfMoreTest` and `MoreThanOneTest`; at a batch of one `BatchOfOneTest`, `BatchFormingTest` and `CrashTest`; the
+   decisions' `FormingTest`, `StackingTest`, `CulpritTest` and `MayPushTest`.
+2. `BatchesOfMoreTest`'s bisect, charge and no-verdict rows, `CulpritTest`'s.
 3. I2 and I9: `BatchAuditTest`.
 
 ## In the field
@@ -257,6 +273,8 @@ confirm off; the shell is `IntegratorRun`, its crash points `Steps` 11-13.
 |---|---|---|---|---|
 | A landing through the wired shell (the canary): `Batch`, `Attempt`, `Probe`, `Probed`, `Verified` with its batch in the journal, the entry on main, exit 0 | `journal.jsonl`, the waiter's exit | the first landing after the install that follows commit 5 | the next landing after the reinstall | - |
 | `landing audit` clean with I2 and I9 | `landing audit` | after that landing | the same | - |
+| A batch of more than one landing on one whole-suite verify | `journal.jsonl`: a `Batch` of k members, one `Probe` whole, k `Verified` | two or more queued at a turn, after the install following commit 6 | any landings | - |
+| A red batch charging only its culprit, the rest landing next uncharged | `journal.jsonl`: bisect `Probe`s, one `Failed`, the rest's `Verified` in the next batch | the first red batch | any landings | - |
 
 ## History
 - 2026-11-28 taken up by claude/suspicious-poincare-18081a for commits 1-4.
@@ -269,3 +287,12 @@ confirm off; the shell is `IntegratorRun`, its crash points `Steps` 11-13.
 - 2026-11-29 commit 5 (the shell wired at `batch.max=1`) taken up, the operator's "Start commit 5".
 - 2026-11-29 commit 5 submission 1, reviewed twice (round 1: 2 confirmed, 1 plausible, fixed; round 2 held).
 - 2026-11-29 commit 5 landed 48e1bfc6; installed as landing-48e1bfc6.jar, audit clean. This line lands exempt, the first entry through the wired shell.
+- 2026-11-29 commit 6 (batches of more than one) taken up, the operator's "Start commit 6"; no whole-suite landing through commit 5's path yet, so Probe/Probed is unseen live.
+- 2026-11-29 commit 6 submission 1, reviewed twice (round 1: 3 confirmed, 3 plausible, 5 fixed; round 2 held).
+- 2026-11-29 commit 6 submission 1 failed (BUILD_FAILED, charged as today): `ShellPartsTest.aVerifyWritingForeverIsCapped`
+  could not delete its temp dir - the test's `ProcessTree` read the tree before the kill, and the looping root started a
+  child after the read that outlived it. A flake from 2faf01f6, not commit 6's; the fix reads, ends and reads again until a
+  read finds nothing alive and one read more adds nothing, as `Job.kill` does (reviewed twice; the remedy of round 2's
+  one window applied on the operator's word, with no third round). The live check of commit 5's path: `Probe` whole and `Probed` (failing the class,
+  `app` skipped) written as designed.
+- 2026-11-29 commit 6 submission 2, with the `ProcessTree` fix.

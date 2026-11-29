@@ -83,7 +83,9 @@ final class Candidates {
         Sha source = Sha.parse(request.landingSources().getFirst());
         Optional<Bounce> stale;
         try {
-            List<Commit> landed = repo.log(base.value() + ".." + onto.value());
+            // what is landed is main's: a member ahead is not, so a source built on its source is not stale - it stacks,
+            // its own diff on the tip, and if that member is charged it lands on main without it
+            List<Commit> landed = repo.log(base.value() + ".." + mainTip.value());
             Set<String> inHistory = Stale.questions(landed).stream()
                     .filter(q -> repo.exists(q) && repo.isAncestor(Sha.parse(q), source)).collect(Collectors.toSet());
             stale = Stale.check(landed, inHistory, repo.log(base.value() + ".." + source.value()));

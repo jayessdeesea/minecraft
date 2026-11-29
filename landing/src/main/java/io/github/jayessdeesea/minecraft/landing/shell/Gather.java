@@ -98,7 +98,8 @@ public final class Gather {
      * The integrator's snapshot, only after a fetch that worked: with the paths each queued request changes on its
      * base, a move as both its names, which say who goes alone or needs no verify - two git calls a request. A request
      * with no parent changes nothing here: forming bounces it. Under a largest batch of 1 no member is ever stacked
-     * behind another, so who goes alone changes no pick: no path is read, and no git call is added to a pass.
+     * behind another, so who goes alone changes no pick: no path is read, and no git call is added to a pass - batching
+     * off is the queue as it was before batches.
      */
     public Snapshot forming(List<JournalRecord> journal, Policy policy) {
         Snapshot seen = snapshot(journal, mainTip());
@@ -112,12 +113,13 @@ public final class Gather {
                     c.parents().getFirst().value(), c.sha().value()).split("\u0000")).filter(p -> !p.isEmpty())
                     .collect(Collectors.toSet())));
         }
-        return new Snapshot(seen.journal(), seen.landed(), seen.queued(), seen.withdrawals(), seen.now(), changed);
+        return new Snapshot(seen.journal(), seen.landed(), seen.queued(), seen.withdrawals(), seen.now(), changed, seen.main());
     }
 
     /** A waiter's snapshot, main read at {@code tip} already: no paths, since it reads only a halt or a back-off. */
     public Snapshot snapshot(List<JournalRecord> journal, Sha tip) {
-        return new Snapshot(journal, landings(tip), git.refs(QUEUE), git.refs(WITHDRAW), clock.instant());
+        return new Snapshot(journal, landings(tip), git.refs(QUEUE), git.refs(WITHDRAW), clock.instant(), Map.of(),
+                Optional.of(tip));
     }
 
     /** The audit's input: main since the journal's K, the landings, the ancestry and the install, all at one tip. */

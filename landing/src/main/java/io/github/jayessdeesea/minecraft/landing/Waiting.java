@@ -107,7 +107,11 @@ public final class Waiting {
                         + e.classes() + " test classes" + (p.maven().classesFailing() > 0 ? ", " + p.maven().classesFailing()
                         + " failing" : ""))
                 .orElse(p.maven().words() + " " + VerifyEstimate.NONE);
-        String text = id + " verifying, attempt " + attempts + ", " + Span.of(Duration.between(p.started(), now)) + ": " + where
+        // a member of a batch of more than one says which, and where in it: its culprit search probes prefixes
+        String batch = p.members().size() > 1 ? p.batch().map(b -> ", batch " + b).orElse("") + ", "
+                + (p.members().indexOf(id) + 1) + " of " + p.members().size() : "";
+        String text = id + " verifying, attempt " + attempts + batch + ", " + Span.of(Duration.between(p.started(), now))
+                + ": " + where
                 + "; last output " + Span.of(quiet) + " ago"
                 + (quietSaid ? "; quiet " + Span.of(quiet) + " - ended at " + Span.of(p.stall()) : "")
                 + (lookedSaid ? unlooked(looked) : "");
@@ -120,19 +124,34 @@ public final class Waiting {
         return "; the integrator last looked " + Span.of(looked) + " ago - it may be gone; the task starts one within 5m";
     }
 
-    /** The entry's last record, if it is a fault: a fault since its last attempt, the newest thing said of it. */
+    /**
+     * The last record said of the entry, if it is a fault: a fault since its last attempt, the newest thing said of it -
+     * its own, or one of a batch it was stacked in that names no entry. A probe of one of its candidates after such a
+     * fault is the batch taken up again past it, so the fault is no longer the newest.
+     */
     private static Optional<JournalRecord.Fault> newestFault(EntryId id, List<JournalRecord> journal) {
+        java.util.Set<BatchId> batches = Entries.batchesOf(id, journal);
+        java.util.Set<Sha> candidates = new java.util.HashSet<>();
         JournalRecord last = null;
         for (JournalRecord r : journal) {
-            if (Entries.about(r, id)) {
+            if (r instanceof JournalRecord.Batch b && batches.contains(b.batch())) {
+                b.members().forEach(m -> candidates.add(m.candidate()));
+            }
+            if (Entries.said(r, id, batches) || r instanceof JournalRecord.Probe p && candidates.contains(p.candidate())) {
                 last = r;
             }
         }
         return last instanceof JournalRecord.Fault f ? Optional.of(f) : Optional.empty();
     }
 
-    /** "; 1 of 2" for an ended verify, "; 1 of 3" for main moving under the push; the integrator's own count no strike. */
+    /**
+     * "; 1 of 2" for an ended verify, "; 1 of 3" for main moving under the push; the integrator's own count no strike,
+     * nor a batch's that names no entry.
+     */
     private static String strikes(EntryId id, JournalRecord.Fault f, List<JournalRecord> journal) {
+        if (f.entry().isEmpty()) {
+            return "";
+        }
         if (ENDED.contains(f.kind())) {
             return "; " + (Entries.faults(id, FaultKind.VERIFY_STALLED, journal) + Entries.faults(id, FaultKind.VERIFY_TIMEOUT,
                     journal)) + " of " + Integrator.MOST_ENDED_VERIFIES;

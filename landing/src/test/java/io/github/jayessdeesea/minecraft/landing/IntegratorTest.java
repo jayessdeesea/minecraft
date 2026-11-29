@@ -359,6 +359,7 @@ class IntegratorTest {
             case Step.Form f -> "Form " + f.members().stream().map(m -> String.valueOf(number(m))).toList()
                     + f.alone().map(a -> " alone: " + a).orElse("");
             case Step.Idle i -> "Idle" + i.until().map(t -> " until " + clock(t)).orElse("");
+            case Step.Resume r -> "Resume " + r.batch();
         };
     }
 

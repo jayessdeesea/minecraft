@@ -49,8 +49,8 @@ import java.util.Properties;
  * @param verifyProgress   the running verify's progress for waiters ({@code verify.progress}), there only while one runs
  * @param verifyHistory    the last five verifies that passed ({@code verify.history}), for the estimate and the cap
  * @param feedback         how often a waiter says where its entry is when nothing has changed ({@code feedback.seconds})
- * @param policy           the operator's decisions on batching: the largest batch ({@code batch.max}, 1 - every batch
- *                         one entry, which is all the shell forms yet; more is refused), and the flake confirm, off
+ * @param policy           the operator's decisions on batching: the largest batch ({@code batch.max}, 8; 1 to 8, 1 every
+ *                         batch one entry, as before batches), and the flake confirm, off
  */
 public record Config(Path repo, String remote, Path worktree, Path journal, Path lock, List<String> verify,
                      VerifyWatch.Limits verifyLimits, Path verifyLog, List<String> poke, Duration poll, Optional<Path> hook,
@@ -129,17 +129,20 @@ public record Config(Path repo, String remote, Path worktree, Path journal, Path
                 p.getProperty("verify.history") == null ? home.resolve("verify-history.json")
                         : Path.of(p.getProperty("verify.history")),
                 Duration.ofSeconds(Long.parseLong(p.getProperty("feedback.seconds", "60"))),
-                policy(Integer.parseInt(p.getProperty("batch.max", "1").strip())));
+                policy(Integer.parseInt(p.getProperty("batch.max", Integer.toString(LARGEST_BATCH)).strip())));
     }
 
+    /** The largest batch the operator decided (backlog/landing-batches.md, decision 1): the default, and the most. */
+    static final int LARGEST_BATCH = 8;
+
     /**
-     * The policy for a largest batch of {@code max}, the confirm off: a batch of more than one has no held member,
-     * bisect or charge to come to yet (backlog/landing-batches.md, commit 6), so one is refused, not formed.
+     * The policy for a largest batch of {@code max}, 1 to {@link #LARGEST_BATCH} - 1 turning batching off - and the
+     * confirm off: a red naming failing classes is bisected on them at once, the flake confirm being commit 7's.
      */
     static Policy policy(int max) {
-        if (max != 1) {
-            throw new IllegalArgumentException("batch.max " + max + ": only 1 is wired - batches of more than one are "
-                    + "backlog/landing-batches.md's commit 6");
+        if (max < 1 || max > LARGEST_BATCH) {
+            throw new IllegalArgumentException("batch.max " + max + ": the largest batch is 1 to " + LARGEST_BATCH
+                    + ", 1 turning batching off");
         }
         return new Policy(max, false);
     }

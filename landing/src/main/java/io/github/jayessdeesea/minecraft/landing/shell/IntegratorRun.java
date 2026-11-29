@@ -41,12 +41,14 @@ import java.util.random.RandomGenerator;
 /**
  * {@code landing integrate}: whoever holds the lock integrates, until the queue is empty, a back-off or a halt.
  * Each pass: 1 fetch; 2 the core's next step; to form a batch, for each member 3 the request and stale checks and 4
- * merge-tree and commit-tree into a candidate held as a value ({@link Candidates}), on the member before it; 11 the
- * {@code Batch} journaled, 5 the members' Attempts, {@code refs/landing/batch/<batch>} set to its tip; then the batch's
- * steps as {@link Culprit#next} says them from its records - 12 a Probe journaled and its candidate checked out in the
- * landing worktree and verified, 6, 13 its Probed; or, to land, 7 the members' Verifieds, 8 the push, 9 a fetch and the
- * push classified by what it found ({@link Pusher}), 10 the requests' refs deleted; or the culprit charged. A crash
- * anywhere is the next run's to reconcile. Audited at the start and the end.
+ * merge-tree and commit-tree into a candidate held as a value ({@link Candidates}), on the member before it - or a
+ * {@code Held} journaled for one clean on main and not on the members ahead; 11 the {@code Batch} journaled, 5 the
+ * members' Attempts, {@code refs/landing/batch/<batch>} set to its tip; then the batch's steps as {@link Culprit#next}
+ * says them from its records - 12 a Probe journaled and its candidate checked out in the landing worktree and verified,
+ * 6, 13 its Probed; or, to land, 7 the members' Verifieds, 8 the push, 9 a fetch and the push classified by what it
+ * found ({@link Pusher}), 10 the requests' refs deleted; or the culprit charged. A crash anywhere is the next run's to
+ * reconcile: a batch of more than one with a probe is resumed from its records ({@link Step.Resume}), any other formed
+ * again. Audited at the start and the end.
  */
 public final class IntegratorRun {
 
@@ -185,7 +187,7 @@ public final class IntegratorRun {
             steps.reached(2);
             Optional<Expected> expected = Optional.empty();
             Optional<Integrator.Cap> cap = Optional.of(new Integrator.Cap(config.verifyTimeout(), Optional.empty()));
-            if (step instanceof Step.Form) {
+            if (step instanceof Step.Form || step instanceof Step.Resume) {
                 // read once a batch: what its verify is measured against; its cap and whether it starts at all are one
                 // decision, from what the run has left now
                 expected = watch.readHistory().expected();
@@ -219,7 +221,15 @@ public final class IntegratorRun {
                 }
                 case Step.Form form -> {
                     working.entry = form.members().size() == 1 ? form.members().getFirst() : null;
-                    form(run, form, attempting, working);
+                    guarded(run, FaultKind.CANDIDATE, working, s -> form(run, form, s, attempting, working));
+                    yield true;
+                }
+                case Step.Resume resume -> {
+                    // only a batch of more than one is resumed: its faults name the batch and no entry
+                    working.batch = resume.batch();
+                    out.println("batch " + resume.batch() + " taken up where it was");
+                    guarded(run, FaultKind.VERIFY_TAMPERED, working, s -> drive(run, resume.batch(),
+                            seen.main().orElseThrow(), s, attempting, working));
                     yield true;
                 }
             };
@@ -286,15 +296,16 @@ public final class IntegratorRun {
     }
 
     /**
-     * The batch formed and taken to its end. A git call that fails where nothing reads its outcome - it timed out, or
-     * the repository failed it - is the step's integrator fault: building a candidate's before the header, about its
-     * entry; the verify's up to the push, about the batch. From the push on, main says what happened: a failed look is
-     * the push's FETCH_FAILED, and a ref deletion failing after a landing or a charge is REPO, which ends the run.
+     * A batch formed, or resumed, and taken to its end, from {@code first} the kind of its first step. A git call that
+     * fails where nothing reads its outcome - it timed out, or the repository failed it - is the step's integrator
+     * fault: building a candidate's before the header, about its entry; the verify's up to the push, about the batch.
+     * From the push on, main says what happened: a failed look is the push's FETCH_FAILED, and a ref deletion failing
+     * after a landing or a charge is REPO, which ends the run.
      */
-    private void form(RunToken run, Step.Form form, Attempting attempting, InHand working) {
-        FaultKind[] step = {FaultKind.CANDIDATE};
+    private void guarded(RunToken run, FaultKind first, InHand working, java.util.function.Consumer<FaultKind[]> steps) {
+        FaultKind[] step = {first};
         try {
-            form(run, form, step, attempting, working);
+            steps.accept(step);
         } catch (Git.Failed e) {
             if (step[0] == FaultKind.REPO) {
                 throw e;
@@ -315,6 +326,8 @@ public final class IntegratorRun {
         List<Member> members = new ArrayList<>();
         List<Stacking.Ahead> ahead = new ArrayList<>();
         for (EntryId id : form.members()) {
+            // a git call failing as its candidate is built is about it
+            working.entry = id;
             switch (candidates.build(id, mainTip, onto, ahead)) {
                 case Candidates.Built.Refused r -> {
                     bounce(run, id, r.bounce(), step);
@@ -324,8 +337,11 @@ public final class IntegratorRun {
                     fault(run, f.kind(), id, null, f.detail());
                     return;
                 }
-                case Candidates.Built.Held h -> throw new IllegalStateException(id + " held in a batch of "
-                        + form.members().size() + ": only batches of one are formed yet");
+                case Candidates.Built.Held h -> {
+                    // not its fault: no try, and it waits for the next batch, on the main this one makes
+                    journal.append(new JournalRecord.Held(run, clock.instant(), id, h.held().named(), h.held().ahead()));
+                    out.println(id + " held for the next batch: " + h.held().named() + " meet " + h.held().ahead());
+                }
                 case Candidates.Built.Made made -> {
                     members.add(new Member(id, made.candidate(), made.parent(), made.exempt().orElse(null)));
                     ahead.add(new Stacking.Ahead(id, made.paths()));
@@ -333,6 +349,8 @@ public final class IntegratorRun {
                 }
             }
         }
+        // a batch of one - formed so, or what holds left of more - keeps its entry on its faults, so its tries fold alone
+        working.entry = members.size() == 1 ? members.getFirst().id() : null;
         repo.names(Gather.BATCH).forEach(name -> repo.deleteRef(Gather.BATCH + name));
         BatchId batch = BatchId.next(clock, random);
         journal.append(new JournalRecord.Batch(run, clock.instant(), batch, mainTip, members, form.alone().orElse(null)));
@@ -346,43 +364,69 @@ public final class IntegratorRun {
         if (!repo.createRef(Gather.BATCH + batch, onto)) {
             throw new Git.Failed(Gather.BATCH + batch + " was already set");
         }
-        drive(run, batch, step, attempting, working);
+        drive(run, batch, mainTip, step, attempting, working);
     }
 
     /**
      * The batch's steps, as {@link Culprit#next} says them from its own records, until it lands, is charged or is over
      * - or a probe ends in a fault, which the next pass takes up as the integrator's back-off and the strikes say. Main
-     * is the batch's base throughout: the pass reads it once.
+     * is {@code mainTip} throughout: the pass reads it once. In a batch of more than one, a member's withdrawal asked
+     * once its search is under way ends the batch before its next probe, its charge or its landing, for the next pass
+     * to settle and re-form the rest; a batch of one is as it was alone. No verdict in a batch of
+     * more than one is said once, a fault naming the batch, unless the probe's own fault said it.
      */
-    private void drive(RunToken run, BatchId batch, FaultKind[] step, Attempting attempting, InHand working) {
+    private void drive(RunToken run, BatchId batch, Sha mainTip, FaultKind[] step, Attempting attempting, InHand working) {
         for (int probes = 0; ; probes++) {
             BatchLog log = Batches.of(journal.read()).stream().filter(b -> b.id().equals(Optional.of(batch))).findFirst()
                     .orElseThrow(() -> new IllegalStateException("batch " + batch + " not in the journal it was written to"));
             if (probes > 2 * log.size() + 2) {
                 throw new IllegalStateException(probes + " probes of batch " + batch + " of " + log.size() + ": a bug");
             }
-            switch (Culprit.next(log, attempting.landed(), log.base(), config.policy())) {
+            switch (Culprit.next(log, attempting.landed(), mainTip, config.policy())) {
                 case Culprit.Next.Probe p -> {
+                    // the pass's snapshot read the withdrawals before its first probe; a batch of one has no other
+                    if (probes > 0 && withdrawn(log)) {
+                        return;
+                    }
                     if (!probed(run, log, p, step, attempting, working)) {
                         return;
                     }
                 }
                 case Culprit.Next.Land land -> {
-                    land(run, batch, log.base(), land.members(), step, working);
+                    // a member withdrawn while the batch verified is not pushed: the rest re-form without it
+                    if (log.size() == 1 || !withdrawn(log)) {
+                        land(run, batch, log.base(), land.members(), step, working);
+                    }
                     return;
                 }
                 case Culprit.Next.Charge charge -> {
-                    charge(run, log, charge, step);
+                    // a culprit withdrawn mid-search is withdrawn, not charged
+                    if (log.size() == 1 || !withdrawn(log)) {
+                        charge(run, log, charge, step);
+                    }
                     return;
                 }
                 case Culprit.Next.Flake flake -> throw new IllegalStateException("a flake at " + flake.candidate()
                         + " with the confirm off");
                 case Culprit.Next.Over over -> {
+                    if (over.ending() == Culprit.Ending.ALONE && !(log.records().getLast() instanceof JournalRecord.Fault f
+                            && f.inBatch().equals(log.id()))) {
+                        fault(run, FaultKind.NO_VERDICT, null, batch, "batch " + batch + " came to no verdict: " + over.why()
+                                + "; no one is charged, and its members go next alone");
+                    }
                     out.println("batch " + batch + " over: " + over.why());
                     return;
                 }
             }
         }
+    }
+
+    /** Whether a member of {@code log} has a withdrawal asked: its search ends, said, for the next pass to settle it. */
+    private boolean withdrawn(BatchLog log) {
+        java.util.Set<EntryId> asked = repo.refs(Gather.WITHDRAW);
+        Optional<Member> gone = log.members().stream().filter(m -> asked.contains(m.id())).findFirst();
+        gone.ifPresent(m -> out.println(m.id() + " withdrawn mid-search: batch " + log.id().orElseThrow() + " is over"));
+        return gone.isPresent();
     }
 
     /**

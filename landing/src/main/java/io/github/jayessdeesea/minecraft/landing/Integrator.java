@@ -10,11 +10,13 @@ import java.util.TreeSet;
 /**
  * The integrator's decision, one step at a time. In order: halted, attempt
  * nothing; settle what is settled - landed on main, recorded, withdrawn, or over a cap; wait out an integrator fault's
- * back-off; form a batch of one of an entry with an attempt and no outcome; form the batch {@link Forming#pick} picks
- * from the queue under the operator's {@link Policy}; else idle. Every entry goes through a batch, one of one when the
- * largest is 1: a batch left open by an earlier pass - a crash, a fault, a stall - is never taken up again but formed
- * anew on main as it is then, as an attempt with no outcome always was, so its entry's tries and strikes fold as they
- * did alone. An entry is
+ * back-off; take up a batch of more than one an earlier pass left open - a crash, a fault, a back-off - where its
+ * records leave it; form a batch of one of an entry attempted alone with no outcome; form the batch {@link Forming#pick}
+ * picks from the queue under the operator's {@link Policy}; else idle. A batch of one left open is never taken up again
+ * but formed anew on main as it is then, as an attempt with no outcome always was, so its entry's tries and strikes
+ * fold as they did alone; with the largest batch 1 every batch is, so the queue is as it was before batches. A batch
+ * of more than one is formed anew only when it has no probe yet, nothing spent on it; once over, its members are
+ * picked again with the rest of the queue, alone where its end says so. An entry is
  * charged only for what is its own: it fails at its fifth try ({@link Entries#tries}), its second verify the watchdog
  * ended - stalled or at the cap, the later one's reason - or the third time main moves under its push. The integrator's own faults are bounded by a halt, never by failing entries:
  * three running, a fetch's aside, halt the queue until the operator resumes it.
@@ -42,7 +44,8 @@ public final class Integrator {
         if (streak.running() >= MOST_INTEGRATOR_FAULTS) {
             JournalRecord.Fault f = streak.lastHalting();
             return new Step.Halt(streak.running() + " integrator faults running, the last " + f.kind() + " about "
-                    + f.entry().map(EntryId::value).orElse("no entry") + ": " + f.detail(), true);
+                    + f.entry().map(EntryId::value).or(() -> f.inBatch().map(b -> "batch " + b)).orElse("no entry") + ": "
+                    + f.detail(), true);
         }
         TreeSet<EntryId> asked = new TreeSet<>(snapshot.queued());
         asked.addAll(snapshot.withdrawals());
@@ -59,11 +62,15 @@ public final class Integrator {
             }
         }
         TreeSet<EntryId> queued = new TreeSet<>(snapshot.queued());
-        Map<EntryId, String> alone = Forming.alone(Batches.of(snapshot.journal()), snapshot.landed(), policy,
-                snapshot.changed());
+        List<BatchLog> batches = Batches.of(snapshot.journal());
+        if (policy.max() > 1 && !batches.isEmpty() && resumes(batches.getLast(), snapshot, policy)) {
+            return new Step.Resume(batches.getLast().id().orElseThrow());
+        }
+        Map<EntryId, String> alone = Forming.alone(batches, snapshot.landed(), policy, snapshot.changed());
         for (EntryId id : queued) {
-            if (Entries.state(id, snapshot.journal(), snapshot.landed()) instanceof EntryState.Verifying) {
-                // taken up first, as it always was; a batch of one, which is every batch while the largest is 1
+            if (Entries.state(id, snapshot.journal(), snapshot.landed()) instanceof EntryState.Verifying
+                    && (policy.max() == 1 || lastAlone(id, batches))) {
+                // taken up first, as it always was: an entry attempted alone, or any while batching is off
                 return new Step.Form(List.of(id), Optional.ofNullable(alone.get(id)));
             }
         }
@@ -73,6 +80,37 @@ public final class Integrator {
             case Forming.Pick.Idle idle -> new Step.Idle(Optional.empty());
             case Forming.Pick.Stack stack -> new Step.Form(stack.members(), stack.alone());
         };
+    }
+
+    /**
+     * Whether batch {@code last}, of more than one, is taken up where it was: once it has a probe - before one nothing is
+     * spent, so it is formed again with whoever queued since - and while {@link Culprit#next} on main as it is now says
+     * a step to take, or says no verdict that no fault naming the batch has said yet.
+     */
+    private static boolean resumes(BatchLog last, Snapshot snapshot, Policy policy) {
+        if (last.size() == 1 || last.records().stream().noneMatch(r -> r instanceof JournalRecord.Probe)) {
+            return false;
+        }
+        // its own records first: only a batch they leave open asks where main is
+        Culprit.Next next = Culprit.next(last, snapshot.landed(), last.base(), policy);
+        if (!(next instanceof Culprit.Next.Over over)) {
+            return snapshot.main().orElseThrow(() -> new IllegalStateException("batch " + last.id().orElseThrow()
+                    + " of " + last.size() + " is open and the snapshot has no word on main to resume it on"))
+                    .equals(last.base());
+        }
+        JournalRecord said = last.records().getLast();
+        return over.ending() == Culprit.Ending.ALONE
+                && !(said instanceof JournalRecord.Fault f && f.inBatch().equals(last.id()));
+    }
+
+    /** Whether entry {@code id}'s last batch was of one - its try alone - or it is in none. */
+    private static boolean lastAlone(EntryId id, List<BatchLog> batches) {
+        for (int i = batches.size() - 1; i >= 0; i--) {
+            if (batches.get(i).member(id).isPresent()) {
+                return batches.get(i).size() == 1;
+            }
+        }
+        return true;
     }
 
     private static Optional<Step.Settle> settle(EntryId id, Snapshot snapshot) {
@@ -210,7 +248,9 @@ public final class Integrator {
      * Two counts of the integrator's faults. For the back-off, every one since the queue last got anywhere - an entry
      * settled, an entry's own fault, a verified candidate on main, the operator's resume - and the last one's time.
      * For the halt, those but a fetch's since a verified candidate was found on main or the operator resumed: a settle,
-     * a bounce or an entry's fault does not break that run, and the last of them names the halt.
+     * a bounce or an entry's fault does not break that run, and the last of them names the halt. Main moving under a
+     * batch's push, which names no entry, counts toward the halt but not the back-off: it is no one's, and the batch
+     * re-forms at once on the new main.
      */
     private record Streak(int faults, Instant last, int running, JournalRecord.Fault lastHalting) {
 
@@ -221,6 +261,11 @@ public final class Integrator {
             JournalRecord.Fault lastHalting = null;
             for (JournalRecord record : journal) {
                 switch (record) {
+                    case JournalRecord.Fault f when f.kind() == FaultKind.OUTSIDE_PUSH && f.entry().isEmpty() -> {
+                        // main moved under a batch's push: no member's, so no strike; three running halt (decision 10)
+                        running++;
+                        lastHalting = f;
+                    }
                     case JournalRecord.Fault f when f.kind().blame() == FaultKind.Blame.INTEGRATOR -> {
                         faults++;
                         last = f.at();
