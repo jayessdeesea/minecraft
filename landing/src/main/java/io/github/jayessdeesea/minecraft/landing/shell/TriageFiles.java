@@ -121,8 +121,17 @@ final class TriageFiles {
             out.println("[Fault] housekeeping: the journal unread for the logs' prune (" + e + "): the run goes on");
             return;
         }
-        IntegratorRun.witness("probe logs' prune", () -> pruneLogs(records), out);
-        IntegratorRun.witness("waiters' marks' prune", this::pruneMarks, out);
+        housekeeping("the probe logs' prune", () -> pruneLogs(records));
+        housekeeping("the waiters' marks' prune", this::pruneMarks);
+    }
+
+    /** A housekeeping step: one that throws is said, as a fault, and the run goes on as without it. */
+    private void housekeeping(String what, Runnable step) {
+        try {
+            step.run();
+        } catch (RuntimeException e) {
+            out.println("[Fault] housekeeping: " + what + " not done (" + e + "): the run goes on");
+        }
     }
 
     private void pruneRefs(List<JournalRecord> journal, Sha mainTip) {

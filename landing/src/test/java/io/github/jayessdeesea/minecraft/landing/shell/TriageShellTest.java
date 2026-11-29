@@ -369,6 +369,23 @@ class TriageShellTest {
         assertTrue(s.printed().contains("[Fault] housekeeping"), s.printed());
     }
 
+    /** A batch's probe logs Windows will not delete - a file there held open: said as housekeeping, and the run as without. */
+    @Test
+    void aProbeLogsPruneRefusedIsSaidAsHousekeeping() throws IOException {
+        org.junit.jupiter.api.Assumptions.assumeTrue(System.getProperty("os.name").startsWith("Windows"),
+                "an open file blocks its delete on Windows only");
+        ScratchRepo s = world(dir, 815, 1);
+        queue(s, s.a, "nobuild", "A breaks the build");
+        Path old = probes(s).resolve("20260101T000000Z-0000000b");
+        Files.createDirectories(old);
+        Files.writeString(old.resolve("1.log"), "a log");
+        try (java.io.FileInputStream open = new java.io.FileInputStream(old.resolve("1.log").toFile())) {
+            assertEquals(0, s.integrate(), s.printed());
+        }
+        assertTrue(s.printed().contains("[Fault] housekeeping: the probe logs' prune not done ("), s.printed());
+        assertFalse(s.printed().contains("not said"), s.printed());
+    }
+
     /** A failed ref git will not write: said, and the charge stands - its Failed written, its waiter's 1. */
     @Test
     void aFailedRefNotWrittenStillCharges() throws IOException {

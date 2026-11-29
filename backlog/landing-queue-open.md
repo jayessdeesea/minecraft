@@ -46,6 +46,5 @@ waiting on a live symptom or a measurement.
   entry built on a member ahead carries that member's change, landing it under its own id if the member is charged; a
   withdrawal asked between the last check and the push still lands.
 - Triage: two `land`s on one id - the second waits with no lock on its mark, and a later audit may note "waiter gone"
-  for it (a note only; `landing state` says what is true). `WaiterMark.done` drops an `IOException` from its release
-  unsaid, and `tryLock` reads an `IOException` as "another holds it". A failed ref whose candidate is its source,
+  for it (a note only; `landing state` says what is true). A failed ref whose candidate is its source,
   landed onto an unmoved main, is aged by the author's older committer date and pruned early.

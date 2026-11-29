@@ -58,29 +58,41 @@ final class WaiterMark {
             return heard -> {
             };
         }
+        return locked(id, file, channel, sleeper);
+    }
+
+    /** {@code id}'s mark, open on {@code channel}, locked as {@link #hold} says. */
+    Held locked(EntryId id, Path file, FileChannel channel, Sleeper sleeper) {
         Optional<FileLock> lock = Optional.empty();
-        for (long tries = TRYING.toMillis() / AGAIN.toMillis(); lock.isEmpty() && tries >= 0; tries--) {
-            lock = tryLock(channel);
-            if (lock.isEmpty() && tries > 0) {
-                sleeper.sleep(AGAIN);
+        try {
+            for (long tries = TRYING.toMillis() / AGAIN.toMillis(); lock.isEmpty() && tries >= 0; tries--) {
+                lock = tryLock(channel);
+                if (lock.isEmpty() && tries > 0) {
+                    sleeper.sleep(AGAIN);
+                }
             }
-        }
-        if (lock.isEmpty()) {
-            out.println("note: the waiter's mark for " + id + " not locked in " + TRYING + ": another holds it");
+            if (lock.isEmpty()) {
+                out.println("note: the waiter's mark for " + id + " not locked in " + TRYING + ": another holds it");
+            }
+        } catch (IOException e) {
+            // not another holding it: tried again it fails again, so said at once and the wait goes on unlocked
+            out.println("note: the waiter's mark for " + id + " not locked (" + e + "): the wait goes on unlocked");
         }
         Optional<FileLock> taken = lock;
         return heard -> done(file, channel, taken, heard);
     }
 
-    private static Optional<FileLock> tryLock(FileChannel channel) {
+    /** The lock, or none while another holds it. */
+    private static Optional<FileLock> tryLock(FileChannel channel) throws IOException {
         try {
             return Optional.ofNullable(channel.tryLock());
-        } catch (OverlappingFileLockException | IOException held) {
+        } catch (OverlappingFileLockException held) {
             return Optional.empty();
         }
     }
 
-    private void done(Path file, FileChannel channel, Optional<FileLock> lock, boolean heard) {
+    /** Stops waiting on {@code file}'s mark: the lock let go, the channel closed, and the mark deleted if {@code heard}. */
+    void done(Path file, FileChannel channel, Optional<FileLock> lock, boolean heard) {
         try {
             if (lock.isPresent()) {
                 lock.get().release();
@@ -90,7 +102,9 @@ final class WaiterMark {
                 Files.deleteIfExists(file);
             }
         } catch (IOException e) {
-            // another waiter on the same entry holds it still: its own done deletes it
+            // a witness: the waiter's exit is as without it; a mark left - another waiter on the entry may hold it
+            // still - is that waiter's done or the prune's to delete
+            out.println("note: the waiter's mark " + file + " not let go (" + e + "): the waiter goes on");
         }
     }
 

@@ -70,4 +70,33 @@ class WaiterMarkTest {
         }
         assertEquals(true, Files.exists(dir.resolve(id.value())));
     }
+
+    /** A lock the waiter cannot let go - its channel closed under it: said, naming the mark and why, and it goes on. */
+    @Test
+    void aMarkNotLetGoIsSaid() throws IOException {
+        Files.createDirectories(dir);
+        Path file = dir.resolve(id.value());
+        FileChannel channel = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        FileLock lock = channel.lock();
+        channel.close();
+        new WaiterMark(dir, out).done(file, channel, java.util.Optional.of(lock), true);
+        String said = printed.toString(StandardCharsets.UTF_8);
+        assertTrue(said.contains(file.toString()) && said.contains("ClosedChannelException"), said);
+    }
+
+    /** An I/O error taking the lock is not another holding it: said at once, with why, and the wait goes on unlocked. */
+    @Test
+    void anIoErrorLockingIsSaidAsOne() throws IOException {
+        Files.createDirectories(dir);
+        Path file = dir.resolve(id.value());
+        FileChannel channel = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        channel.close();
+        AtomicInteger waits = new AtomicInteger();
+        WaiterMark.Held mark = new WaiterMark(dir, out).locked(id, file, channel, d -> waits.incrementAndGet());
+        mark.done(false);
+        String said = printed.toString(StandardCharsets.UTF_8);
+        assertTrue(said.contains("ClosedChannelException"), said);
+        assertFalse(said.contains("another holds it"), said);
+        assertEquals(0, waits.get(), "no retry for an I/O error");
+    }
 }
