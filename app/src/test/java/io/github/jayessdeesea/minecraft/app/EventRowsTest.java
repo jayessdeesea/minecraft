@@ -3,6 +3,7 @@ package io.github.jayessdeesea.minecraft.app;
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
+import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
 import org.junit.jupiter.api.Test;
 
@@ -92,6 +93,34 @@ class EventRowsTest {
         String kind = EventRows.unwritable(a, new NullPointerException("made here"));
         assertNotEquals(EventRows.unwritable(a, writing(a)), kind);
         assertTrue(kind.startsWith("Activity: NullPointerException at EventRowsTest."), kind);
+    }
+
+    /** Bob's tasking on the wall, stalled under Alpha's task: what it reports, and how long what's left hasn't fallen. */
+    static final OrderEvent STALLED = new OrderEvent(new Stamp(at("2026-11-27T12:00:05.250Z"), 123_456, 6_000, Echelon.SOLDIER, "Bob", "Alpha", "S-12"),
+            OrderEvent.Event.STALLED, OrderEvent.Level.TASKING, "Alpha", "wall the camp", "", "", "", 125_000,
+            Map.of("left", 50, "not_fallen_ms", 120_000, "report", "Fortifying[]"));
+
+    @Test
+    void anOrdersEventIsARowOfTheOrderEventTableColumnForColumn() {
+        EventRows.Row row = EventRows.row(STALLED, "field801");
+        assertEquals("order_event", row.table());
+        assertEquals("{\"ts\":\"2026-11-27T12:00:05.250Z\",\"run\":\"field801\",\"world_tick\":123456,\"day_tick\":6000,"
+                        + "\"echelon\":\"soldier\",\"unit\":\"Bob\",\"squad\":\"Alpha\",\"order_id\":\"S-12\",\"event\":\"stalled\","
+                        + "\"level\":\"tasking\",\"from_unit\":\"Alpha\",\"kind\":\"wall the camp\",\"parent_id\":\"\",\"reason\":\"\",\"intent\":\"\","
+                        + "\"age_ms\":125000,\"params\":\"{\\\"left\\\":50,\\\"not_fallen_ms\\\":120000,\\\"report\\\":\\\"Fortifying[]\\\"}\"}",
+                row.values().toString());
+    }
+
+    @Test
+    void anIssuedOrderNamesTheOrderAboveIt() {
+        OrderEvent issued = new OrderEvent(new Stamp(STALLED.stamp().ts(), 1, 2, Echelon.SQUAD, "Alpha", "Alpha", "T-3"), OrderEvent.Event.ISSUED,
+                OrderEvent.Level.TASK, "PL", "FARM", "OP-1", "", "Food for the force", 0, Map.of());
+        EventRows.Row row = EventRows.row(issued, "field801");
+        assertEquals("issued", row.values().get("event").asText());
+        assertEquals("task", row.values().get("level").asText());
+        assertEquals("OP-1", row.values().get("parent_id").asText());
+        assertEquals("Food for the force", row.values().get("intent").asText());
+        assertEquals("{}", row.values().get("params").asText());
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.ForceEvent;
+import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
 
 import java.time.Instant;
@@ -14,7 +15,8 @@ import java.util.TreeMap;
 /**
  * Each of the force's events as a row of its table in the store, through Jackson: a column a field, in the table's
  * order; times as ISO-8601 instants (the store parses them with {@code date_time_input_format=best_effort}); names of
- * kinds in lower case; what's particular to an event, its {@code detail}, one JSON string, its keys sorted.
+ * kinds in lower case; what's particular to an event, an activity's {@code detail} or an order event's {@code params},
+ * one JSON string, its keys sorted.
  */
 final class EventRows {
 
@@ -31,6 +33,7 @@ final class EventRows {
     static Row row(ForceEvent event, String run) {
         return switch (event) {
             case Activity a -> new Row("activity", activity(a, run));
+            case OrderEvent o -> new Row("order_event", orderEvent(o, run));
         };
     }
 
@@ -68,6 +71,24 @@ final class EventRows {
             row.put("detail", JSON.writeValueAsString(new TreeMap<>(a.detail())));
         } catch (JsonProcessingException e) {
             throw new IllegalArgumentException("an activity's detail isn't JSON: " + a.detail(), e);
+        }
+        return row;
+    }
+
+    private static ObjectNode orderEvent(OrderEvent o, String run) {
+        ObjectNode row = stamped(o.stamp(), run);
+        row.put("event", lower(o.event()));
+        row.put("level", lower(o.level()));
+        row.put("from_unit", o.fromUnit());
+        row.put("kind", o.kind());
+        row.put("parent_id", o.parentId());
+        row.put("reason", o.reason());
+        row.put("intent", o.intent());
+        row.put("age_ms", o.ageMillis());
+        try {
+            row.put("params", JSON.writeValueAsString(new TreeMap<>(o.params())));
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException("an order event's params aren't JSON: " + o.params(), e);
         }
         return row;
     }

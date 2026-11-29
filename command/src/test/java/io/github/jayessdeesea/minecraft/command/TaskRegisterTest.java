@@ -1,98 +1,157 @@
 package io.github.jayessdeesea.minecraft.command;
 
+import io.github.jayessdeesea.minecraft.command.TaskRegister.Change;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/** The register's typed changes, a row each: what a cycle's assignments change of each tasking, and the id each is given. */
 class TaskRegisterTest {
 
     private final TaskRegister register = new TaskRegister();
+    /** The ids minted, counted: the squad loop's are the journal's. */
+    private int minted;
+    private final Supplier<String> ids = () -> "S-" + ++minted;
 
     private static TaskRegister.Assignment wall(int left) {
         return new TaskRegister.Assignment("wall the camp", new Report.Fortifying(), OptionalInt.of(left));
     }
 
-    @Test
-    void aTaskingIsFollowedToItsEnd() {
-        assertEquals(List.of("[Register] Alice on wall the camp, 50 left"), register.update(0, Map.of("Alice", wall(50))));
-        assertEquals(List.of(), register.update(30_000, Map.of("Alice", wall(20))));
-        assertEquals(List.of("[Register] Alice done: wall the camp, in 60 s"), register.update(60_000, Map.of("Alice", wall(0))));
+    private static TaskRegister.Assignment light(int left) {
+        return new TaskRegister.Assignment("light the ground", new Report.Securing(), OptionalInt.of(left));
+    }
 
-        assertEquals(List.of("    open: Alice: wall the camp DONE for 60 s, reports Fortifying[], 0 left"), register.review(60_000));
+    private List<String> update(long now, String who, TaskRegister.Assignment a) {
+        return update(now, who, a, Map.of());
+    }
+
+    private List<String> update(long now, String who, TaskRegister.Assignment a, Map<String, Integer> left) {
+        return said(register.update(now, Map.of(who, a), left, ids));
+    }
+
+    /** Each change as a row reads it: its kind, its tasking's id, and what it carries. */
+    private static List<String> said(List<Change> changes) {
+        return changes.stream().map(c -> switch (c) {
+            case Change.Given g -> "Given " + g.tasking().id() + " " + g.tasking().task();
+            case Change.Done d -> "Done " + d.tasking().id();
+            case Change.TakenOff t -> "TakenOff " + t.tasking().id() + " " + t.tasking().state();
+            case Change.Cantco k -> "Cantco " + k.tasking().id() + " " + k.reason();
+            case Change.Stalled s -> "Stalled " + s.tasking().id() + " " + s.notFallenMillis();
+            case Change.Resumed r -> "Resumed " + r.tasking().id();
+        }).toList();
+    }
+
+    @Test
+    void aTaskingIsGivenFollowedAndDone() {
+        assertEquals(List.of("Given S-1 wall the camp"), update(0, "Alice", wall(50)));
+        assertEquals(List.of(), update(30_000, "Alice", wall(20)), "progress is no change");
+        assertEquals(List.of("Done S-1"), update(60_000, "Alice", wall(0)));
+        assertEquals(TaskRegister.State.DONE, register.of("Alice").orElseThrow().state());
+        assertEquals(List.of(), update(61_000, "Alice", wall(0)), "done once");
+
+        assertEquals(List.of("    open: Alice: wall the camp DONE for 61 s, reports Fortifying[], 0 left"), register.review(61_000));
+    }
+
+    @Test
+    void aTaskingGivenAtZeroIsGivenAndDone() {
+        assertEquals(List.of("Given S-1 light the ground", "Done S-1"), update(0, "Gus", light(0)));
+    }
+
+    @Test
+    void workThatComesBackAfterItsDoneIsANewTasking() {
+        update(0, "Gus", light(0));
+
+        assertEquals(List.of("Given S-2 light the ground"), update(5_000, "Gus", light(1)));
+        assertTrue(register.review(5_000).contains("  light the ground: 1 done, 0 taken off unfinished"));
+    }
+
+    @Test
+    void leavingATaskThatNowMeasuresZeroIsDoneWithIt() {
+        update(0, "Dana", wall(50));
+        TaskRegister.Assignment farm = new TaskRegister.Assignment("keep the farm", new Report.Farming(), OptionalInt.empty());
+
+        assertEquals(List.of("Done S-1", "Given S-2 keep the farm"), update(10_000, "Dana", farm, Map.of("wall the camp", 0)));
+    }
+
+    @Test
+    void aTaskingEndedUnfinishedIsTakenOffAsItStoodAndForgotten() {
+        update(0, "Carol", wall(50));
+
+        assertEquals(List.of("TakenOff S-1 UNDER_WAY", "Given S-2 light the ground"), update(10_000, "Carol", light(9)));
+        List<String> review = register.review(10_000);
+        assertTrue(review.contains("  wall the camp: 0 done, 1 taken off unfinished"), review.toString());
+        assertEquals(List.of("    open: Carol: light the ground UNDER_WAY for 0 s, reports Securing[], 9 left"), register.review(10_000));
     }
 
     @Test
     void aTaskingTakenOffBeforeItCouldGetAnywhereIsChurn() {
         TaskRegister.Assignment farm = new TaskRegister.Assignment("keep the farm", new Report.Farming(), OptionalInt.empty());
-        register.update(0, Map.of("Dana", wall(50)));
-        register.update(5_000, Map.of("Dana", farm));             // off the wall after 5 s: churn
-        register.update(10_000, Map.of("Dana", wall(50)));        // off the farm after 5 s: churn
-        register.update(10_000 + TaskRegister.CHURN_MILLIS, Map.of("Dana", farm)); // a fair go at the wall: not
+        update(0, "Dana", wall(50));
+        update(5_000, "Dana", farm);             // off the wall after 5 s: churn
+        update(10_000, "Dana", wall(50));        // off the farm after 5 s: churn
+        update(10_000 + TaskRegister.CHURN_MILLIS, "Dana", farm); // a fair go at the wall: not
         assertEquals(2, register.takeChurned());
         assertEquals(0, register.takeChurned(), "counted afresh");
     }
 
     @Test
-    void workReportedThatTheWorldDoesntBearOutIsAFinding() {
-        register.update(0, Map.of("Dana", wall(50)));
-        assertEquals(List.of(), register.update(TaskRegister.VERIFY_MILLIS - 1, Map.of("Dana", wall(50))));
+    void aCantcoIsHeldOpenOnItsTaskingAndSaidOnce() {
+        TaskRegister.Assignment cantco = new TaskRegister.Assignment("wall the camp", new Report.Cantco("no route"), OptionalInt.of(50));
+        update(0, "Bob", wall(50));
 
-        List<String> findings = register.update(TaskRegister.VERIFY_MILLIS, Map.of("Dana", wall(50)));
+        assertEquals(List.of("Cantco S-1 no route"), update(1_000, "Bob", cantco));
+        assertEquals(List.of(), update(2_000, "Bob", cantco));
+    }
 
-        assertEquals(List.of("[Verify] Dana reports Fortifying[] on wall the camp, but 50 left hasn't fallen in 120 s"), findings);
-        assertEquals(TaskRegister.State.STALLED, register.open().getFirst().state());
-        assertEquals(List.of("[Verify] Dana making progress on wall the camp again, 49 left"),
-                register.update(TaskRegister.VERIFY_MILLIS + 1_000, Map.of("Dana", wall(49))));
+    @Test
+    void workReportedThatTheWorldDoesntBearOutIsStalledThenResumed() {
+        update(0, "Dana", wall(50));
+        assertEquals(List.of(), update(TaskRegister.VERIFY_MILLIS - 1, "Dana", wall(50)));
+
+        assertEquals(List.of("Stalled S-1 120000"), update(TaskRegister.VERIFY_MILLIS, "Dana", wall(50)));
+        assertEquals(TaskRegister.State.STALLED, register.of("Dana").orElseThrow().state());
+        assertEquals(List.of("Resumed S-1"), update(TaskRegister.VERIFY_MILLIS + 1_000, "Dana", wall(49)));
     }
 
     @Test
     void stalledStaysStalledUntilWhatsLeftFallsWhateverItReports() {
-        register.update(0, Map.of("Dana", wall(50)));
-        register.update(TaskRegister.VERIFY_MILLIS, Map.of("Dana", wall(50)));
+        update(0, "Dana", wall(50));
+        update(TaskRegister.VERIFY_MILLIS, "Dana", wall(50));
 
-        List<String> findings = register.update(TaskRegister.VERIFY_MILLIS + 1_000, Map.of("Dana",
+        assertEquals(List.of(), update(TaskRegister.VERIFY_MILLIS + 1_000, "Dana",
                 new TaskRegister.Assignment("wall the camp", new Report.Idle(), OptionalInt.of(50))));
-
-        assertEquals(List.of(), findings);
-        assertEquals(TaskRegister.State.STALLED, register.open().getFirst().state());
+        assertEquals(TaskRegister.State.STALLED, register.of("Dana").orElseThrow().state());
     }
 
     @Test
-    void aCantcoIsHeldOpenOnItsTaskingAndSaidOnce() {
-        TaskRegister.Assignment cantco = new TaskRegister.Assignment("wall the camp", new Report.Cantco("no route"), OptionalInt.of(50));
-        register.update(0, Map.of("Bob", wall(50)));
+    void aTaskingTakenOffStalledOrInCantcoSaysSo() {
+        update(0, "Dana", wall(50));
+        update(TaskRegister.VERIFY_MILLIS, "Dana", wall(50));
+        assertEquals(List.of("TakenOff S-1 STALLED", "Given S-2 light the ground"), update(TaskRegister.VERIFY_MILLIS + 1_000, "Dana", light(9)));
 
-        assertEquals(List.of("[Register] Bob CANTCO on wall the camp: no route"), register.update(1_000, Map.of("Bob", cantco)));
-        assertEquals(List.of(), register.update(2_000, Map.of("Bob", cantco)));
+        update(200_000, "Dana", new TaskRegister.Assignment("light the ground", new Report.Cantco("no torches"), OptionalInt.of(9)));
+        assertEquals(List.of("TakenOff S-2 CANTCO", "Given S-3 wall the camp"), update(201_000, "Dana", wall(50)));
     }
 
     @Test
-    void aTaskingEndedUnfinishedIsCountedAndForgotten() {
-        register.update(0, Map.of("Carol", wall(50)));
-
-        List<String> findings = register.update(10_000, Map.of("Carol",
-                new TaskRegister.Assignment("light the ground", new Report.Securing(), OptionalInt.of(9))));
-
-        assertTrue(findings.contains("[Register] Carol taken off wall the camp unfinished, after 10 s (UNDER_WAY)"), findings.toString());
-        List<String> review = register.review(10_000);
-        assertTrue(review.contains("  wall the camp: 0 done, 1 taken off unfinished"), review.toString());
-        assertEquals(1, register.open().size());
-        assertEquals(List.of("    open: Carol: light the ground UNDER_WAY for 0 s, reports Securing[], 9 left"), register.review(10_000));
-    }
-
-    @Test
-    void workThatComesBackAfterItsDoneIsANewTasking() {
-        register.update(0, Map.of("Gus", new TaskRegister.Assignment("light the ground", new Report.Securing(), OptionalInt.of(0))));
-
-        List<String> findings = register.update(5_000, Map.of("Gus",
-                new TaskRegister.Assignment("light the ground", new Report.Securing(), OptionalInt.of(1))));
-
-        assertEquals(List.of("[Register] Gus on light the ground, 1 left"), findings);
-        assertTrue(register.review(5_000).contains("  light the ground: 1 done, 0 taken off unfinished"));
+    void anIdIsMintedForEachTaskingGivenAndNoOtherChange() {
+        update(0, "Dana", wall(50));
+        update(1_000, "Dana", wall(49));
+        update(TaskRegister.VERIFY_MILLIS + 1_000, "Dana", wall(49));
+        update(TaskRegister.VERIFY_MILLIS + 2_000, "Dana", wall(48));
+        update(TaskRegister.VERIFY_MILLIS + 3_000, "Dana", wall(0));
+        assertEquals(1, minted, "given once: stalled, resumed and done mint nothing");
+        update(TaskRegister.VERIFY_MILLIS + 4_000, "Dana", light(3));
+        assertEquals(2, minted, "one more for the next tasking given");
+        assertEquals("S-2", register.of("Dana").orElseThrow().id());
+        assertEquals(List.of("TakenOff S-2 UNDER_WAY"), said(register.update(TaskRegister.VERIFY_MILLIS + 5_000, Map.of(), Map.of(), ids)));
+        assertEquals(2, minted, "none for a tasking taken off");
+        assertTrue(register.of("Dana").isEmpty(), "off the register once off the task");
     }
 }

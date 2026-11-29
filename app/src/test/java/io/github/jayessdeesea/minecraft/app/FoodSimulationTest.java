@@ -8,6 +8,8 @@ import io.github.jayessdeesea.minecraft.command.Objective;
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.Resource;
 import io.github.jayessdeesea.minecraft.command.Subsistence;
+import io.github.jayessdeesea.minecraft.command.TaskRegister;
+import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import io.github.jayessdeesea.minecraft.protocol.PlayerPosition;
 import org.apache.logging.log4j.ThreadContext;
 import org.junit.jupiter.api.AfterEach;
@@ -597,9 +599,10 @@ class FoodSimulationTest {
         SimServer server = new SimServer(clock, FoodSimulationTest::pondOffCamp, 1000);
         Roster roster = new Roster("Alpha:Alice,Bob");
         Position camp = new Position(0.5, GROUND + 1, 0.5);
+        LoggedEvents events = new LoggedEvents("simulation");
         SimSquad.of(clock, server, roster)
                 .orders(s -> new Objective("Hold the camp", camp, "A foothold",
-                new Objective.Task.None())).leaderAt(camp)
+                new Objective.Task.None())).leaderAt(camp).events(events)
                 .kit(List.of(
                         new int[]{36, SimServer.ITEM_WOODEN_SWORD, 1},
                         new int[]{37, SimServer.itemOf(ItemClassRegistry.ItemClass.HOE), 1},
@@ -611,13 +614,8 @@ class FoodSimulationTest {
 
         clock.advance(8 * 60_000);
 
-        List<String> churned;
-        try {
-            churned = Files.readAllLines(Path.of("target/sim/aFarmerWithTorchesKeepsTheFarmAndIsntPulledOffItToLightTheCamp.log"))
-                    .stream().filter(l -> l.matches(".*\\[Register\\] \\w+ taken off .* unfinished, after ([0-9]|[12][0-9]) s.*")).toList();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        List<OrderEvent> churned = events.recorded().of(OrderEvent.class).stream().filter(e -> e.event() == OrderEvent.Event.TAKEN_OFF
+                && e.level() == OrderEvent.Level.TASKING && e.ageMillis() < TaskRegister.CHURN_MILLIS).toList();
         assertTrue(churned.size() <= 4, churned.size() + " taskings ended unfinished within 30 s: "
                 + churned.subList(0, Math.min(6, churned.size())));
     }

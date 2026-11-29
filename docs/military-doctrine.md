@@ -140,7 +140,8 @@ gather a resource, patrol (in that order of precedence; lighting only for a sold
 carried or being made) - is recorded with its report and what's left of the task as the world
 measures it (cells to dig or fill, wall blocks, torches). The report is
 trusted and verified: a soldier reporting work while what's left hasn't fallen in 2 minutes is
-logged as `[Verify] ... hasn't fallen` and its tasking marked STALLED, until progress shows again.
+a `stalled` row of its tasking's life (`force.order_event`) and the tasking marked STALLED, until progress shows
+again, a `resumed` row.
 A CANTCO is held open on its tasking. A tasking ends done when what's left reaches 0 - or when its
 soldier moves off a task that now measures 0, as when the last log falls - or is counted as taken
 off unfinished. Ended taskings are counted in the dawn review and forgotten; what's still open is

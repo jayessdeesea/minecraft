@@ -50,8 +50,7 @@ interruptions). This item is the state those two leave behind, and the evals it 
   tick's reading of the world, the inventory and the clock; the effects are what the shell does -
   session calls, claims, log lines. It lives in `bot` and `command`, with `app` the wiring
   (operator, 2026-11-22).
-- **The `activity` rows replace prose lines as their readers move to them** (operator, 2026-11-22):
-  `[Register] ... taken off` first, which counts the same churn from the squad's side.
+- **The `activity` rows replace prose lines as their readers move to them** (operator, 2026-11-22).
 
 ## Done when
 - One registry of the soldiers' states is the only collection in `app` keyed by a soldier's name; a

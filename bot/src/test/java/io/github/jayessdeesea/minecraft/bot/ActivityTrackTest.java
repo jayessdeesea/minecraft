@@ -89,6 +89,23 @@ class ActivityTrackTest {
                 "a stalled tick: one span over the stall, not one a minute");
     }
 
+    private static boolean interrupts(SoldierActivity from, SoldierActivity to) {
+        return new ActivityTrack.Change(from, to, 1_000, false, 0).interrupts();
+    }
+
+    /** A task is interrupted by a fight or a recovery taking the soldier off it - not by its leaving it, nor between the two. */
+    @Test
+    void aFightOrARecoveryInterruptsATaskAndNothingElseDoes() {
+        SoldierActivity recovering = new SoldierActivity.Recovering(), walling = new SoldierActivity.OnTask("wall the camp");
+        assertTrue(interrupts(MINING, FIGHTING), "on task, then fighting");
+        assertTrue(interrupts(MINING, recovering), "on task, then recovering");
+        assertFalse(interrupts(MINING, UNASSIGNED), "taken off its task");
+        assertFalse(interrupts(MINING, walling), "on to another task");
+        assertFalse(interrupts(FIGHTING, recovering), "no task to interrupt");
+        assertFalse(interrupts(UNASSIGNED, FIGHTING), "no task to interrupt");
+        assertFalse(interrupts(FIGHTING, MINING), "back to it");
+    }
+
     @Test
     void backAfterTheActivityBetweenWasHeldTenSecondsIsNoReturn() {
         ActivityTrack track = new ActivityTrack();

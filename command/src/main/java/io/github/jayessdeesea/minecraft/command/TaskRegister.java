@@ -4,7 +4,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.function.Supplier;
 
 /**
  * An echelon's register of what it has tasked and to whom, followed to completion
@@ -16,7 +18,8 @@ import java.util.OptionalInt;
  * until the tasking changes. A tasking done is counted for the dawn review and then forgotten;
  * the sites a task leaves are the operations map's to keep (backlog/operations-map.md).
  *
- * <p>Pure: the caller passes the time. Not thread-safe; the squad loop keeps one per squad.
+ * <p>Pure: the caller passes the time, and the ids of the taskings it gives. Not thread-safe; the squad loop keeps one
+ * per squad.
  */
 public final class TaskRegister {
 
@@ -35,12 +38,41 @@ public final class TaskRegister {
     public record Assignment(String task, Report report, OptionalInt left) {
     }
 
-    /** One tasking: who, what, since when, and how it stands. */
-    public record Tasking(String who, String task, long given, State state, Report report, OptionalInt best, long bestAt) {
+    /** One tasking: its id, who, what, since when, and how it stands. */
+    public record Tasking(String id, String who, String task, long given, State state, Report report, OptionalInt best, long bestAt) {
         /** One line for the log and the review. */
         public String line(long now) {
             return who + ": " + task + " " + state + " for " + (now - given) / 1000 + " s, reports " + report
                     + (best.isPresent() ? ", " + best.getAsInt() + " left" : "");
+        }
+    }
+
+    /** What a cycle changed of a tasking, carrying the tasking as the change left it. */
+    public sealed interface Change {
+        Tasking tasking();
+
+        /** A tasking given: the member on a task it wasn't, or on one whose work came back after it was done. */
+        record Given(Tasking tasking) implements Change {
+        }
+
+        /** What's left reached 0 - or the member moved off a task that now measures 0. */
+        record Done(Tasking tasking) implements Change {
+        }
+
+        /** The member moved off its task unfinished; the tasking's state is how it stood: under way, stalled or in CANTCO. */
+        record TakenOff(Tasking tasking) implements Change {
+        }
+
+        /** The member reports it can't, the first cycle it does. */
+        record Cantco(Tasking tasking, String reason) implements Change {
+        }
+
+        /** Reporting work while what's left hasn't fallen in {@code notFallenMillis}: the report not borne out. */
+        record Stalled(Tasking tasking, long notFallenMillis) implements Change {
+        }
+
+        /** What's left falling again after a stall. */
+        record Resumed(Tasking tasking) implements Change {
         }
     }
 
@@ -57,32 +89,27 @@ public final class TaskRegister {
     /** Taskings ended since the last review: how each ended, by task. */
     private final Map<String, int[]> ended = new LinkedHashMap<>();
 
-    /** As {@link #update(long, Map, Map)}, with no task measured once its members are off it. */
-    public List<String> update(long now, Map<String, Assignment> assignments) {
-        return update(now, assignments, Map.of());
-    }
-
     /**
      * This cycle's {@code assignments}, by member: records each, and returns what changed - a new
      * tasking, one done or given up, one the world doesn't bear out, a CANTCO raised. {@code left}
      * is what's left of each task the echelon measures, by task: a member taken off a task that
-     * measures 0 is done with it - the work ran out, as it does when the last log falls.
+     * measures 0 is done with it - the work ran out, as it does when the last log falls. Each tasking
+     * given takes its id from {@code ids}, and no other change takes one.
      */
-    public List<String> update(long now, Map<String, Assignment> assignments, Map<String, Integer> left) {
-        List<String> findings = new ArrayList<>();
+    public List<Change> update(long now, Map<String, Assignment> assignments, Map<String, Integer> left, Supplier<String> ids) {
+        List<Change> changes = new ArrayList<>();
         for (Map.Entry<String, Tasking> entry : List.copyOf(open.entrySet())) {
             Assignment now_ = assignments.get(entry.getKey());
             if (now_ == null || !now_.task().equals(entry.getValue().task())) {
                 Tasking ending = open.remove(entry.getKey());
                 Tasking left_ = ending.state() != State.DONE && left.getOrDefault(ending.task(), -1) == 0
-                        ? done(ending, now, findings) : ending;
+                        ? done(ending, now, changes) : ending;
                 end(left_, left_.state() == State.DONE ? 0 : 1);
                 if (left_.state() != State.DONE) {
                     if (now - left_.given() < CHURN_MILLIS) {
                         churned++;
                     }
-                    findings.add("[Register] " + left_.who() + " taken off " + left_.task() + " unfinished, after "
-                            + (now - left_.given()) / 1000 + " s (" + left_.state() + ")");
+                    changes.add(new Change.TakenOff(left_));
                 }
             }
         }
@@ -94,20 +121,26 @@ public final class TaskRegister {
                 t = null;
             }
             if (t == null) {
-                t = new Tasking(who, a.task(), now, State.UNDER_WAY, a.report(), a.left(), now);
-                findings.add("[Register] " + who + " on " + a.task() + (a.left().isPresent() ? ", " + a.left().getAsInt() + " left" : ""));
+                t = new Tasking(ids.get(), who, a.task(), now, State.UNDER_WAY, a.report(), a.left(), now);
+                changes.add(new Change.Given(t));
             }
-            open.put(who, next(t, a, now, findings));
+            open.put(who, next(t, a, now, changes));
         });
-        return findings;
+        return changes;
     }
 
-    private static Tasking done(Tasking t, long now, List<String> findings) {
-        findings.add("[Register] " + t.who() + " done: " + t.task() + ", in " + (now - t.given()) / 1000 + " s");
-        return new Tasking(t.who(), t.task(), t.given(), State.DONE, t.report(), OptionalInt.of(0), now);
+    /** {@code who}'s tasking as it stands, if it has one. */
+    public Optional<Tasking> of(String who) {
+        return Optional.ofNullable(open.get(who));
     }
 
-    private static Tasking next(Tasking t, Assignment a, long now, List<String> findings) {
+    private static Tasking done(Tasking t, long now, List<Change> changes) {
+        Tasking done = new Tasking(t.id(), t.who(), t.task(), t.given(), State.DONE, t.report(), OptionalInt.of(0), now);
+        changes.add(new Change.Done(done));
+        return done;
+    }
+
+    private static Tasking next(Tasking t, Assignment a, long now, List<Change> changes) {
         if (t.state() == State.DONE) {
             return t;
         }
@@ -120,27 +153,26 @@ public final class TaskRegister {
         State state;
         if (a.left().isPresent() && a.left().getAsInt() == 0) {
             state = State.DONE;
-            findings.add("[Register] " + t.who() + " done: " + t.task() + ", in " + (now - t.given()) / 1000 + " s");
-        } else if (a.report() instanceof Report.Cantco(String reason)) {
+        } else if (a.report() instanceof Report.Cantco) {
             state = State.CANTCO;
-            if (t.state() != State.CANTCO) {
-                findings.add("[Register] " + t.who() + " CANTCO on " + t.task() + ": " + reason);
-            }
         } else if (Progress.working(a.report()) && best.isPresent() && now - bestAt >= VERIFY_MILLIS) {
             state = State.STALLED;
-            if (t.state() != State.STALLED) {
-                findings.add("[Verify] " + t.who() + " reports " + a.report() + " on " + t.task() + ", but " + best.getAsInt()
-                        + " left hasn't fallen in " + (now - bestAt) / 1000 + " s");
-            }
         } else if (t.state() == State.STALLED && bestAt != now) {
             state = State.STALLED; // stalled until what's left falls, not until the report changes
         } else {
             state = State.UNDER_WAY;
-            if (t.state() == State.STALLED) {
-                findings.add("[Verify] " + t.who() + " making progress on " + t.task() + " again, " + best.getAsInt() + " left");
-            }
         }
-        return new Tasking(t.who(), t.task(), t.given(), state, a.report(), best, bestAt);
+        Tasking next = new Tasking(t.id(), t.who(), t.task(), t.given(), state, a.report(), best, bestAt);
+        if (state == State.DONE) {
+            changes.add(new Change.Done(next));
+        } else if (state != t.state() && a.report() instanceof Report.Cantco(String reason)) {
+            changes.add(new Change.Cantco(next, reason));
+        } else if (state != t.state() && state == State.STALLED) {
+            changes.add(new Change.Stalled(next, now - bestAt));
+        } else if (t.state() == State.STALLED && state == State.UNDER_WAY) {
+            changes.add(new Change.Resumed(next));
+        }
+        return next;
     }
 
     private void end(Tasking t, int column) {

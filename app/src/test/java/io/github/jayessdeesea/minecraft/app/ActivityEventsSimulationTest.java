@@ -6,6 +6,7 @@ import io.github.jayessdeesea.minecraft.command.Objective;
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.Resource;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
+import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import org.apache.logging.log4j.ThreadContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -101,7 +102,15 @@ class ActivityEventsSimulationTest {
 
         List<String> log = Files.readAllLines(Path.of("target", "sim", scenario + ".log"));
         assertFalse(log.stream().anyMatch(l -> l.contains("[State]")), "a change of activity is an event, not a line of its own");
-        assertEquals(events.recorded().all().size(), log.stream().filter(l -> l.contains("[Event] {\"table\":\"activity\"")).count(),
-                "each event a JSON line in the scenario's log");
+        assertEquals(events.recorded().of(Activity.class).size(), log.stream().filter(l -> l.contains("[Event] {\"table\":\"activity\"")).count(),
+                "each span a JSON line in the scenario's log");
+        assertEquals(events.recorded().all().size(), log.stream().filter(l -> l.contains("[Event] {\"table\":")).count(),
+                "and each event of any kind");
+        assertFalse(log.stream().anyMatch(l -> l.contains("[Register]") || l.contains("[Verify]")), "a tasking's life is events, not lines");
+        Set<String> spanOrders = bySoldier.values().stream().flatMap(List::stream).map(a -> a.stamp().orderId()).filter(id -> !id.isEmpty())
+                .collect(Collectors.toSet());
+        Set<String> taskings = events.recorded().of(OrderEvent.class).stream().filter(e -> e.event() == OrderEvent.Event.ISSUED
+                && e.level() == OrderEvent.Level.TASKING).map(e -> e.stamp().orderId()).collect(Collectors.toSet());
+        assertTrue(!spanOrders.isEmpty() && taskings.containsAll(spanOrders), "each span on a task under a tasking issued: " + spanOrders + " of " + taskings);
     }
 }

@@ -45,7 +45,9 @@ as they are.
 - **No spool:** a batch the store doesn't take is lost and counted. Retention starts at seven days.
 
 ## What's built and what's left
-The store, its sink and `activity` are built, and `[State]` is out of the log (docs/architecture.md, Telemetry).
+The store, its sink, `activity` and `order_event` - with the order ids and the task register's typed changes - are
+built, and `[State]`, `[Register]`, `[Verify]` and the OPORD, FRAGO and squad CANTCO lines are out of the log
+(docs/architecture.md, Telemetry).
 Designs for what's left are kept under `C:/mc-state/garrison/telemetry-handoff/` until each lands.
 
 The tables split by the shape of the fact, the echelon a column, so "the orders before a soldier went idle" is one
@@ -53,17 +55,15 @@ join, not a union:
 
 | Table | Shape | Holds | Step |
 |---|---|---|---|
-| `order_event` | a row a transition | an order's life - issued, CANTCO and why, stalled, resumed, interrupted, done, taken off, superseded - with ids minted where issued (`OP-n`, `T-n`, `F-n`, `S-n`) and the order above it | 1 |
-| `decision` | point | what an echelon was shown and what it chose, and the orders it issued; `rule` empty until the deciders name the rule that fired | 2 |
-| `act` | point | a block dug or placed with its tool, an item taken, crafted or eaten, an attack | 3 |
-| `incident` | point | a death and its cause, a contact, damage, an alert, a disconnect, a fault | 3 |
-| `status` | point, every 5 s | each soldier's SITREP status | 3 |
+| `decision` | point | what an echelon was shown and what it chose, and the orders it issued; `rule` empty until the deciders name the rule that fired | 1 |
+| `act` | point | a block dug or placed with its tool, an item taken, crafted or eaten, an attack | 2 |
+| `incident` | point | a death and its cause, a contact, damage, an alert, a disconnect, a fault | 2 |
+| `status` | point, every 5 s | each soldier's SITREP status | 2 |
 
-1. `order_event`, the ids and the task register's typed changes: `[Register]`, `[Verify]` and the OPORD lines out.
-2. `decision`: `[PL] wakes`, holds and discarding out.
-3. `act`, `incident` and `status`: `[Dig]`, `[Place]`, `[Contact]`, `[Casualty]`, `[Alert]`, the disconnect line and
+1. `decision`: `[PL] wakes`, holds and discarding out.
+2. `act`, `incident` and `status`: `[Dig]`, `[Place]`, `[Contact]`, `[Casualty]`, `[Alert]`, the disconnect line and
    the SITREP's per-soldier lines out.
-4. **The operator's views and queries** (the watch's assertions are backlog/watches.md's): a per-unit, per-minute
+3. **The operator's views and queries** (the watch's assertions are backlog/watches.md's): a per-unit, per-minute
    count of orders received (`SummingMergeTree`) for "more than x in y", the operator's three questions and the four
    below as SQL files under `tools/ops/telemetry/`;
    `[Idle]`, `[Errand]`, `[Productivity]` and `[Ledger]` out, the views replacing them.

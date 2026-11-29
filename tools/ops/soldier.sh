@@ -1,6 +1,6 @@
 #!/bin/sh
 # One soldier's run, read from the garrison's log and the telemetry store: what it is doing now, and what it kept
-# doing - its changes of activity, its tasks taken on and off, its CANTCOs, failed steps and alerts, each grouped with
+# doing - its changes of activity and its taskings (the store's), its failed steps and alerts, each grouped with
 # a count and the first and last time (UTC) it was seen, so a loop reads as one line with a big count. A soldier's
 # lines are its tick thread's ([<name>-tick]) and every other line naming it as a word. Reads only; the lines are
 # gathered into $S/soldier-<name>-<run>.log (run-log.sh) for looking further.
@@ -42,13 +42,13 @@ section "Changes of activity, by from -> to (telemetry.sh)"
 if [ -f "$RUN" ]; then echo "(activity is the store's, read by run - give a run's name, not a log file)"
 else sh "$T" soldier-changes run="$RUN" unit="$NAME"; fi
 
-section "Tasks: $(grep -cE "\[Register\] $NAME on " "$L") put on, $(grep -cE "\[Register\] $NAME taken off " "$L") taken off"
-grep -E "\[Register\] $NAME (on|taken off) " "$L" | tm |
-  sed -E "s/\t\[Register\] $NAME (on|taken off) ([^,]*).*\(([A-Z_]+)\)\$/\t\1 \2 (\3)/; s/\t\[Register\] $NAME taken off (.*) for now:.*/\ttaken off \1 for now (barred)/; s/\t\[Register\] $NAME on ([^,]*).*/\ton \1/; s/\t\[Register\] $NAME taken off ([^,]*),.*/\ttaken off \1/" |
-  group 16
+section "Tasks: put on, stalled, resumed, interrupted, done, taken off - by task and reason (telemetry.sh)"
+if [ -f "$RUN" ]; then echo "(taskings are the store's, read by run - give a run's name, not a log file)"
+else sh "$T" soldier-tasks run="$RUN" unit="$NAME"; fi
 
-section "CANTCO: $(grep -c "\] $NAME CANTCO on " "$L"), by task and reason"
-grep "\[Register\] $NAME CANTCO on " "$L" | tm | sed -E "s/\t\[Register\] $NAME CANTCO on /\t/" | group 10
+section "CANTCO, by task and reason (telemetry.sh)"
+if [ -f "$RUN" ]; then echo "(taskings are the store's, read by run - give a run's name, not a log file)"
+else sh "$T" soldier-cantco run="$RUN" unit="$NAME"; fi
 
 section "Failed steps: $(grep -c ": $NAME: step '.*' failed" "$L"), by step and reason"
 grep ": $NAME: step '.*' failed" "$L" | tm | sed -E "s/\t$NAME: step /\t/" | blur | group 10

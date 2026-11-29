@@ -50,8 +50,8 @@ it wants to win the war. Expanding and contracting are a reflex of state the for
 yield - not a decision forced under pressure. And the reflex is the soldiers' standing procedures, acting in
 every tick without asking a model. The commander's judgement is kept for what no procedure covers.
 
-Every order, acknowledgement and report is logged as a radio net (`[PL -> Alpha] OPORD`,
-`[Bravo -> PL] CANTCO`). The squad leader and the platoon leader each have a repeatable evaluation
+Every order, acknowledgement and report goes out on a radio net, which the log carries (`[PL -> Alpha] OPORD`,
+`[Bravo -> PL] CANTCO`), and each order's life - issued, done, stalled, CANTCO - is a row of the force's telemetry. The squad leader and the platoon leader each have a repeatable evaluation
 of their decisions, and whole-chain scenarios run the full hierarchy against the dev server.
 
 ## How it's built

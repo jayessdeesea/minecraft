@@ -20,6 +20,7 @@ import io.github.jayessdeesea.minecraft.command.Stockpile;
 import io.github.jayessdeesea.minecraft.command.TerrainSurvey;
 import io.github.jayessdeesea.minecraft.command.TimeOfDay;
 import io.github.jayessdeesea.minecraft.command.ai.SquadLeaderPrompts;
+import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -67,6 +68,8 @@ class DecisionPaceTest {
     private final SimClock clock = new SimClock();
     /** Everything keyed out on the radio net. */
     private final List<String> net = new ArrayList<>();
+    /** The chain's events, each a line of the scenario's log too. */
+    private final LoggedEvents events = new LoggedEvents("simulation");
     /** When each terrain survey was taken. */
     private final List<Long> surveyedAt = new ArrayList<>();
     /** How many of them were taken inside the squad loop's own call, where a search holds up every squad's orders. */
@@ -136,10 +139,15 @@ class DecisionPaceTest {
     }
 
     private ChainOfCommand chain(PlatoonLeader platoonLeader, java.util.function.Function<String, SquadLeader> squadLeaders) {
-        ChainOfCommand chain = new ChainOfCommand(platoonLeader, squadLeaders, new Roster("Alpha:Alice,Bob"), false, clock);
+        ChainOfCommand chain = new ChainOfCommand(platoonLeader, squadLeaders, new Roster("Alpha:Alice,Bob"), false, clock, events);
         chain.onTime(TimeOfDay.of(1000, true));
         chain.setRadio(net::add);
         return chain;
+    }
+
+    /** The order events so far of {@code event} at {@code level}. */
+    private List<OrderEvent> orders(OrderEvent.Event event, OrderEvent.Level level) {
+        return events.recorded().of(OrderEvent.class).stream().filter(e -> e.event() == event && e.level() == level).toList();
     }
 
     private static SoldierStatus soldier(String name, double x, Report report) {
@@ -162,7 +170,7 @@ class DecisionPaceTest {
                         throw new IllegalStateException("no world to survey");
                     }
                     return new TerrainSurvey((int) x, 0, 8, 8, TERRAIN.samples()); // taken from the point man's column
-                }, Optional.empty(), List::of, false, OptionalInt.empty(), progress)));
+                }, Optional.empty(), List::of, false, OptionalInt.empty(), progress, Optional.empty(), Optional.empty(), chain.objective("Alpha"))));
         inTheSquadLoop = false;
         clock.advance(SITREP_MILLIS);
     }
@@ -248,6 +256,12 @@ class DecisionPaceTest {
 
         assertEquals(1, net.stream().filter(line -> line.contains("[Alpha -> squad] FRAGO")).count(), "one order, said once: " + net);
         assertEquals(1, net.stream().filter(line -> line.contains("[PL -> Alpha] OPORD")).count(), "and one objective: " + net);
+        List<OrderEvent> fragos = orders(OrderEvent.Event.ISSUED, OrderEvent.Level.FRAGO);
+        assertEquals(1, fragos.size(), "one FRAGO issued while the order stands: " + fragos);
+        List<OrderEvent> tasks = orders(OrderEvent.Event.ISSUED, OrderEvent.Level.TASK);
+        assertEquals(List.of("T-1"), tasks.stream().map(t -> t.stamp().orderId()).toList(), "one task");
+        assertEquals("F-1", fragos.getFirst().stamp().orderId());
+        assertEquals("T-1", fragos.getFirst().parentId(), "the FRAGO under the squad's task");
     }
 
     /**
@@ -372,6 +386,7 @@ class DecisionPaceTest {
             assertEquals(1 + 5, count(logOf(scenario), "[PL] wakes:"));
             assertEquals(5, count(logOf(scenario), ") holds: "), "a 'holds' line each time");
             assertEquals(5, count(logOf(scenario), "[Feedback]"));
+            assertEquals(1, orders(OrderEvent.Event.DONE, OrderEvent.Level.TASK).size(), "the task done once: a SITREP measuring nothing leaves it done");
         } finally {
             org.apache.logging.log4j.ThreadContext.remove("scenario");
         }
@@ -432,6 +447,7 @@ class DecisionPaceTest {
             cycles(chain, 10);
 
             assertEquals(5, count(net, "[Alpha -> PL] CANTCO"), "sent up each time it comes: " + net);
+            assertEquals(5, orders(OrderEvent.Event.CANTCO, OrderEvent.Level.TASK).size(), "a CANTCO of the squad's task each time");
             assertEquals(5, platoonLeader.askedAt.size() - asked, "and the platoon leader woken each time");
             assertEquals(1 + 5, count(logOf(scenario), "[PL] wakes:"));
             assertEquals(0, count(net, "FRAGO"), "the order itself stands: " + net);

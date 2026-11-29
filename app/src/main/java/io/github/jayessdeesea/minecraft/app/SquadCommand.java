@@ -12,6 +12,7 @@ import io.github.jayessdeesea.minecraft.command.SquadLeader;
 import io.github.jayessdeesea.minecraft.command.SquadOrder;
 import io.github.jayessdeesea.minecraft.command.TerrainSurvey;
 import io.github.jayessdeesea.minecraft.command.TimeOfDay;
+import io.github.jayessdeesea.minecraft.command.telemetry.RecordedEvents;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -47,8 +48,6 @@ final class SquadCommand {
 
     final String name;
     private final SquadLeader squadLeader;
-    /** The time of day last sent - a connection's thread writes, for the log of each decision. */
-    private volatile TimeOfDay time;
     private final Consumer<String> radio;
     private final ExecutorService thread;
     private final AtomicBoolean busy = new AtomicBoolean();
@@ -76,7 +75,6 @@ final class SquadCommand {
 
     /** The server sent the time of day - the squad leader plans around nightfall too. */
     void receiveTime(TimeOfDay time) {
-        this.time = time;
         squadLeader.receiveTime(time);
     }
 
@@ -103,10 +101,13 @@ final class SquadCommand {
     private final ModelCalls modelCalls;
 
     SquadCommand(String name, SquadLeader squadLeader, Consumer<String> radio, ModelCalls modelCalls) {
-        this(name, squadLeader, radio, modelCalls, Clockwork.REAL, new Faults(Clockwork.REAL::millis));
+        this(name, squadLeader, radio, modelCalls, Clockwork.REAL, new Faults(Clockwork.REAL::millis),
+                new OrderEvents(new ForceJournal(new RecordedEvents(), Optional::empty)));
     }
 
-    SquadCommand(String name, SquadLeader squadLeader, Consumer<String> radio, ModelCalls modelCalls, Clockwork clockwork, Faults faults) {
+    /** @param orders where its orders' life goes: the FRAGOs its leader gives, and its CANTCOs */
+    SquadCommand(String name, SquadLeader squadLeader, Consumer<String> radio, ModelCalls modelCalls, Clockwork clockwork, Faults faults,
+                 OrderEvents orders) {
         this.modelCalls = modelCalls;
         this.name = name;
         this.squadLeader = squadLeader;
@@ -115,7 +116,10 @@ final class SquadCommand {
         this.thread = clockwork.thread("squad-leader-" + name);
         this.pace = Pace.of(squadLeader);
         this.faults = faults;
+        this.orders = orders;
     }
+
+    private final OrderEvents orders;
 
     private final Clockwork clockwork;
     /** How often its squad leader is asked, and where its decision runs: a rule's pace, or a model's. */
@@ -374,26 +378,21 @@ final class SquadCommand {
 
     /**
      * Asks the squad leader, and gives the squad its order - if it is one. An order that stands ({@link Pace#stands})
-     * is neither said, logged nor given again: the squad loop works each order object's plan changes once, and the same
+     * is neither said, issued nor given again: the squad loop works each order object's plan changes once, and the same
      * order a second time would be worked again. Its CANTCO goes up with each order said, and when it first has one.
      */
     private void give(List<SoldierStatus> squad, Supplier<TerrainSurvey> terrain, boolean answersObjective) {
-        long started = clockwork.millis();
         TerrainSurvey survey = terrain.get();
-        long reachable = survey.samples().stream().filter(TerrainSurvey.Sample::reachable).count();
         squadLeader.decide(squad, survey).ifPresent(decided -> {
             boolean stands = pace.stands(decided, order, answersObjective);
             if (!stands) {
-                LOG.info("[{} -> squad] ({} ms, {}, terrain {}/{} reachable) FRAGO: move to ({}, {}, {}) in {} at {} interval, {} risk{}. Intent: {}",
-                        name, clockwork.millis() - started, ChainOfCommand.phase(time), reachable, survey.samples().size(),
-                        Math.round(decided.objective().x()), Math.round(decided.objective().y()), Math.round(decided.objective().z()),
-                        decided.formation(), decided.interval(), decided.risk(), soldierRisk(decided), decided.intent());
+                orders.frago(name, decided, clockwork.millis());
                 radio.accept("[" + name + " -> squad] FRAGO: " + decided.formation() + " to " + DayWorkRules.at(decided.objective())
                         + ", " + decided.risk() + " risk" + soldierRisk(decided) + ". Intent: " + decided.intent());
             }
             Report up = squadLeader.report();
             if (up instanceof Report.Cantco cantco && (!stands || !cantcoSaid)) {
-                LOG.warn("[{} -> PL] CANTCO: {}", name, cantco.reason());
+                orders.cantco(name, cantco.reason(), clockwork.millis());
                 radio.accept("[" + name + " -> PL] CANTCO: " + cantco.reason());
             }
             cantcoSaid = up instanceof Report.Cantco;

@@ -12,15 +12,14 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
-import java.util.function.Supplier;
 
 /**
  * What the chain of command does with each order the operator gives (the vocabulary is {@link OperatorOrders}): hand
  * it to the platoon leader or the farm missions, bump the mission version so a decision in flight is known stale,
- * open its order trace, log it and acknowledge it on the radio. Kept apart from the chain so its decisions and the
+ * open its order trace - its issued row - and acknowledge it on the radio. Kept apart from the chain so its decisions and the
  * operator's orders change separately; everything it touches is passed in - the chain's own logger (so every line
- * stays under {@code ChainOfCommand}, the name the logs are read by), clock, wake, radio and the one field it sets,
- * the ground to flatten - and it holds no state of its own.
+ * stays under {@code ChainOfCommand}, the name the logs are read by), clock, wake, radio, the orders' life and the one
+ * field it sets, the ground to flatten - and it holds no state of its own.
  */
 final class OperatorOrdersReceived {
 
@@ -34,8 +33,8 @@ final class OperatorOrdersReceived {
     private final Consumer<String> transmit;
     private final LongSupplier clock;
     private final FarmMissions farmMissions;
-    private final Supplier<Flatten> flatten;
     private final Consumer<Flatten> setFlatten;
+    private final OrderEvents orders;
 
     /**
      * @param squads             the chain's squads, live: read at each order
@@ -43,11 +42,10 @@ final class OperatorOrdersReceived {
      * @param wakeAtOnce         asks the platoon leader to decide at the next SITREP, for the cause given
      * @param traced             one line of an order's trace, logged and put on the radio to the operator
      * @param transmit           a line keyed out on the radio net
-     * @param flatten            the ground to flatten as the operator last left it (the field, not the farm missions' view)
      */
     OperatorOrdersReceived(Logger log, PlatoonLeader platoonLeader, Collection<SquadCommand> squads, IntSupplier nextMissionVersion,
                      Consumer<String> wakeAtOnce, OperatorTraces traces, BiConsumer<String, String> traced, Consumer<String> transmit,
-                     LongSupplier clock, FarmMissions farmMissions, Supplier<Flatten> flatten, Consumer<Flatten> setFlatten) {
+                     LongSupplier clock, FarmMissions farmMissions, Consumer<Flatten> setFlatten, OrderEvents orders) {
         this.log = log;
         this.platoonLeader = platoonLeader;
         this.squads = squads;
@@ -58,37 +56,36 @@ final class OperatorOrdersReceived {
         this.transmit = transmit;
         this.clock = clock;
         this.farmMissions = farmMissions;
-        this.flatten = flatten;
         this.setFlatten = setFlatten;
+        this.orders = orders;
     }
 
     /** A new mission: the platoon leader takes it and re-plans at the next SITREP rather than at its routine interval, every squad's escort ending. */
     void mission(String operator, String mission) {
         platoonLeader.receiveMission(mission);
-        squads.forEach(squad -> squad.escort(null));
+        squads.forEach(squad -> {
+            squad.escort(null);
+            orders.released(squad.name); // an escort's squad under the operator's last order no more
+        });
         int version = nextMissionVersion.getAsInt();
         wakeAtOnce.accept("the operator's mission");
-        OrderTrace trace = traces.open(operator, "!mission " + mission, version);
-        log.info("[{} -> PL] MISSION ({}): {}", operator, trace.id, mission);
+        OrderTrace trace = traces.open(operator, "mission", mission, version);
         transmit.accept("[PL -> " + operator + "] WILCO (" + trace.id + "): " + mission);
     }
 
     /** {@code site} the ground the squads flatten by day (operator, 2026-11-15; command.Flatten), in place of the last, from the next squad cycle. */
     void flatten(String operator, Flatten site) {
-        Flatten was = flatten.get();
         setFlatten.accept(site);
         int version = nextMissionVersion.getAsInt();
         wakeAtOnce.accept("the operator's ground to flatten");
-        OrderTrace trace = traces.open(operator, "!flatten " + site.describe(), version);
-        log.info("[{} -> PL] FLATTEN ({}): {}, in place of {}", operator, trace.id, site.describe(), was.describe());
+        OrderTrace trace = traces.open(operator, "flatten", site.describe(), version);
         transmit.accept("[PL -> " + operator + "] WILCO (" + trace.id + "): flatten " + site.describe());
     }
 
     /** A farm at a chunk ({@code !farm}; command.FarmMission): its steps planned, the first under way. */
     void farm(String operator, FarmMission farm) {
         int version = nextMissionVersion.getAsInt();
-        OrderTrace trace = traces.open(operator, "!farm " + farm.name(), version);
-        log.info("[{} -> PL] FARM ({}): {} - {}", operator, trace.id, farm.name(), farm.steps().stream().map(FarmMission.Step::task).toList());
+        OrderTrace trace = traces.open(operator, "farm", farm.name(), version);
         farmMissions.give(farm, clock.getAsLong());
         transmit.accept("[PL -> " + operator + "] WILCO (" + trace.id + "): " + farm.name() + " - " + farm.steps().size() + " phases, the first " + farm.steps().getFirst().task());
     }
@@ -97,7 +94,7 @@ final class OperatorOrdersReceived {
     Optional<FarmMission> cancel(String operator, int chunkX, int chunkZ, String why) {
         Optional<FarmMission> cancelled = farmMissions.cancel(chunkX, chunkZ, "cancelled by " + operator + ": " + why, clock.getAsLong());
         cancelled.ifPresent(m -> transmit.accept("[PL -> " + operator + "] WILCO ("
-                + traces.open(operator, "cancel " + m.name(), nextMissionVersion.getAsInt()).id + "): " + m.name() + " cancelled - " + why));
+                + traces.open(operator, "cancel", m.name() + ": " + why, nextMissionVersion.getAsInt()).id + "): " + m.name() + " cancelled - " + why));
         return cancelled;
     }
 
@@ -126,10 +123,11 @@ final class OperatorOrdersReceived {
         escort.escort(principal);
         int version = nextMissionVersion.getAsInt(); // a platoon leader's decision in flight may have included this squad
         wakeAtOnce.accept("an escort attached: the others are re-planned without it");
-        OrderTrace trace = traces.open(operator, "!escort " + principal, version);
-        log.info("[{} -> {}] ESCORT ({}): {}", operator, escort.name, trace.id, principal);
+        OrderTrace trace = traces.open(operator, "escort", principal, version);
         transmit.accept("[" + escort.name + " -> " + operator + "] WILCO (" + trace.id + "): escorting " + principal);
-        trace.direct(escort.name, Optional.of(new Objective.Task.None()), clock.getAsLong())
+        long now = clock.getAsLong();
+        orders.direct(escort.name, trace.id, now);
+        trace.direct(escort.name, Optional.of(new Objective.Task.None()), now)
                 .forEach(line -> traced.accept(operator, line));
     }
 }

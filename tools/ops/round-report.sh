@@ -36,13 +36,12 @@ grep "\[Mission\]" "$L" | msg | tail -10
 section "[Objectives]"
 grep "\[Objectives\]" "$L" | msg | tail -10
 
-section "[Register] taken off: $(grep -c "\[Register\].*taken off" "$L"), by soldier and task"
-grep "\[Register\].*taken off" "$L" | msg | sed -E 's/^\[Register\] ([A-Za-z]+) taken off (.*), after.*/\1: \2/' | sort | uniq -c | sort -rn | head -12
-
 T="$(dirname "$0")/telemetry.sh"
 if [ -f "$RUN" ]; then
-  section "changes of activity: they're rows of the store, read by run - give round-report.sh a run's name, not a log file"
+  section "taskings taken off, changes of activity: they're rows of the store, read by run - give round-report.sh a run's name, not a log file"
 else
+  section "taskings taken off unfinished (telemetry.sh), by soldier and task: how many were churn, how many stalled"
+  sh "$T" taken-off run="$RUN" | head -14
   set -- $(TELEMETRY_FORMAT=TabSeparated sh "$T" activity-totals run="$RUN")
   section "changes of activity: ${1:-?}, returns ${2:-?} (telemetry.sh); by soldier, then the commonest"
   sh "$T" activity-changes run="$RUN"

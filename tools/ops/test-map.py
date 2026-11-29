@@ -37,7 +37,7 @@ TIERS = [("Foundations", ["values", "contract", "wire", "world-model"]),
 # Classes of bot, command and app filed by name, where their package doesn't say their area. A name here that names no
 # such class is printed as stale. A command class not named here is filed by layer: values at layer 0-1, else platoon.
 AREAS = {
-    "contract": "Order Report SoldierStatus Soldier Progress DutyOrder DutyYield Kit Script Setbacks Directive "
+    "contract": "Order OrderEvent Report SoldierStatus Soldier Progress DutyOrder DutyYield Kit Script Setbacks Directive "
                 "SquadOrder Supply",
     "movement": "Gait Mover Body Trip GateHabit Hands BodyMeasures MovementRates",
     "combat": "ContactThresholds Contact Engagement Ballistics Strike ContactLog Quiver ReactToContact SquadContact HostileMobRegistry "

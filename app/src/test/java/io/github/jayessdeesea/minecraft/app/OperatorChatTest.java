@@ -250,7 +250,7 @@ class OperatorChatTest {
             List.of(GarrisonStatus.Soldier.of(new SoldierStatus("Alice", new Position(10.5, 61.0, -3.2), new Order.MoveTo(12.5, 60, -3.5, 0.3, 0.5, Risk.LOW, false),
                             new Report.Mining(3, 20), Optional.of(new Condition(18.5, 14, 2, Optional.empty()))), "Alpha",
                             Optional.of(new ActivityTrack.Now(SoldierActivity.of(new Report.Mining(3, 20), Optional.of("cut the mine")), Optional.of(Hands.Routine.SUPPLY_RUN), 58_000, 7, 2)),
-                            Optional.of(new TaskRegister.Tasking("Alice", "cut the mine", 50_000, TaskRegister.State.STALLED, new Report.Mining(3, 20), OptionalInt.empty(), 0)),
+                            Optional.of(new TaskRegister.Tasking("S-1", "Alice", "cut the mine", 50_000, TaskRegister.State.STALLED, new Report.Mining(3, 20), OptionalInt.empty(), 0)),
                             100_000),
                     GarrisonStatus.Soldier.of(new SoldierStatus("Bob", new Position(0, 64, 0), new Order.Idle(), new Report.Idle(), Optional.empty()),
                             "Alpha/wood", Optional.empty(), Optional.empty(), 100_000)))));

@@ -1403,7 +1403,8 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             // nearest reachable ground in the caves under it, and the one already up top had no route there.
             List<Position> formed = shown.stream().filter(s -> !(s.report() instanceof Report.Recovering))
                     .map(SoldierStatus::position).sorted(Comparator.comparingDouble(Position::y)).toList();
-            Optional<Position> toward = chainOfCommand.objective(p.squad()).map(Objective::location);
+            Optional<Objective> objective = chainOfCommand.objective(p.squad()); // once: its task's progress is measured toward it, and says so
+            Optional<Position> toward = objective.map(Objective::location);
             // Only one near the objective's height, though: one up a tower over it shows no ground at all.
             Position pointMan = formed.isEmpty() ? shown.getFirst().position()
                     : toward.flatMap(o -> formed.stream().filter(f -> Math.abs(f.y() - o.y()) <= SURVEY_FROM_HEIGHT)
@@ -1416,8 +1417,8 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             return new ChainOfCommand.Sitrep(p.squad(), shown, () -> TerrainSurveyor.survey(world, pointMan, climbBlocks, stoneSteps,
                     chainOfCommand.objective(p.squad()).map(Objective::location)), p.principalAt(),
                     () -> ResourceSurveyor.survey(world, pointMan, chainOfCommand::nearSpentWood), holdingBase,
-                    holdingBase ? OptionalInt.of(0) : state.baseBlocksLeft, progress(p.squad(), state, p.statuses()),
-                    Optional.of(classOne(p.squad(), state, p.statuses())), classFour(p.squad(), state, p.statuses()));
+                    holdingBase ? OptionalInt.of(0) : state.baseBlocksLeft, progress(p.squad(), state, p.statuses(), objective),
+                    Optional.of(classOne(p.squad(), state, p.statuses())), classFour(p.squad(), state, p.statuses()), objective);
         }).toList());
         faults.run("cross-levelling across squads", () -> crossRations(present.stream().filter(p -> p.statuses().stream()
                 .noneMatch(s -> s.report() instanceof Report.InContact)).flatMap(p -> p.statuses().stream()).toList()));
@@ -1651,7 +1652,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                 .filter(u -> Plan.detachment(u) && Plan.squadOf(u).equals(squad) && !members.containsKey(u)).toList();
         for (String u : gone) {
             LOG.info("[{}] {} stood down", squad, u);
-            squadStates.remove(u);
+            chainOfCommand.orders().stoodDown(u, squadStates.remove(u).register.open(), clockwork.millis());
             detached.remove(u);
             baseFootprints.remove(u);
             baseReports.remove(u);
@@ -3281,9 +3282,9 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
 
     /**
      * Records in the squad's register what each soldier is on this cycle - the work it was handed,
-     * in the order its hands take it - with its report and what's left as the world measures it,
-     * and logs what changed: a tasking given, done or dropped, a CANTCO, a report the world
-     * doesn't bear out (docs/military-doctrine.md § 4).
+     * in the order its hands take it - with its report and what's left as the world measures it -
+     * and what changed, each a row of the tasking's life: a tasking given, done or dropped, a CANTCO,
+     * a report the world doesn't bear out (docs/military-doctrine.md § 4).
      */
     private void register(String squad, SquadState state, List<SoldierStatus> statuses) {
         Map<String, TaskRegister.Assignment> on = new LinkedHashMap<>();
@@ -3294,8 +3295,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                     : clearing.containsKey(n) ? (flattenWorks.holds(n) ? "dig the keep" : "dig the camp's ground")
                     : walling.containsKey(n) ? "wall the camp"
                     : repointing.containsKey(n) ? "wall the camp in stone"
-                    // Lighting only with torches carried or being made: live, a soldier with none farmed
-                    // while the register had it lighting, and its farm CANTCO was filed under the light.
+                    // Lighting only with torches carried or being made: one with none is on its next work, and its CANTCO filed there.
                     : lighting.containsKey(n) && (torchesCarried.getOrDefault(n, 0) > 0
                             || Optional.ofNullable(torchmakers.get(n)).map(t -> t.active() || t.standAt().isPresent()).orElse(false))
                     ? "light the ground"
@@ -3305,7 +3305,6 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                     : gathering.get(n) instanceof Objective o
                             && o.task() instanceof Objective.Task.Gather(var r) ? "gather " + r
                     : patrolLegs.containsKey(n) ? "patrol" : null;
-            state(n).ifPresent(soldier -> soldier.task = Optional.ofNullable(task));
             if (task == null) {
                 continue;
             }
@@ -3355,20 +3354,15 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             measured.put("light the ground", state.torchesLeft);
         }
         long now = clockwork.millis();
-        for (String finding : state.register.update(now, on, measured)) {
-            if (finding.startsWith("[Verify]") && !finding.contains("again")) {
-                LOG.warn(finding);
-            } else {
-                LOG.info(finding);
-            }
-        }
+        List<TaskRegister.Change> changes = state.register.update(now, on, measured, chainOfCommand.orders()::taskingId);
+        statuses.forEach(s -> state(s.name()).ifPresent(soldier -> soldier.tasked = state.register.of(s.name()))); // before they're recorded
+        chainOfCommand.orders().taskings(squad, changes, now);
         // Supervise and refine: a soldier stalled on a task is taken off it for its next work, and
         // tried there again later - longer each time; one done with it is forgotten.
         for (TaskRegister.Tasking t : state.register.open()) {
             String key = t.who() + "|" + t.task();
             if (t.state() == TaskRegister.State.STALLED && !state.relieved.barred(key, now)) {
                 state.relieved.failed(key, now);
-                LOG.warn("[Register] {} taken off {} for now: the world shows no progress", t.who(), t.task());
             } else if (t.state() == TaskRegister.State.DONE) {
                 state.relieved.worked(key);
             }
@@ -3895,13 +3889,12 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
     static final double CLIMB_OUT_NEAR = 64;
 
     /**
-     * How the squad's task stands, from the world where the task leaves a mark - the wall's open
+     * How the squad's task toward {@code standing} stands, from the world where the task leaves a mark - the wall's open
      * cells, the torches still to put down, the stairs cut - and from its soldiers' reports: the
      * acknowledgement the platoon leader decides on. Empty with no task, or a patrol base, whose own status
      * line says how it stands.
      */
-    private Optional<Progress> progress(String squad, SquadState state, List<SoldierStatus> statuses) {
-        Optional<Objective> standing = chainOfCommand.objective(squad);
+    private Optional<Progress> progress(String squad, SquadState state, List<SoldierStatus> statuses, Optional<Objective> standing) {
         if (standing.isEmpty() || standing.get().task() instanceof Objective.Task.None
                 || standing.get().task() instanceof Objective.Task.PatrolBase) {
             state.workedFor = null;

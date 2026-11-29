@@ -34,7 +34,8 @@ docker compose exec ollama ollama pull qwen3:14b       # once - ~9 GB into the o
   on `127.0.0.1:8123` only. The app applies its schema at its first send; run with
   `--minecraft.telemetry.store=none` and it sends nothing. `tools/ops/telemetry.sh <name> [param=value ...]` runs
   one of the queries in `tools/ops/telemetry/` - `time-on-task hours=8`, `activity-totals run=<run>`,
-  `activity-changes run=<run>`, `activity-transitions run=<run>`. A run started by hand, not by `deploy.sh`, is
+  `activity-changes run=<run>`, `activity-transitions run=<run>`, `orders run=<run>`, `taken-off run=<run>`,
+  `stalled hours=1`. A run started by hand, not by `deploy.sh`, is
   `by-hand-<its start, UTC, e.g. 20261127T163000Z>`. `TelemetryLiveIT` checks the sink against a scratch store
   given as `-Dtelemetry.url=` (its javadoc has the `docker run`), never this one - it moves the tables' TTL; with no
   URL it's skipped.
@@ -178,8 +179,10 @@ This connects four squads of four (`app.Roster`, from `minecraft.roster`): Alpha
 Delta (`Mia`, `Ned`, `Olga`, `Pete`), the first of each its point man, each under its own squad
 leader (standing rules unless `minecraft.squad-leader.decides-with: model`), all under one
 platoon leader (the same, by `minecraft.platoon-leader.decides-with`; `ChainOfCommand`). Offline mode needs no accounts, only names; the dev server's
-`max-players` is 20. The log reads as a radio net: `[PL -> Alpha] OPORD`,
-`[Bravo -> squad] FRAGO`, `[Alpha -> PL] CANTCO`, and each squad's SITREP every 5 seconds.
+`max-players` is 20. The radio net - `[PL -> Alpha] OPORD`, `[Bravo -> squad] FRAGO`, `[Alpha -> PL] CANTCO`, and
+each squad's SITREP every 5 seconds - is echoed in the log as `[Radio]` lines, but only in part: a repeat of the last
+line isn't sent, and a squad's newer order replaces one still queued. The record of each order's life is the force's
+telemetry, `force.order_event`.
 Orders and CANTCOs also appear in game chat (section 4), spoken by Alice as the radio operator. Soldiers reconnect on their own if a connection dies, and keep trying - every 5 seconds, backing off
 to a minute - while the server is down or restarting. The platoon leader's mission
 starts as `minecraft.platoon-leader.mission` in `application.yml`.
@@ -315,14 +318,15 @@ remember across a restart - each camp wall's layout - is kept under `minecraft.s
   force's telemetry says which run it's of.
 - `run-log.sh [<run>]` prints one run's lines of the log, the last run's by default.
 - `round-report.sh [<run>]` is a live round's digest of a run, the last by default: the alerts by soldier and kind,
-  the deaths, blocks the tables don't know, the missions and objectives, who was taken off a task most often, what was
-  thrown away, and the changes of activity from the store - the force's, by soldier, the commonest (`telemetry.sh
-  activity-totals`, `activity-changes`, `activity-transitions`; given a log file rather than a run, it says the store
-  needs a run's name) - then the chat probe (`--no-chat` leaves it out).
+  the deaths, blocks the tables don't know, the missions and objectives, what was thrown away, and from the store who
+  was taken off a task most often and the changes of activity - the force's, by soldier, the commonest (`telemetry.sh
+  taken-off`, `activity-totals`, `activity-changes`, `activity-transitions`; given a log file rather than a run, it says
+  the store needs a run's name) - then the chat probe (`--no-chat` leaves it out).
 - `soldier.sh <name> [<run> | <log file>]` is one soldier's run: what it is doing now, then its changes of activity,
   tasks, CANTCOs, failed steps, alerts, retries, loops, requests and police calls, deaths and disconnects, each grouped
-  with a count and its first and last time - a loop reads as one line with a big count; its activity is the store's
-  (`telemetry.sh soldier-now`, `soldier-changes`), so it is read by run, not from a log file.
+  with a count and its first and last time - a loop reads as one line with a big count; its activity and its taskings
+  are the store's (`telemetry.sh soldier-now`, `soldier-changes`, `soldier-tasks`, `soldier-cantco`), so they are read by run, not from a
+  log file.
 - `chatprobe.sh` asks the operator's chat a fixed set of questions - questions only - and records each
   reply with the register reads it made; each should read and name what's true, with no command given.
 
@@ -363,7 +367,9 @@ restarts in `garrison-state/burn.json` (`app.BurnStore`).
 
 What isn't a line of the log any more is a row of the force's telemetry (docs/architecture.md, Telemetry): each span of
 a soldier's activity - what it was on, from when, what it changed to and whether that was a return within ten seconds
-to the one it had just left (`bot.ActivityTrack`) - is a row of `force.activity`, read with `tools/ops/telemetry.sh`.
+to the one it had just left (`bot.ActivityTrack`) - is a row of `force.activity`; each order's life - the operator's
+missions, the platoon leader's tasks, the squad leaders' FRAGOs and CANTCOs, the soldiers' taskings in their squads'
+registers - a row of `force.order_event`; each read with `tools/ops/telemetry.sh`.
 In a squad simulation each event is an `[Event]` line of its scenario's log, its row as JSON.
 
 A soldier rejoins where it last logged out, so a squad that last ran a scenario starts on the

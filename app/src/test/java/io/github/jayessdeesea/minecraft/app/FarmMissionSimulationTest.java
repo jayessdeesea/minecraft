@@ -10,6 +10,7 @@ import io.github.jayessdeesea.minecraft.command.Objective;
 import io.github.jayessdeesea.minecraft.command.ObjectiveRecord;
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.Slopes;
+import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import io.github.jayessdeesea.minecraft.protocol.PlayerPosition;
 import org.apache.logging.log4j.ThreadContext;
 import org.junit.jupiter.api.AfterEach;
@@ -46,6 +47,8 @@ class FarmMissionSimulationTest {
 
     @TempDir
     Path state;
+    /** The scenario's events, each a line of its log too. */
+    private final LoggedEvents events = new LoggedEvents("simulation");
 
     @BeforeEach
     void nameTheScenario(TestInfo test) {
@@ -95,7 +98,7 @@ class FarmMissionSimulationTest {
         Position chunk = FARM.centre(FARM.steps().getFirst());
         SimSquad sim = SimSquad.of(clock, server, roster)
                 .orders(s -> new Objective("Keep the camp's farm", new Position(10.5, GROUND + 1, 2.5),
-                "Food for the force", new Objective.Task.Farm())).leaderAt(chunk).home(camp)
+                "Food for the force", new Objective.Task.Farm())).leaderAt(chunk).home(camp).events(events)
                 .connector(spawn, kit)
                 .build(state);
         sim.chain.onOperatorFarm("Pat", FARM);
@@ -125,14 +128,33 @@ class FarmMissionSimulationTest {
                 && server.block(g.x(), g.y(), g.z()) != SimServer.FARMLAND && server.block(g.x(), g.y(), g.z()) != SimServer.GRASS)
                 .map(g -> g.x() + "," + g.z() + "=" + server.block(g.x(), g.y(), g.z())).toList();
         assertEquals(List.of(), bare, "every cell of the template's ground laid" + missionLines);
-        long layers = log.stream().filter(l -> l.contains("[Register]") && l.contains("on lay the farm's ground")).map(l -> l.replaceAll(".*\\[Register\\] (\\w+) on .*", "$1"))
-                .distinct().count();
+        List<OrderEvent> orders = events.recorded().of(OrderEvent.class);
+        long layers = orders.stream().filter(e -> e.event() == OrderEvent.Event.ISSUED && e.level() == OrderEvent.Level.TASKING
+                && e.kind().equals("lay the farm's ground")).map(e -> e.stamp().unit()).distinct().count();
         assertTrue(layers >= 3, "the squad laid it between them, not one tender: " + layers + " of 4 were on it" + missionLines);
         Set<String> ground = new HashSet<>();
         farm.ground().forEach(g -> ground.add(g.x() + "," + (g.y() + 1) + "," + g.z()));
         long sown = List.copyOf(server.log).stream().filter(l -> l.contains(" sowed ")).map(l -> l.substring(l.indexOf(" sowed ") + 7)).filter(ground::contains)
                 .distinct().count();
         assertTrue(sown >= 150, "wheat sown on the template's ground: " + sown + " of " + ground.size() + missionLines);
+        anOrderIsIssuedUnderTheOneAboveIt(orders);
+    }
+
+    /**
+     * The operator's farm, the platoon leader's task under it and a soldier's tasking under that, each issued with its id
+     * and the id of the order above it; no id issued twice.
+     */
+    private static void anOrderIsIssuedUnderTheOneAboveIt(List<OrderEvent> orders) {
+        List<OrderEvent> issued = orders.stream().filter(e -> e.event() == OrderEvent.Event.ISSUED).toList();
+        OrderEvent farm = issued.stream().filter(e -> e.level() == OrderEvent.Level.MISSION).findFirst()
+                .orElseThrow(() -> new AssertionError("no mission issued"));
+        assertEquals("farm", farm.kind());
+        assertEquals("Pat", farm.fromUnit());
+        List<OrderEvent> tasks = issued.stream().filter(e -> e.level() == OrderEvent.Level.TASK && e.parentId().equals(farm.stamp().orderId())).toList();
+        assertTrue(!tasks.isEmpty(), "a task issued under the operator's " + farm.stamp().orderId() + ": " + issued.stream().limit(8).toList());
+        assertTrue(issued.stream().anyMatch(e -> e.level() == OrderEvent.Level.TASKING && tasks.stream().anyMatch(t -> t.stamp().orderId().equals(e.parentId())
+                && t.stamp().unit().equals(e.stamp().squad()))), "a soldier's tasking issued under that task, in its squad");
+        assertEquals(issued.size(), issued.stream().map(e -> e.stamp().orderId()).distinct().count(), "every id issued once");
     }
 
     /** The tree farm's chunk: (2, 0) too, its ground at sea level. */

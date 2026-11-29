@@ -36,8 +36,7 @@ Paths: `app/`, `bot/`, `command/` are each module's `src/main/java/io/github/jay
   `SoldierRunner.java:7008,7395,7486`. The same family: "(MEDIUM risk)" (`Mover:651` -> `DrillSquadLeader:91`), "water
   or lava beside step" (`Miner:957` -> `SoldierRunner:5234`), "no floor" (`Miner:966` -> `Miner:448,497,515`,
   `Staircase:611`), "nothing in reach" (`Clearer:295` -> `Farmer:735`), "walk to " (twelve step names -> `Mason:504`),
-  "no LOG" / "{LOG=" (`Armourer:419`, a `Map.toString` -> `SoldierErrands:85,177,182`), "[Verify]" + "again"
-  (`TaskRegister:132,140` -> `SoldierRunner:3886`), "[Alarm]" / "-> PL]" (`ShareWatch`, `MissAnswer` -> `DutyBook:103,120`,
+  "no LOG" / "{LOG=" (`Armourer:419`, a `Map.toString` -> `SoldierErrands:85,177,182`), "[Alarm]" / "-> PL]" (`ShareWatch`, `MissAnswer` -> `DutyBook:103,120`,
   `SoldierRunner:3656`), "ALARM" (`OrderTrace:98,118` -> `ChainOfCommand:543`), "stationary" (`IdleWatch:33` ->
   `SoldierRunner:7589`), "loop"/"errands" (`ErrandLedger` -> `SoldierRunner:7515`), "superseded by" (`FarmMissions:81` ->
   `RegistersSaid:40`), "dig the keep" / "fill the keep" (`SiteGeometry:125`, ten sites in `SoldierRunner`). Home: a

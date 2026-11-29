@@ -91,19 +91,20 @@ public class ChainOfCommand implements DisposableBean {
     /**
      * One squad's SITREP for a cycle: its soldiers, its terrain (surveyed only if its leader
      * decides), its principal, what it can see to gather (surveyed only if the platoon leader decides), and
-     * how its patrol base and its task stand.
+     * how its patrol base and its task stand - its task's progress measured toward {@code progressOf}, the objective it
+     * had as the SITREP was made, which moves the order that gave it (OrderEvents#progressed).
      */
     public record Sitrep(String squad, List<SoldierStatus> soldiers, Supplier<TerrainSurvey> terrain,
                          Optional<Position> principalAt, Supplier<List<ResourceSite>> resources,
                          boolean holdingBase, OptionalInt baseBlocksLeft,
                          Optional<Progress> progress,
-                         Optional<Subsistence.Status> classOne, Optional<String> classFour) {
+                         Optional<Subsistence.Status> classOne, Optional<String> classFour, Optional<Objective> progressOf) {
 
-        /** A SITREP with no Class IV request. */
+        /** A SITREP with no Class IV request, and progress toward no objective it names: it moves no order. */
         public Sitrep(String squad, List<SoldierStatus> soldiers, Supplier<TerrainSurvey> terrain, Optional<Position> principalAt,
                       Supplier<List<ResourceSite>> resources, boolean holdingBase,
                       OptionalInt baseBlocksLeft, Optional<Progress> progress, Optional<Subsistence.Status> classOne) {
-            this(squad, soldiers, terrain, principalAt, resources, holdingBase, baseBlocksLeft, progress, classOne, Optional.empty());
+            this(squad, soldiers, terrain, principalAt, resources, holdingBase, baseBlocksLeft, progress, classOne, Optional.empty(), Optional.empty());
         }
 
         /** A SITREP with no food measured. */
@@ -224,6 +225,8 @@ public class ChainOfCommand implements DisposableBean {
     ChainOfCommand(PlatoonLeader platoonLeader, java.util.function.Function<String, SquadLeader> squadLeaders, Roster roster,
                    boolean shelterAtNight, Clockwork clockwork, EventSink events) {
         this.journal = new ForceJournal(events, this::time);
+        this.orders = new OrderEvents(journal);
+        this.traces = new OperatorTraces(this::millis, this::traced, (operator, line) -> transmit("[PL -> " + operator + "] " + line), orders);
         this.platoonLeader = platoonLeader;
         this.shelterAtNight = shelterAtNight;
         this.clockwork = clockwork;
@@ -232,10 +235,10 @@ public class ChainOfCommand implements DisposableBean {
         this.faults = new Faults(clockwork::millis);
         for (Roster.Squad squad : roster.squads()) {
             squads.put(squad.name(), new SquadCommand(squad.name(), squadLeaders.apply(squad.name()), this::transmit,
-                    modelCalls, clockwork, faults));
+                    modelCalls, clockwork, faults, orders));
         }
         this.operatorOrdersReceived = new OperatorOrdersReceived(LOG, platoonLeader, squads.values(), missionVersion::incrementAndGet,
-                cause -> wake(cause, true), traces, this::traced, this::transmit, this::millis, farmMissions, () -> flatten, f -> flatten = f);
+                cause -> wake(cause, true), traces, this::traced, this::transmit, this::millis, farmMissions, f -> flatten = f, orders);
     }
 
 
@@ -249,6 +252,13 @@ public class ChainOfCommand implements DisposableBean {
 
     ForceJournal journal() {
         return journal;
+    }
+
+    /** Each order's life, to the journal: one a chain of command. */
+    private final OrderEvents orders;
+
+    OrderEvents orders() {
+        return orders;
     }
 
     /** How the platoon leader's objectives find the ground: their heights are its guesses, the world's are known. */
@@ -510,8 +520,8 @@ public class ChainOfCommand implements DisposableBean {
         operatorOrdersReceived.unknown(operator, command);
     }
 
-    /** Operator orders being followed down the chain - each is dropped once carried out or superseded. */
-    private final OperatorTraces traces = new OperatorTraces(this::millis, this::traced);
+    /** Operator orders being followed down the chain - each is dropped once carried out or superseded; built with the orders' journal. */
+    private final OperatorTraces traces;
 
     /** A hop of an order's trace: in the log, and on the radio to the operator who gave it. */
     private void traced(String operator, String line) {
@@ -814,6 +824,7 @@ public class ChainOfCommand implements DisposableBean {
         objectiveBook.ifPresent(b -> sitreps.forEach(s -> b.sitrep(s.squad(), squads.get(s.squad()).report(), s.progress(), clockwork.millis()))); // pushed up as it comes
         long traceNow = clockwork.millis();
         traces.sitreps(sitreps, squad -> squads.get(squad).lastFrago(), traceNow);
+        sitreps.forEach(s -> orders.progressed(s.squad(), s.progressOf(), s.progress(), traceNow));
         long now = clockwork.millis();
         List<Sitrep> underPlatoonLeader = sitreps.stream().filter(s -> squads.get(s.squad()).escort().isEmpty()).toList();
         for (Sitrep sitrep : underPlatoonLeader) {
@@ -834,6 +845,7 @@ public class ChainOfCommand implements DisposableBean {
             squad.onSitrep(sitrep.soldiers(), sitrep.terrain(), sitrep.principalAt(), sitrep.holdingBase(), now);
             squad.takeEscortEnded().ifPresent(principal -> {
                 // Back under the platoon leader, who decides for it now rather than at its routine interval.
+                orders.released(squad.name);
                 missionVersion.incrementAndGet();
                 wake("an escort ended", true);
                 transmit("[" + squad.name + " -> PL] escort of " + principal + " ended: out of sight");
@@ -918,8 +930,7 @@ public class ChainOfCommand implements DisposableBean {
                         LOG.warn("[Request] the platoon leader's order for {} doesn't answer its Class I RED: {} ({})", name, given.mission(),
                                 OrderTrace.taskName(given.task()));
                     }
-                    LOG.info("[PL -> {}] ({} ms, {}) OPORD: {} at {}{}. Intent: {}", name, millis, phase(time), given.mission(),
-                            at(given.location()), task(given), given.intent());
+                    orders.task(name, given, traces.following(missionAsked), answeredAt);
                     transmit("[PL -> " + name + "] OPORD: " + given.mission() + " at " + at(given.location())
                             + task(given) + ". Intent: " + given.intent());
                     squads.get(name).receiveObjective(given);

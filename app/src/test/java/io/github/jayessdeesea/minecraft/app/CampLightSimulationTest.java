@@ -4,6 +4,7 @@ import io.github.jayessdeesea.minecraft.command.Foothold;
 import io.github.jayessdeesea.minecraft.command.Objective;
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.Resource;
+import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import org.apache.logging.log4j.ThreadContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -262,9 +263,10 @@ class CampLightSimulationTest {
         SimServer server = new SimServer(clock, CampLightSimulationTest::moundInALitCamp, 14_000); // an hour after dusk
         Roster roster = new Roster("Alpha:Alice,Bob");
         Position camp = new Position(0, GROUND + 1, 0);
+        LoggedEvents events = new LoggedEvents("simulation");
         SimSquad sim = SimSquad.of(clock, server, roster)
                 .orders(s -> new Objective("Hold the camp", camp, "A foothold",
-                new Objective.Task.None())).leaderAt(camp)
+                new Objective.Task.None())).leaderAt(camp).events(events)
                 .kit(List.of(
                         new int[]{36, SimServer.ITEM_WOODEN_SWORD, 1},
                         new int[]{38, SimServer.ITEM_BREAD, 16}))
@@ -273,14 +275,21 @@ class CampLightSimulationTest {
         clock.advance(5_000); // joined, and the camp's work handed out
         Path log = Path.of("target/sim/byNightOneAtLowHealthDoesntKeepTheCamp.log");
         int before = Files.readAllLines(log).size();
+        long starved = clock.millis();
         server.starve("Bob", 4);
 
         clock.advance(2 * 60_000);
 
         List<String> after = Files.readAllLines(log);
         after = after.subList(before, after.size());
-        assertTrue(after.stream().anyMatch(l -> l.contains("Bob taken off dig the camp's ground")), "Bob, at 4 health, taken off the camp's work");
+        List<String> takenOff = events.recorded().of(OrderEvent.class).stream().filter(e -> e.stamp().ts() >= starved
+                && e.event() == OrderEvent.Event.TAKEN_OFF && e.kind().equals("dig the camp's ground")).map(e -> e.stamp().unit()).toList();
+        assertTrue(takenOff.contains("Bob"), "Bob, at 4 health, taken off the camp's work");
         assertTrue(after.stream().noneMatch(l -> l.contains("Bob has nothing else to do - keeps the camp")), "and not given it again");
-        assertTrue(after.stream().noneMatch(l -> l.contains("Alice taken off dig the camp's ground")), "Alice, fit, keeps at it");
+        assertTrue(!takenOff.contains("Alice"), "Alice, fit, keeps at it");
+        // A relief - a tasking stalled, taken off for now - is a stall first and then a TAKEN_OFF with reason "stalled".
+        List<OrderEvent> aliceStalled = events.recorded().of(OrderEvent.class).stream().filter(e -> e.stamp().unit().equals("Alice")
+                && e.event() == OrderEvent.Event.STALLED && e.kind().equals("dig the camp's ground")).toList();
+        assertEquals(List.of(), aliceStalled, "Alice, fit, isn't relieved of it either");
     }
 }

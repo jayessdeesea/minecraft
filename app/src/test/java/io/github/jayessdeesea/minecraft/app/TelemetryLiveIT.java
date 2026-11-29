@@ -3,6 +3,7 @@ package io.github.jayessdeesea.minecraft.app;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
+import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -100,7 +101,7 @@ class TelemetryLiveIT {
             assertEquals(0, sink.lost());
         }
         List<JsonNode> versions = query("SELECT version, name FROM force.schema_version ORDER BY version", Map.of());
-        assertEquals(List.of(1, 2, 3), versions.stream().map(v -> v.get("version").asInt()).distinct().toList(), "every file recorded: " + versions);
+        assertEquals(List.of(1, 2, 3, 4), versions.stream().map(v -> v.get("version").asInt()).distinct().toList(), "every file recorded: " + versions);
 
         List<JsonNode> back = query("SELECT * FROM force.activity WHERE run = {run:String}", Map.of("run", run));
         assertEquals(1, back.size(), back.toString());
@@ -124,6 +125,58 @@ class TelemetryLiveIT {
         assertEquals("no task", transitions.getFirst().get("next").asText());
         List<JsonNode> onTask = query(Files.readString(queries.resolve("time-on-task.sql")), Map.of("hours", "1"));
         assertTrue(onTask.stream().anyMatch(t -> t.get("unit").asText().equals("Alice-" + run) && t.get("seconds").asInt() == 60), onTask.toString());
+    }
+
+    /** {@code event} of {@code unit}'s order {@code id}, at {@code ts}: a copy of the table's own row with what differs. */
+    private static OrderEvent order(long ts, String unit, String id, OrderEvent.Event event, OrderEvent.Level level, String parent,
+                                    String reason, long age) {
+        OrderEvent o = EventRowsTest.STALLED;
+        Stamp s = o.stamp();
+        return new OrderEvent(new Stamp(ts, s.worldTick(), s.dayTick(), s.echelon(), unit, s.squad(), id), event, level, o.fromUnit(), o.kind(),
+                parent, reason, "", age, event == OrderEvent.Event.STALLED ? o.params() : Map.of());
+    }
+
+    /** An order's life goes in a row a transition, and the orders, taken-off and stalled queries read it. */
+    @Test
+    void anOrdersEventsGoInAndTheirQueriesReadThem() throws Exception {
+        String run = "it-" + UUID.randomUUID();
+        String bob = "Bob-" + run;
+        long now = System.currentTimeMillis();
+        try (ClickHouseSink sink = sink(run, 7)) {
+            sink.accept(order(now - 3_000, "Alpha", "T-1", OrderEvent.Event.ISSUED, OrderEvent.Level.TASK, "OP-1", "", 0));
+            sink.accept(order(now - 2_000, bob, "S-1", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            sink.accept(order(now - 1_000, bob, "S-1", OrderEvent.Event.STALLED, OrderEvent.Level.TASKING, "", "", 125_000));
+            sink.accept(order(now, bob, "S-1", OrderEvent.Event.TAKEN_OFF, OrderEvent.Level.TASKING, "", "stalled", 130_000));
+            assertInstanceOf(StoreHealth.Landed.class, sink.flush());
+            assertEquals(0, sink.lost());
+        }
+        List<JsonNode> back = query("SELECT * FROM force.order_event WHERE run = {run:String} AND event = 'stalled'", Map.of("run", run));
+        assertEquals(1, back.size(), back.toString());
+        JsonNode r = back.getFirst();
+        assertEquals(bob, r.get("unit").asText());
+        assertEquals("S-1", r.get("order_id").asText());
+        assertEquals("tasking", r.get("level").asText());
+        assertEquals("wall the camp", r.get("kind").asText());
+        assertEquals(125_000, r.get("age_ms").asInt());
+        assertEquals(EventRows.row(EventRowsTest.STALLED, run).values().get("params").asText(), r.get("params").asText());
+
+        Path queries = Path.of("..", "tools", "ops", "telemetry");
+        List<JsonNode> orders = query(Files.readString(queries.resolve("orders.sql")), Map.of("run", run));
+        assertEquals(List.of("T-1", "S-1"), orders.stream().map(o -> o.get("order_id").asText()).toList(), orders.toString());
+        assertEquals("T-1", orders.get(1).get("parent_id").asText());
+        assertEquals(List.of("stalled", "taken_off"), JSON.convertValue(orders.get(1).get("events"), List.class));
+        assertEquals(130_000, orders.get(1).get("last_ms").asInt(), "the age of its last transition");
+        List<JsonNode> takenOff = query(Files.readString(queries.resolve("taken-off.sql")), Map.of("run", run));
+        assertEquals(1, takenOff.size(), takenOff.toString());
+        assertEquals("wall the camp", takenOff.getFirst().get("task").asText());
+        assertEquals(1, takenOff.getFirst().get("taken_off").asInt());
+        assertEquals(0, takenOff.getFirst().get("churned").asInt(), "taken off after 130 s: no churn");
+        assertEquals(1, takenOff.getFirst().get("was_stalled").asInt());
+        List<JsonNode> stalled = query(Files.readString(queries.resolve("stalled.sql")), Map.of("hours", "1"));
+        JsonNode hers = stalled.stream().filter(s -> s.get("unit").asText().equals(bob)).findFirst().orElseThrow(() -> new AssertionError(stalled.toString()));
+        assertEquals(120_000, hers.get("not_fallen_ms").asInt());
+        assertEquals(50, hers.get("units_left").asInt());
+        assertEquals("Fortifying[]", hers.get("report").asText());
     }
 
     /** A span the wall clock stepped back across - its end before its start - goes in as it was, and so does its batch. */

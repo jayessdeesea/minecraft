@@ -163,7 +163,8 @@ never supposed to creep in.
 ## Telemetry
 
 The events are values of `command.telemetry`. `bot` decides when a span of a soldier's activity closes
-(`bot.ActivityTrack.span`); the shell builds the event from it (`app.SoldierState` builds the `Activity`) and hands it
+(`bot.ActivityTrack.span`); the shell builds the event from it (`app.SoldierState` builds the `Activity`, `app.OrderEvents`
+each `OrderEvent`) and hands it
 to the force's journal (`app.ForceJournal`, one a chain of command), which stamps it - the time, the world's ticks,
 the echelon, unit and squad - and gives it to one sink, injected as `forceEvents` (`app.Telemetry`): ClickHouse in the
 garrison (`app.ClickHouseSink`, by `minecraft.telemetry.store`), memory in a test, each its own. A squad simulation's
@@ -188,6 +189,20 @@ force reads the store to decide. A fact that is an event is not a log line.
   `retention-days` with an ALTER that rewrites no part. A table is partitioned by the hour and dropped a partition at a
   time once its newest row is past the retention.
 - **Each row says its run**: deploy.sh's name for it, or `by-hand-` and the instant a run started by hand began.
+- **An order has an id where it's issued**, a run's sequence from the journal (`ForceJournal.nextId`): `OP-n` the
+  operator's, `T-n` the platoon leader's task to a squad, `F-n` a squad leader's FRAGO, `S-n` a soldier's tasking in
+  its squad's register. An `issued` row names the order above it - a task the operator's order while that order's trace
+  is open, a FRAGO or a tasking its squad's task (an escort's squad is under the operator's order till the escort
+  ends); a span of a soldier's activity carries the tasking it began under. A detachment's tasking is its squad's row
+  - `squad` the squad, `from_unit` the detachment - under the squad's task. An id is kept with the work it names, in
+  memory, and ends with the run.
+- **An order's life is `order_event`**, a row a transition (`command.telemetry.OrderEvent`, built in
+  `app.OrderEvents`): issued, then done, stalled, resumed, CANTCO, interrupted, taken off or superseded. A squad's task
+  moves as its SITREPs measure it (`OrderEvent.standing`), each toward the objective it had as it was made, so a task
+  given since moves on its own; one done is not superseded. A soldier's tasking moves as its unit's register finds it
+  (`command.TaskRegister`'s changes), is taken off with a detachment stood down, and is interrupted when a fight or a
+  recovery takes the soldier off it. An order
+  given over the radio is still said there; what the order does after is a row, not a line of the log.
 - **Read by queries**, `tools/ops/telemetry/<name>.sql`, run by `tools/ops/telemetry.sh` (DEVELOPMENT.md).
 
 ## Maven module layout

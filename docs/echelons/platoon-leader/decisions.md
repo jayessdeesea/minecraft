@@ -135,7 +135,7 @@ platoon leader's decision prompt isn't shown them yet.
   command attaches the ground and the dump to the order it gives (`command.WorkArea`, `WorkArea.attach`).
   The ground is whole chunks on the server's grid: for a farm or a grove the chunk its point is in, for a
   wood every chunk the woodcutters' reach (24 each way) touches. The dump is the camp's supply point (`Foothold.dump`): the configured one, else the camp
-  workshop's chest, else the depot's. The OPORD line and the
+  workshop's chest, else the depot's. The OPORD on the radio and the
   standing order in the platoon leader's prompt both say it ("in 1 box over x 0..15, z 0..15, the
   dump at (3, 64, 2)").
 

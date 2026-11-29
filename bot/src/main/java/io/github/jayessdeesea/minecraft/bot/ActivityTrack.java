@@ -38,6 +38,12 @@ public final class ActivityTrack {
             return returned && returnsLately > 0 && returnsLately % LOOP_RETURNS == 0;
         }
 
+        /** Whether it takes the soldier off its task for a fight or a recovery: the task interrupted, not left. */
+        public boolean interrupts() {
+            return from instanceof SoldierActivity.OnTask
+                    && (to instanceof SoldierActivity.Fighting || to instanceof SoldierActivity.Recovering);
+        }
+
         /** The log's line for it, less the soldier's name. */
         public String describe() {
             return from.label() + " -> " + to.label() + " after " + heldMillis / 1000 + " s" + (returned ? " (back again)" : "");
