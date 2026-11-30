@@ -42,7 +42,7 @@ AREAS = {
     "movement": "Gait Mover Body Trip GateHabit Hands BodyMeasures MovementRates Headway Acts",
     "combat": "ContactThresholds Contact Engagement Ballistics Strike ContactLog Quiver ReactToContact SquadContact OffTheLip "
               "HostileMobRegistry WeaponStats",
-    "navigation": "Clearing Kept Footing Stairway AccessRoute WayOut RouteEffort PlanMemo TerrainSurveyor",
+    "navigation": "Clearing Kept Footing Stairway AccessRoute WayOut RouteEffort PlanMemo WideWait TerrainSurveyor",
     "dig-build": "Digger Miner Breacher Staircase Clearer Filler Mason Builder Lighting Lamplighter Torchmaker "
                  "Perimeter MineHead Fixtures",
     "food-farm": "Farmer Herder Hunter Livestock Rations Forage WaterCarrier BakerDuty FarmDuties Subsistence "

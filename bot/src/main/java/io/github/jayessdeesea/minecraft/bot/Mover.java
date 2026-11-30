@@ -6,6 +6,7 @@ import io.github.jayessdeesea.minecraft.bot.nav.FallAllowance;
 import io.github.jayessdeesea.minecraft.bot.nav.Goal;
 import io.github.jayessdeesea.minecraft.bot.nav.PlanMemo;
 import io.github.jayessdeesea.minecraft.bot.nav.Pathfinder;
+import io.github.jayessdeesea.minecraft.bot.nav.WideWait;
 import io.github.jayessdeesea.minecraft.bot.world.TrackedEntity;
 import io.github.jayessdeesea.minecraft.bot.world.WorldView;
 import io.github.jayessdeesea.minecraft.command.Condition;
@@ -78,8 +79,8 @@ abstract class Mover {
      */
     static final int CANTCO_AFTER_FAILED_PLANS = 3;
 
-    /** How far an order's goal must move to count as a new task (resetting CANTCO), not slot drift. */
-    static final double RETASK_DISTANCE = 8;
+    /** How far an order's goal must move, across, to count as a new task (resetting CANTCO), not slot drift. */
+    static final double RETASK_DISTANCE = WideWait.NEAR;
 
     /** Re-plan at least this often while moving - 2 seconds. */
     static final int REPLAN_TICKS = 40;
@@ -150,8 +151,8 @@ abstract class Mover {
     Goal wideGoal;
     /** The wider search, once the cheap ones gain no ground: a way round beyond one cheap search. */
     static final int LONG_PLAN_BUDGET = 60_000;
-    /** The goal a wide search last failed for, and at which tick - tick loop only. */
-    Goal wideFailedGoal;
+    /** Where wide searches last failed, for which goals, when and how many running: what holds the next back. Tick loop only. */
+    WideWait wideWait = WideWait.NONE;
     /** The last wide search and what it found; its ground stamped this far round its start, in chunks, past its budget's reach. */
     final PlanMemo wideMemo = new PlanMemo();
     static final int WIDE_GROUND_CHUNKS = 4;
@@ -166,16 +167,6 @@ abstract class Mover {
     static final int LEG_AGAIN_REACH = 2;
     /** How many of a leg got nowhere's first cells the next leg goes round. */
     static final int LEG_AVOID_CELLS = 4;
-    int wideFailedAt;
-    /**
-     * Ticks before a goal a wide search failed for is searched wide again: five seconds, doubled for each failure in a
-     * row for the same goal, to {@link #WIDE_RETRY_MOST_TICKS}. Commit 944's profile: Eli at a cave's edge, no route to
-     * his gallery's next stand, searched 60,000 cells every five seconds - a thirteenth of the garrison's time.
-     */
-    static final int WIDE_RETRY_TICKS = 100;
-    static final int WIDE_RETRY_MOST_TICKS = 1600;
-    /** Wide searches in a row that have failed for {@link #wideFailedGoal}. */
-    int wideFailures;
     /**
      * Walking a leg: the way a wide search found toward a goal beyond it, to its nearest ground to the
      * goal, followed to its end before the next search - not replanned on the clock, which from inside
@@ -322,8 +313,7 @@ abstract class Mover {
             // Not again straight after one that didn't get there: commit 624's profile, three soldiers at a
             // mine's bottom with no route out searched 60,000 cells at the end of each partial route, two
             // thirds of the soldiers' CPU.
-            boolean wideJustFailed = goal.equals(wideFailedGoal)
-                    && navTicks - wideFailedAt < Math.min(WIDE_RETRY_MOST_TICKS, WIDE_RETRY_TICKS << Math.min(4, Math.max(0, wideFailures - 1)));
+            boolean wideJustFailed = wideWait.holds(goal, navTicks);
             // Nor after a cheap one that tried every cell it could get to: a wider one walks the same ground. Commit 1120's
             // profile: Gus, sent each cut to a stand a block off in the keep's dig he'd no way into, searched 60,000 cells
             // every few seconds - a quarter of the garrison's time.
@@ -333,11 +323,9 @@ abstract class Mover {
                 if (wide.reachesGoal()) {
                     plan = wide;
                     wideGoal = goal;
-                    wideFailures = 0;
+                    wideWait = wideWait.found();
                 } else {
-                    wideFailures = goal.equals(wideFailedGoal) ? wideFailures + 1 : 1;
-                    wideFailedGoal = goal;
-                    wideFailedAt = navTicks;
+                    wideWait = wideWait.failed(goal, navTicks);
                     // Beyond even the wide search, a leg: the way to its nearest ground to the goal,
                     // walked to its end, and searched on from there. Live, Ivy stood half an hour in
                     // two runs at (38, 74, -51), every goal 70 to 120 blocks west.

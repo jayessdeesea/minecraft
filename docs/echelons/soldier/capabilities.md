@@ -77,9 +77,11 @@ seconds or when stuck - a wide search asked again from the same cell to the same
 - **Searches wider for a goal its cheap searches can't reach.** Once its plans gain no ground, it
   searches 15 times wider (`Mover.LONG_PLAN_BUDGET`) and, finding the way, goes on
   searching that wide for that goal: a cheap replan on the way round would lead back to the wall.
-  A wide search that doesn't get there isn't made again for that goal for 5 seconds
-  (`WIDE_RETRY_TICKS`): soldiers at a mine's bottom with no way out made one at the end of every
-  partial route, two thirds of the soldiers' CPU. A wide search that doesn't reach the goal still gives a leg, if it
+  A wide search that doesn't get there isn't made again for that goal for 5 seconds, doubled at each
+  failure at that place - goals within 8 blocks of the first that failed, height counted - running to
+  80 (`nav.WideWait`); a goal's first wide search is never held, and the cheap search still runs at
+  each replan. Soldiers at a mine's bottom with no way out made one at the
+  end of every partial route, two thirds of the soldiers' CPU. A wide search that doesn't reach the goal still gives a leg, if it
   ends on ground at least 8 blocks nearer (`Mover.isLeg`, `LEG_GAIN`): the soldier walks that and plans again from
   its end. From the surface a leg must end on the surface - never down into a cave toward a goal there's no walk to.
   A leg planned again from the cell the last began at goes round that one's first 4 cells (`LEG_AVOID_CELLS`), with

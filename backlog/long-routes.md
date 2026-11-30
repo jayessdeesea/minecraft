@@ -34,6 +34,9 @@ costs nights is below: each is "no route", or a route walked without arriving.
   skeleton in Eli's pocket most of the time.
 - **A stranded soldier with no pickaxe makes one first**, from a carried table and two logs: live (field360),
   Kate dug an 88-block stair up by hand, about eleven minutes.
+- **A flood that runs out of budget reads "no route" as moving, whatever the goal.** `SoldierRunner.cutOff`'s `below`
+  and `buried` both want a flood under `CUT_OFF_BUDGET`; past it a soldier with ground to walk and a goal nothing
+  reaches is Moving for good, and `CutOff`'s ten minutes are never read. Its rows first: `cutOff` has none.
 
 ## Done when
 - Live, no soldier reports "no route" for a goal it could walk to, and none plans one leg more than a few
