@@ -33,8 +33,7 @@ Paths: `app/`, `bot/`, `command/` are each module's `src/main/java/io/github/jay
 - **A2 Reasons compared as text.** "no route from" made by `bot/Mover.java:612`, `app/SoldierRunner.java:4639`, and "no
   route to" by `bot/supply/Mason.java:405`; read as "no route from" by `command/Recovery.java:87`,
   `bot/DeterministicSoldier.java:297` and as "no route" by `app/CutOff.java:30`, `app/PoliceCall.java:94`,
-  `SoldierRunner.java:7008,7395,7486`. The same family: "(MEDIUM risk)" (`Mover:651` -> `DrillSquadLeader:91`), "water
-  or lava beside step" (`Miner:957` -> `SoldierRunner:5234`), "no floor" (`Miner:966` -> `Miner:448,497,515`,
+  `SoldierRunner.java:7008,7395,7486`. The same family: "(MEDIUM risk)" (`Mover:651` -> `DrillSquadLeader:91`), "no floor" (`Miner:966` -> `Miner:448,497,515`,
   `Staircase:611`), "nothing in reach" (`Clearer:295` -> `Farmer:735`), "walk to " (twelve step names -> `Mason:504`),
   "no LOG" / "{LOG=" (`Armourer:419`, a `Map.toString` -> `SoldierErrands:85,177,182`), "[Alarm]" / "-> PL]" (`ShareWatch`, `MissAnswer` -> `DutyBook:103,120`,
   `SoldierRunner:3656`), "ALARM" (`OrderTrace:98,118` -> `ChainOfCommand:543`), "stationary" (`IdleWatch:33` ->

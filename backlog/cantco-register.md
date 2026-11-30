@@ -42,6 +42,9 @@ is judged by the world. Commit 3 (4d, R-answer): an order changed while the same
 (`SoldierRequestsTest`). The sim can't show the misfiling half: it has no camp, so no `PoliceCall` hands a cutter a dig
 - `TaskRegisterTest` rows 1-3 pin it.
 
+2a on main: `bot.supply.MineStop` names a stair's stop (FLOODED, HOLLOW, UNFLOORED) and the shaft closes on FLOODED
+alone (`MineStop.closing`).
+
 Commit 2 is redesigned for decision 1 (designer, 2026-11-29): 2a, 2b, 2c and 2d under "Commit 2, redesigned" below, which
 replaces the design's commit 2 wherever they differ.
 

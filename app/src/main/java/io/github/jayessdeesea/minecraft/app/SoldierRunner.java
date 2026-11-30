@@ -4578,9 +4578,8 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                 // for anyone, and the keep's mine moves on as from one dried up. Live (field348), a fresh well
                 // stopped at its 58th step, y=8, every squad's level under it, and its crews stood at the head;
                 // not every cutter: those waiting their turn below read "step 1" all night (field351).
-                Optional<String> blockedBy = crew.stream().map(stairsProgress::get)
-                        .filter(p -> p instanceof Miner.Progress.Stopped s && s.why().contains("water or lava beside step"))
-                        .map(p -> ((Miner.Progress.Stopped) p).why()).findFirst();
+                List<Miner.Progress> crewCut = crew.stream().map(stairsProgress::get).filter(p -> p != null).toList();
+                Optional<String> blockedBy = io.github.jayessdeesea.minecraft.bot.supply.MineStop.closing(crewCut);
                 long killed = dangerAreas.near(state.stairs.head().x() + 0.5, state.stairs.head().z() + 0.5, now);
                 if (killed >= DangerAreas.DEATHS && blockedBy.isEmpty()) {
                     blockedBy = Optional.of(killed + " killed within " + (int) DangerAreas.RADIUS + " blocks of its stairs in a day - a danger area");
@@ -6864,8 +6863,8 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                             : built.get() instanceof Builder.Progress.Done ? null : new Report.Fortifying())
                     : stairs != null && stairsProgress.get(name) instanceof Miner.Progress.Working(int step, int steps)
                     ? new Report.Mining(step + 1, steps)
-                    : stairs != null && stairsProgress.get(name) instanceof Miner.Progress.Stopped(String why)
-                    ? new Report.Cantco("can't cut the staircase further: " + why)
+                    : stairs != null && stairsProgress.get(name) instanceof Miner.Progress.Stopped(var kind, var step, String why)
+                    ? new Report.Cantco(io.github.jayessdeesea.minecraft.bot.supply.MineStop.said(why))
                     : placing.containsKey(name) && placeProgress.get(name) instanceof Builder.Progress.Failed(String why)
                     ? new Report.Cantco("can't build what was laid out: " + why)
                     : placing.containsKey(name) && !(placeProgress.get(name) instanceof Builder.Progress.Done)

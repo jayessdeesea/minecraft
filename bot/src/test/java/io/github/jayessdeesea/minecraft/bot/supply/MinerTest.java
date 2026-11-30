@@ -276,7 +276,7 @@ class MinerTest {
 
         Miner.Progress progress = dig(stairs, 3000);
 
-        assertInstanceOf(Miner.Progress.Stopped.class, progress);
+        assertEquals(MineStop.FLOODED, assertInstanceOf(Miner.Progress.Stopped.class, progress).kind());
         assertTrue(((Miner.Progress.Stopped) progress).why().contains("water or lava"), progress.toString());
         assertTrue(!dug.containsAll(stairs.cells(4)), "the step by the water stays uncut");
     }
@@ -297,7 +297,7 @@ class MinerTest {
 
         Miner.Progress progress = dig(stairs, 3000);
 
-        assertInstanceOf(Miner.Progress.Stopped.class, progress);
+        assertEquals(MineStop.FLOODED, assertInstanceOf(Miner.Progress.Stopped.class, progress).kind());
         assertTrue(((Miner.Progress.Stopped) progress).why().contains("beside step 5"), progress.toString());
     }
 
@@ -306,7 +306,7 @@ class MinerTest {
     void stairsClosedForWaterAreCutOnOnceTheWaterIsGone() {
         Staircase stairs = new Staircase(HEAD, GROUND - 12);
         water.add(stairs.step(4).offset(0, 0, -1));
-        assertInstanceOf(Miner.Progress.Stopped.class, dig(stairs, 3000));
+        assertEquals(MineStop.FLOODED, assertInstanceOf(Miner.Progress.Stopped.class, dig(stairs, 3000)).kind());
         Miner closed = last;
 
         water.clear();
@@ -402,7 +402,7 @@ class MinerTest {
 
     /**
      * A step over a hollow nothing bridges - no solid within two blocks of the gap - stops the stairs. Today's answer,
-     * told by its words; commit 2 of backlog/cantco-register.md types it {@code Stopped(HOLLOW)}.
+     * told by its words; typed {@code Stopped(HOLLOW)}.
      */
     @Test
     void aStepOverAHollowNothingBridgesStopsTheStairs() {
@@ -418,11 +418,11 @@ class MinerTest {
 
         Miner.Progress progress = dig(stairs, 60000, carrying(64));
 
-        assertInstanceOf(Miner.Progress.Stopped.class, progress);
+        assertEquals(MineStop.HOLLOW, assertInstanceOf(Miner.Progress.Stopped.class, progress).kind());
         assertTrue(((Miner.Progress.Stopped) progress).why().contains("nothing solid within two blocks"), progress.toString());
     }
 
-    /** With no more than {@link Miner#FLOOR_RESERVE} blocks carried, the step over a cave stops: today's answer, typed {@code UNFLOORED} by commit 2. */
+    /** With no more than {@link Miner#FLOOR_RESERVE} blocks carried, the step over a cave stops: today's answer, typed {@code UNFLOORED}. */
     @Test
     void aStepOverACaveWithFourBlocksCarriedStopsTheStairs() {
         Staircase stairs = new Staircase(HEAD, GROUND - 6);
@@ -431,7 +431,7 @@ class MinerTest {
 
         Miner.Progress progress = dig(stairs, 60000, carrying(Miner.FLOOR_RESERVE));
 
-        assertInstanceOf(Miner.Progress.Stopped.class, progress);
+        assertEquals(MineStop.UNFLOORED, assertInstanceOf(Miner.Progress.Stopped.class, progress).kind());
         assertTrue(((Miner.Progress.Stopped) progress).why().contains("no more than 4 blocks carried"), progress.toString());
     }
 
@@ -804,7 +804,7 @@ class MinerTest {
         StoppedStairs mine = new StoppedStairs();
         Staircase stairs = mine.stairs;
         Position soldier = StoppedStairs.centre(stairs.step(StoppedStairs.CUT - 1));
-        for (Optional<Miner.Progress.Stopped> stop : List.of(Optional.<Miner.Progress.Stopped>empty(), Optional.of(new Miner.Progress.Stopped("no floor")))) {
+        for (Optional<Miner.Progress.Stopped> stop : List.of(Optional.<Miner.Progress.Stopped>empty(), Optional.of(new Miner.Progress.Stopped(MineStop.UNFLOORED, StoppedStairs.CUT, "no floor")))) {
             Miner miner = new Miner("Gus", StoppedStairs.idle(), new Inventory());
             Miner.Progress progress = null;
             for (int tick = 0; tick < 2 * Miner.UNREACHABLE_TICKS; tick++) {

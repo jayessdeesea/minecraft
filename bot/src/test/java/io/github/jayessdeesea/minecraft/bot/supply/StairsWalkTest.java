@@ -167,7 +167,7 @@ class StairsWalkTest {
     /** The level's stairs stop is its stairs cutter's - the crew's first - and none while it cuts on. */
     @Test
     void theStairsStopIsTheLevelsFirstCuttersStopped() {
-        Miner.Progress.Stopped stopped = new Miner.Progress.Stopped("no floor under step 23");
+        Miner.Progress.Stopped stopped = new Miner.Progress.Stopped(MineStop.UNFLOORED, 23, "no floor under step 23");
         assertEquals(Optional.of(stopped), StairsWalk.stopOf(List.of("Ann", "Gus"), Map.of("Ann", stopped, "Gus", new Miner.Progress.Working(0, 9))));
         assertEquals(Optional.empty(), StairsWalk.stopOf(List.of("Ann", "Gus"), Map.of("Ann", new Miner.Progress.Working(22, 113), "Gus", stopped)),
                 "the second's isn't the stairs'");

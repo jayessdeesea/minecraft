@@ -54,8 +54,8 @@ public final class Miner {
         record Done() implements Progress {
         }
 
-        /** Can't go on: {@code why}. */
-        record Stopped(String why) implements Progress {
+        /** Can't go on at cut {@code step}, of the {@code kind} typed in {@link MineStop}: {@code why}. */
+        record Stopped(MineStop kind, int step, String why) implements Progress {
         }
     }
 
@@ -409,7 +409,7 @@ public final class Miner {
             if (cut.tunnel() < 0 && stairsClosed != null && next.getAsInt() >= stairsClosedAt) {
                 if (hazard(world, cuts.get(stairsClosedAt), stairsClosedAt).filter(h -> !h.startsWith("no floor")).isPresent()) {
                     stop();
-                    return new Progress.Stopped(stairsClosed);
+                    return new Progress.Stopped(MineStop.FLOODED, stairsClosedAt, stairsClosed);
                 }
                 stairsClosed = null; // what closed them is gone - drained, blocked, the mine resumed: cut on
                 stairsClosedAt = Integer.MAX_VALUE;
@@ -453,7 +453,7 @@ public final class Miner {
                     stairsClosedFor = stairs.head();
                     LOG.warn("{} closes the stairs at step {}: {}", name, next.getAsInt() + 1, hazard.get());
                     stop();
-                    return new Progress.Stopped(hazard.get());
+                    return new Progress.Stopped(MineStop.FLOODED, next.getAsInt(), hazard.get());
                 }
                 LOG.warn("{} closes tunnel {} of the mine: {}", name, cut.tunnel(), hazard.get());
                 blocked.add(cut.tunnel());
@@ -469,7 +469,7 @@ public final class Miner {
                     return bridge(soldier, cut, next.getAsInt(), cuts.size(), support.get(), flooring.get(), free);
                 }
                 stop();
-                return new Progress.Stopped(hazard.get() + (hazard.get().startsWith("no floor")
+                return new Progress.Stopped(flooring.isEmpty() ? MineStop.UNFLOORED : MineStop.HOLLOW, next.getAsInt(), hazard.get() + (hazard.get().startsWith("no floor")
                         ? " - not floored: " + (flooring.isEmpty() ? "no more than " + FLOOR_RESERVE + " blocks carried" : whyNotBridgeable(world, cut, bridged.getOrDefault(cut.tunnel(), 0))) : ""));
             }
             if (support.isPresent() && bridged.getOrDefault(cut.tunnel(), 0) < BRIDGE_TRIES) {
