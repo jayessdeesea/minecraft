@@ -195,7 +195,13 @@ rebase only, never a merge.
 
 A change for a backlog item names it in its message, a trailer a line in the message's last paragraph with its other
 trailers - `Backlog-Item: backlog/<slug>.md` - so the item is found from the commit; the squash adds its own trailers
-to that paragraph. A trailer above a later paragraph is not one.
+to that paragraph. A trailer above a later paragraph is not one. `commit.sh` checks such a message before anything is
+committed or queued: each item it names is under `backlog/` and at the commit - in the index, or at HEAD and deleted
+by the change - and its front matter, closed by a second `---`, has a one-word `status:` of the lifecycle and, while
+in-progress, a `stream:`; one that is not, an empty value, or any `Backlog-Item:` line git does not read as a trailer,
+is its exit 7, none of landing's. `--detach` with no item is its 2.
+That one rule is the whole check (backlog/objective-lifecycle.md holds the fuller one, until hand-overs show what it
+needs); a message with no `Backlog-Item:`, or a branch whose `commit.sh` predates it, is not checked.
 
 A change to nothing built, run or tested lands without the suite (operator, 2026-11-28): when every path the candidate
 changes on main - a move counted as its deletion and its addition - is under `docs/`, `backlog/` or `.claude/`, or is a
@@ -319,6 +325,12 @@ with it and no one has to ask what was left:
 
 Until then its last message lists what is outstanding, each item with who acts next: the stream itself, the operator,
 or another stream. A stream that is done ends with the line `Done: nothing outstanding.`
+
+A stream ends at submission when its landing names its item: `commit.sh <message> --detach`, the message carrying
+`Backlog-Item:`, queues the change and returns, and once the item's History names the submission the stream may retire
+with it in flight. Its failure is not the stream's: it is triaged by a session started from the item (backlog/README.md,
+"Lifecycle"), by hand until the dispatcher (backlog/objective-lifecycle.md) starts one, and `landing state <id>` is where
+it is read. A landing with no `Backlog-Item:` is its stream's to the end, as above.
 
 ## Check the outcome of what the force is sent to do
 

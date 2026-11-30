@@ -33,6 +33,10 @@ class ScriptsTest {
     @TempDir
     Path dir;
 
+    /** Where a message file lives: outside the repository, as commit.sh's usage asks. */
+    @TempDir
+    Path outside;
+
     private record Ran(int exit, String out) {
     }
 
@@ -377,18 +381,6 @@ class ScriptsTest {
         assertEquals(List.of("m.txt --timeout 1"), calls());
     }
 
-    /** Detached, land's 0 is queued, not landed: passed through, and no count or report follows it. */
-    @Test
-    void commitShSaysNoCountAfterADetachedLand() throws IOException, InterruptedException {
-        repoOf(8);
-        Ran ran = commitSh("0", Map.of(), "m.txt", "--detach");
-        assertEquals(0, ran.exit(), ran.out());
-        assertEquals(List.of("m.txt --detach"), calls());
-        assertFalse(ran.out().lines().anyMatch(l -> l.strip().equals("8")), ran.out());
-        assertFalse(ran.out().contains("is due"), ran.out());
-        assertFalse(ran.out().contains("the slowest tests"), ran.out());
-    }
-
     /** VERIFY_WORKTREE is said to be unread, and the landing goes on. */
     @Test
     void commitShSaysVerifyWorktreeIsNotRead() throws IOException, InterruptedException {
@@ -396,6 +388,182 @@ class ScriptsTest {
         assertEquals(3, ran.exit(), ran.out());
         assertTrue(ran.out().contains("VERIFY_WORKTREE is not read"), ran.out());
         assertEquals(List.of("m.txt"), calls());
+    }
+
+    /** This test's dir a repository holding the items committed, and a message file outside it naming {@code named}. */
+    private String itemsAndMessage(Map<String, String> items, String body, String... named) throws IOException, InterruptedException {
+        repoOf(1);
+        for (Map.Entry<String, String> item : items.entrySet()) {
+            Files.createDirectories(dir.resolve(item.getKey()).getParent());
+            Files.writeString(dir.resolve(item.getKey()), item.getValue());
+        }
+        Path script = dir.resolve("add-items.sh");
+        Files.writeString(script, "git add -A . ':!add-items.sh' ':!make-repo.sh' && git -c user.name=t -c user.email=t@t commit -q -m items\n");
+        assertEquals(0, sh(script, Map.of(), "").exit());
+        StringBuilder message = new StringBuilder("A change\n\n").append(body);
+        for (String item : named) {
+            message.append("Backlog-Item: ").append(item).append('\n');
+        }
+        Path file = outside.resolve("m.txt");
+        Files.writeString(file, message.toString());
+        return ScratchRepo.slash(file);
+    }
+
+    private static String item(String front) {
+        return "---\n" + front + "priority: P1\n---\n\n# An item\n";
+    }
+
+    /**
+     * A message naming items is checked before land.sh is called: each names a tracked item under backlog/, or one this
+     * change deletes, whose front matter has a lifecycle status and, in-progress, a stream. Otherwise 7, land never called.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "status: in-progress\\nstream: claude/x\\n | backlog/a.md | 3 | ''",
+            "status: \"landed\"\\n                    | backlog/a.md | 3 | ''",
+            "status: ready  # a comment\\n            | backlog/a.md | 3 | ''",
+            "status: in-progress\\n                   | backlog/a.md | 7 | no stream",
+            "status: in-progress\\nstream: \\n        | backlog/a.md | 7 | no stream",
+            "status: doing\\n                         | backlog/a.md | 7 | none of the lifecycle's",
+            "priority: P2\\n                          | backlog/a.md | 7 | no status",
+            "status: ready\\n                         | backlog/b.md | 7 | not tracked",
+            "status: ready\\n                         | docs/a.md    | 7 | not a backlog item",
+            "status: ready\\n                         | backlog/README.md | 7 | not a backlog item",
+            "status: ready2\\n | backlog/a.md | 7 | none of the lifecycle's",
+            "status: ready or blocked\\n | backlog/a.md | 7 | no status",
+            "status: in-progress\\nstream: ~\\n | backlog/a.md | 7 | no stream",
+            "status: ready\\n | backlog/*.md | 7 | not a backlog item",
+            "status: ready\\n | backlog/a.md (step 2) | 7 | not a backlog item"})
+    void commitShChecksTheItemsItsMessageNames(String front, String named, int exit, String said)
+            throws IOException, InterruptedException {
+        String message = itemsAndMessage(Map.of("backlog/a.md", item(front.replace("\\n", "\n")),
+                "backlog/README.md", "# backlog\n"), "", named);
+        Files.writeString(dir.resolve("backlog/b.md"), item("status: ready\n"));
+        Ran ran = commitSh("3", Map.of(), message);
+        assertEquals(exit, ran.exit(), ran.out());
+        assertTrue(ran.out().contains(said), ran.out());
+        assertEquals(exit == 7 ? List.of() : List.of(message), calls());
+        if (exit == 7) {
+            assertTrue(ran.out().contains("nothing committed, nothing queued"), ran.out());
+        }
+    }
+
+    /** An item this change deletes is at the commit as a deletion: no front matter to read, and land is called. */
+    @Test
+    void commitShTakesAnItemTheChangeDeletes() throws IOException, InterruptedException {
+        String message = itemsAndMessage(Map.of("backlog/a.md", item("status: landed\n")), "", "backlog/a.md");
+        Files.delete(dir.resolve("backlog/a.md"));
+        assertEquals(3, commitSh("3", Map.of(), message).exit());
+        assertEquals(List.of(message), calls());
+    }
+
+    /** An item this change deletes with git rm - gone from the index, still at HEAD - is a deletion too. */
+    @Test
+    void commitShTakesAnItemTheChangeRemovesFromTheIndex() throws IOException, InterruptedException {
+        String message = itemsAndMessage(Map.of("backlog/a.md", item("status: landed\n")), "", "backlog/a.md");
+        Path rm = dir.resolve("rm.sh");
+        Files.writeString(rm, "git rm -q backlog/a.md\n");
+        assertEquals(0, sh(rm, Map.of(), "").exit());
+        Ran ran = commitSh("3", Map.of(), message);
+        assertEquals(3, ran.exit(), ran.out());
+        assertEquals(List.of(message), calls());
+    }
+
+    /** Front matter never closed by a second --- is none, whatever its lines say. */
+    @Test
+    void commitShRefusesFrontMatterNeverClosed() throws IOException, InterruptedException {
+        String message = itemsAndMessage(Map.of("backlog/a.md", "---\npriority: P1\n\n# never closed\nstatus: ready\n"), "",
+                "backlog/a.md");
+        Ran ran = commitSh("3", Map.of(), message);
+        assertEquals(7, ran.exit(), ran.out());
+        assertTrue(ran.out().contains("no front matter"), ran.out());
+        assertEquals(List.of(), calls());
+    }
+
+    /** An empty Backlog-Item: trailer names nothing: 7, said as that. */
+    @Test
+    void commitShRefusesAnEmptyBacklogItem() throws IOException, InterruptedException {
+        Path file = outside.resolve("m.txt");
+        Files.writeString(file, "A change\n\nBacklog-Item:\n");
+        repoOf(1);
+        Ran ran = commitSh("3", Map.of(), ScratchRepo.slash(file));
+        assertEquals(7, ran.exit(), ran.out());
+        assertTrue(ran.out().contains("names nothing"), ran.out());
+        assertEquals(List.of(), calls());
+    }
+
+    /** A directory given as the message is no message: passed to land as before, with nothing said first. */
+    @Test
+    void commitShTakesADirectoryAsNoMessage() throws IOException, InterruptedException {
+        Ran ran = commitSh("3", Map.of(), ScratchRepo.slash(outside));
+        assertEquals(3, ran.exit(), ran.out());
+        assertEquals("", ran.out().strip());
+        assertEquals(List.of(ScratchRepo.slash(outside)), calls());
+    }
+
+    /** Two items, one fit and one not: 7, the unfit one named. */
+    @Test
+    void commitShChecksEachItemNamed() throws IOException, InterruptedException {
+        String message = itemsAndMessage(Map.of("backlog/a.md", item("status: ready\n"),
+                "backlog/c.md", item("status: in-progress\n")), "", "backlog/a.md", "backlog/c.md");
+        Ran ran = commitSh("3", Map.of(), message);
+        assertEquals(7, ran.exit(), ran.out());
+        assertTrue(ran.out().contains("backlog/c.md: in-progress with no stream"), ran.out());
+        assertFalse(ran.out().contains("backlog/a.md:"), ran.out());
+        assertEquals(List.of(), calls());
+    }
+
+    /** A Backlog-Item: line git doesn't read as a trailer - a paragraph follows it - is 7, not a message with no item. */
+    @Test
+    void commitShRefusesABacklogItemLineThatIsNoTrailer() throws IOException, InterruptedException {
+        String message = itemsAndMessage(Map.of("backlog/a.md", item("status: ready\n")),
+                "Backlog-Item: backlog/a.md\n\nA last paragraph.\n");
+        Ran ran = commitSh("3", Map.of(), message);
+        assertEquals(7, ran.exit(), ran.out());
+        assertTrue(ran.out().contains("does not read as a trailer"), ran.out());
+        assertEquals(List.of(), calls());
+    }
+
+    /** A misplaced Backlog-Item: line is 7 though a real trailer follows: every such line is read, not only the last. */
+    @Test
+    void commitShRefusesAMisplacedLineBesideARealTrailer() throws IOException, InterruptedException {
+        String message = itemsAndMessage(Map.of("backlog/a.md", item("status: ready\n")),
+                "Backlog-Item: backlog/bad.md\n\nA paragraph.\n\n", "backlog/a.md");
+        Ran ran = commitSh("3", Map.of(), message);
+        assertEquals(7, ran.exit(), ran.out());
+        assertTrue(ran.out().contains("does not read as a trailer"), ran.out());
+        assertEquals(List.of(), calls());
+    }
+
+    /** --detach with no item is usage (2), land never called; with a fit item it is passed through, and 0 says no count. */
+    @Test
+    void commitShDetachesOnlyAMessageNamingItsItem() throws IOException, InterruptedException {
+        String none = itemsAndMessage(Map.of("backlog/a.md", item("status: ready\n")), "");
+        Ran refused = commitSh("0", Map.of(), none, "--detach");
+        assertEquals(2, refused.exit(), refused.out());
+        assertTrue(refused.out().contains("--detach lands only a message that names its item"), refused.out());
+        assertEquals(List.of(), calls());
+
+        Path named = outside.resolve("m.txt");
+        Files.writeString(named, "A change\n\nBacklog-Item: backlog/a.md\n");
+        String message = ScratchRepo.slash(named);
+        Ran ran = commitSh("0", Map.of(), "--detach", message);
+        assertEquals(0, ran.exit(), ran.out());
+        assertEquals(List.of("--detach " + message), calls());
+        assertFalse(ran.out().lines().anyMatch(l -> l.strip().equals("2")), ran.out());
+        assertFalse(ran.out().contains("is due"), ran.out());
+        assertFalse(ran.out().contains("the slowest tests"), ran.out());
+    }
+
+    /** --detach after the message file, as land takes it too: passed through, and nothing follows its 0. */
+    @Test
+    void commitShDetachesWithTheFlagAfterTheMessage() throws IOException, InterruptedException {
+        String message = itemsAndMessage(Map.of("backlog/a.md", item("status: ready\n")), "", "backlog/a.md");
+        Ran ran = commitSh("0", Map.of(), message, "--detach");
+        assertEquals(0, ran.exit(), ran.out());
+        assertEquals(List.of(message + " --detach"), calls());
+        assertFalse(ran.out().contains("is due"), ran.out());
+        assertFalse(ran.out().contains("the slowest tests"), ran.out());
     }
 
     /** Landed (0): the count on main, and what due.sh says is due there - a refactor at 8, a profile at 16, none at 7. */

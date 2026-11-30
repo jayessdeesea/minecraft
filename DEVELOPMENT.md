@@ -310,7 +310,8 @@ remember across a restart - each camp wall's layout - is kept under `minecraft.s
   documented read, and its test is the verify's time. The task's own output is `landing-task.log` there - each verify that ran
   ends with its time against expected and its longest quiet, and an `[Overrun]` line past 1.25 times expected; the last
   verify's log is `verify.log`; one the watchdog ended, `verify.killed.log`.
-- `commit.sh <message file> [--timeout <minutes>]` lands this worktree's change through the landing queue: it commits
+- `commit.sh <message file> [--timeout <minutes> | --detach]` lands this worktree's change through the landing queue
+  (a message naming backlog items checked first: [docs/conventions.md, "Landing a change"](docs/conventions.md#landing-a-change)): it commits
   the tracked changes (`git add` new files first), squashes the branch into one commit under that message, and waits
   while the queue verifies it on main with the whole suite (`verify.sh`) in the queue's own worktree, and pushes it; a
   change only to docs, backlog or assistant config gets no suite ([docs/conventions.md, "Landing a change"](docs/conventions.md#landing-a-change)). The

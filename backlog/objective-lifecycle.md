@@ -20,10 +20,31 @@ Today the context of a piece of work lives in the session that did it, and goes 
 landing goes back to a session that has to sit waiting in `land`; nothing says how the field will show the work works.
 
 ## Done when
-- A fresh session given only an item's path, at the commit it was submitted from, can resume it.
-- A failed landing for an item is triaged by a session started from the item, with no session left waiting on `land`.
-- The garrison watch reads every landed item's field measure over its window and says met, or reverts.
-- An item is deleted when the field has shown it works, or in the landing commit when it has no field measure.
+1. A fresh session given only an item's path, at the commit it was submitted from, can resume it.
+2. A failed landing for an item is triaged by a session started from the item, with no session left waiting on `land`.
+3. The garrison watch reads every landed item's field measure over its window and says met, or reverts.
+4. An item is deleted when the field has shown it works, or in the landing commit when it has no field measure.
+5. `commit.sh` refuses a landing whose `Backlog-Item:` names no item at the commit, or one whose front matter has no
+   lifecycle `status:` (and, in-progress, no `stream:`), saying which; a message with no `Backlog-Item:` is as it was.
+6. `land --detach` queues and returns at once, and `landing state --json` gives each entry's state, culprit, reproduce
+   line, base and `Backlog-Item:` values.
+
+## In the field
+| Signal | Read from | Expect | Window | Revert when |
+|---|---|---|---|---|
+| A landing naming an item is checked before it is queued | the stream's `commit.sh` output | nothing from the check and then `queued`, or its 7 naming what is wrong | the first landings naming an item after the check lands | a fit item refused, or a misfit one queued |
+| A detached landing settles with no waiter | `landing state --json` | the entry `LANDED` or `FAILED` with its items | the first `--detach` after commit 3a's install | a detached entry left unsettled past a verify |
+| The journal reads whole after the settle records gain items | `landing audit` | exit 0 | a day after commit 3b's install | a `JournalFormatException` |
+
+## Proven
+1. not proven: needs the dispatcher (commits 4-7) and a triage run from an item.
+2. not proven: needs the dispatcher.
+3. not proven: needs `Observation.due` (commit 6).
+4. not proven: needs the watch's acceptance and the dispatcher.
+5. proven: `ScriptsTest.commitShChecksTheItemsItsMessageNames`, `commitShTakesAnItemTheChangeDeletes`,
+   `commitShChecksEachItemNamed`, `commitShRefusesABacklogItemLineThatIsNoTrailer`, `commitShDetachesOnlyAMessageNamingItsItem`.
+6. not proven: `land --detach` by `LandArgsTest` and `QueueTest`'s detached rows (landed with 3a); `state --json`
+   waits for 3b.
 
 ## Notes
 
@@ -73,7 +94,12 @@ In backlog/README.md ("Item format", "Lifecycle"), their one home. The dispatche
 nothing.
 
 ### The check before `land`
-The message carries `Backlog-Item:`; Done when is numbered; In the field has a full row and a revert threshold, or
+Today's check is `commit.sh`'s one rule (docs/conventions.md, "Landing a change"): each `Backlog-Item:` names an item
+under `backlog/` at the commit, its front matter a lifecycle `status:` and, in-progress, a `stream:` (operator,
+2026-11-29: "Shrink it, detach first", after three review rounds of 12, 8 and 14 findings on a form not yet settled).
+The fuller check below, built as the `objectives` module, is held on the local branch `held/objective-check-full`
+(the redesigned codec and `Handoff`, its last review's code fixes in, docs not) and waits until a few real triage
+hand-overs have shown what a triage session needs. The fuller check: the message carries `Backlog-Item:`; Done when is numbered; In the field has a full row and a revert threshold, or
 "none: why"; Proven covers every Done-when number; History has this submission; no Question is unanswered; the item is
 `landed` in the diff, `in-progress` for a step that doesn't finish it, deleted when its In the field is "none: why", or deleted at acceptance; nothing it points at is outside the repo;
 History's old lines are a prefix of the new. Pure (`Handoff.missing`); whether a stranger could resume from it is a
@@ -133,17 +159,100 @@ The 3-hour, 12-hour, 48-hour and twice-the-window thresholds are guesses until a
 
 ### Risks
 - A stale branch's own `commit.sh` skips the check, until the integrator bounces for it.
+- Items on main already in-progress with no `stream:` (base-of-influence, sites, soldier-state-machine)
+  are refused the next time a landing names them, until their front matter is set.
+- The shrunk check's edges, left as the review found them: an item added and then removed with `rm`, never at HEAD,
+  passes as a deletion; `git rm --cached` with the file kept is refused as untracked; `status: ready#x`, an unbalanced
+  quote and a repeated `status:` take the first word.
 - A field window must sit within the telemetry store's retention.
-- A new module needs its place in `ArchitectureTest.MODULES` and purity rules like `landing`'s.
+- The full check, when taken up from its held branch, needs `ArchitectureTest.MODULES` and purity rules like
+  `landing`'s, and its last review round's 14 findings settled (held there; round 2 of 2 not yet run).
+- A History line's `from <sha>` names a stream commit that the landing's squash leaves reachable only from the
+  reflog and the `Landing-Source:` trailer; pinning it (`refs/landing/source/<id>`) is a landing follow-up.
 
 ### Changes to the rules still to make
-- "Retiring a stream", with `land --detach`.
 - CLAUDE.md's "one task a session" gaining "or a dispatcher's brief for an item's next stage", with the dispatcher.
+
+### Design: commits 1-3 (designer, 2026-11-29, on 0fdca014; the operator's decisions taken 2026-11-29)
+Three landings: `land --detach` (3a, landed), the shrunk check in `commit.sh` (1-2 shrunk), then `state --json` (3b, to build). The
+`objectives` module, `objective check` and its installer below are the held full check's design, not built on main.
+
+**`objectives`** (package `io.github.jayessdeesea.minecraft.objectives`, its shell in `.objectives.shell`), depending on
+no module and none on it but `app`'s tests (for ArchUnit). Pure value types:
+`ItemPath` (`backlog/<slug>.md`, slug `[a-z0-9]+(-[a-z0-9]+)*`, never README); `Status` (the seven words);
+`FrontMatter(status, priority?, stream?, dependsOn, doctrine?)`; `Numbered(n, text)`; `Field` sealed `None(why)` |
+`Rows(header, rows)`, `Row(signal, readFrom, expect, window, revertWhen)`; `Proof(n, proven, text)`;
+`Question(n, text, returnsTo?, answer?)`, `ReturnsTo {TRIAGE, DESIGN, BUILD}`; `Pointer(kind LINK|PATH|STREAM|COMMIT,
+target, section)`; `Item(front, title, doneWhen, inTheField?, proven, questions, history, pointers, unread)` - a History
+entry a bullet, continuation lines joined, whitespace collapsed; `unread` what was there but not in the form.
+`ItemCodec.read(markdown)` reads only (sessions write Markdown), through CommonMark for Java with its tables extension, the front matter handed raw by its YAML
+front-matter extension to SnakeYAML, every scalar kept as text; it throws `ItemFormatException` only for no front matter, front matter that isn't YAML (in the YAML reader's
+words) or gives a key twice, or an unknown `status:`, every other
+deviation a line of `unread`. `ItemChange(onMain?, inChange?)` raw text; `Submission(message, trailerItems, items)`, the
+trailer values as git parses them (`git interpret-trailers --parse --no-divider`, trailer parsing's one home).
+`Missing(item?, rule, said)`, `Rule {TRAILER, EXISTS, FORM, DISPOSITION, DONE_WHEN, IN_THE_FIELD, PROVEN, HISTORY,
+QUESTIONS, STREAM, POINTER, HISTORY_PREFIX}`. No state, no clock.
+
+`Handoff.questions(Submission) -> List<Pointer>` (what the shell looks up: relative link targets, the `stream:` branch,
+each new History line's `from <sha>`), then `Handoff.missing(Submission, Set<Pointer> present) -> List<Missing>`, empty
+= fit. Disposition by the two statuses:
+
+| On main | In the change | Checked |
+|---|---|---|
+| any or absent | `in-progress` | the change's text in full |
+| any or absent | `landed` | in full; In the field must be rows |
+| not `landed`, In the field `none: why` or no In the field (older form) | deleted | nothing more |
+| not `landed`, field rows | deleted | `DISPOSITION`: `landed`, deleted at its verdict |
+| `landed` | deleted | nothing: accepted, its evidence the message's prose |
+| any | `needs-decision` | reduced: readable, a new History line, History a prefix, pointers, an open Question with `returns-to` |
+| any | `rework` | reduced, as above, no open Question needed |
+| any | `proposed`, `ready`, `blocked` | `DISPOSITION` |
+
+The rules are backlog/README.md's "Item format"; the rows are `ItemCodecTest` and `HandoffTest`.
+
+**`objective check <message file>`** (`objectives.shell.Objective`, from the stream's worktree): the trailers from git;
+main's text by `git fetch -q --refmap= origin refs/heads/main` into the worktree's own `FETCH_HEAD` and `git show
+FETCH_HEAD:<path>`; the change's text the working-tree file when `git ls-files --error-unmatch` knows it; the pointers
+by `ls-files`, `rev-parse --verify refs/heads/<stream>`, `cat-file -e <sha>^{commit}`. Each `Missing` a line; exit 0
+fit, 1 missing, 2 usage, 6 the check itself failed. Writes nothing, no lock. Installed as landing is:
+`tools/ops/install-objectives.sh` builds `objectives` at origin/main offline in a temporary worktree, copies the shaded
+jar to `objectives-<sha>.jar` in the objectives state directory, writes `objective.args` naming it (through a temp file moved into
+place), prunes older jars; `--dry-run`, `OBJECTIVE_STATE`.
+
+**`commit.sh`**: a message with a line `^Backlog-Item:` (the raw line, so a misplaced trailer still reaches H2) runs
+`java @objective.args check` before `land.sh`: 0 goes on, 1 is commit.sh's exit 7 with nothing committed or queued,
+anything else 6; not installed is 6. A message with no such line is unchanged. `--detach` with no `Backlog-Item:` is
+usage, 2. The check sits in `commit.sh` only; the integrator bounces for it once the form has settled.
+
+**`land --detach`** (3a): `LandArgs.parse` (`m.txt`, `--timeout <m>`, `--detach` in either order; `--detach` with
+`--timeout`, a bad timeout, no file, two files: usage). Detached: queue, leave the waiter's mark unlocked
+(`WaiterMark.leave`), one poke, exit 0 after `queued <id>` and `detached: landing state <id>`; a halted queue says so,
+still 0; this worktree's last entry unsettled is 5 with nothing committed. The branch stays at its source. The audit's
+"waiter gone" note is how a detached failure is seen until the dispatcher. `commit.sh` skips its landed report on
+`--detach`.
+
+**`state --json [<id>]`** (3b): `Failed`, `Bounced`, `Withdrawn` gain `items` (the request's `Backlog-Item` values, read
+before `deleteRefs`), `@JsonInclude(NON_EMPTY)` so every line written before reads back character for character; a
+format change, never rolled back past. `EntryView(id, submitted, state, detail?, named, culprit?, candidate?, builtOn?,
+items)`, `Charge(batch, candidate, failing, reproduce)`, `QueueView(version 1, at, main, halted?, entries)` written by
+Jackson through fixed DTOs. Items from `refs/queue/<id>` while queued or verifying, main's commit once landed, the
+settle record after. The window: every unsettled entry and every one submitted within `Triage.KEEP_FAILED`.
+`BatchView.reproduction` is the one home of the reproduce line and failing classes, read by the text view and the JSON.
+Rows V1-V15: queued; verifying with its base and candidate; landed; a batch of 3 with the middle charged (culprit
+whole, the others queued); a batch of one red naming no class (`VERIFY_SCOPE=build`); failed at the cap, no culprit;
+bounced conflict with `named` and `builtOn` the last `SeenMain`; bounced malformed, no items; withdrawn; a flake
+re-formed, no culprit; a settle record written before the change, no items; settled 15 days ago, absent; queued 15 days
+ago unsettled, present; a halt; two trailers in order. `state --json` reads the journal without the lock, as `state
+<id>` does: a half-written last line is a row. Stdout is JSON only; an error goes to stderr, 6.
+
+Risks: a stale branch's `commit.sh`, or a message without the trailer, is not checked; the installed objectives jar
+can go stale silently (`commit.sh` notes it, comparing it with `git log -1 origin/main -- objectives`); items already
+on main fail the next time a commit names them (no grandfathering).
 
 ### Commits
 | # | Commit | Size |
 |---|---|---|
-| 1-2 | The item's codec and `Handoff.missing`; `commit.sh` runs the check on a `Backlog-Item:` message | ~470 + tests |
+| 1-2 | `commit.sh` checks a `Backlog-Item:` message's items (shrunk); the full check held | ~70 + tests |
 | 3 | `landing`: `land --detach`, `state --json` with each entry's `Backlog-Item:` | ~150, with or after batching |
 | 4-5 | The dispatcher's rows, pure, then its shell in shadow: briefs and a digest, no session | ~700 |
 | 6 | `Observation.due`: which landed items step 8 reads, and their windows | ~100 |
@@ -163,3 +272,5 @@ can't do).
   the full check held on `held/objective-check-full`, the check cut to `commit.sh`'s one rule, `--detach` first.
 - 2026-11-29 commit 3a (`land --detach`) submission 1, reviewed (round 1: 9 findings, 5 fixed, 1 to the check's commit).
 - 2026-11-29 commit 3a bounced (CONFLICT, `tools/ops/commit.sh`: main moved its report to `due.sh`); rebased, submitted again.
+- 2026-11-29 commit 3a landed f70441d5; the queue reinstalled as landing-f70441d5.jar, every question yes.
+- 2026-11-29 commit 1-2 shrunk (`commit.sh` checks the items a message names) submission 1, reviewed.

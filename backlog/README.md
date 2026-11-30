@@ -48,6 +48,8 @@ Design sketch, the design itself when there is one (docs/conventions.md, "Docs")
   accepted. Appended only.
 ```
 
+- A landing naming an item has its front matter checked by `commit.sh`: a `status:` of the lifecycle and, while
+  in-progress, a `stream:` (docs/conventions.md, "Landing a change").
 - `ready` means the design is settled enough to start; `proposed` still needs thinking.
   `needs-decision` names the decision in Notes or Questions - it's the user's call, not an agent's.
 - In the field, Proven, Questions and History are written when an item is taken up (the Lifecycle below); an item
