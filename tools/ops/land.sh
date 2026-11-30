@@ -4,7 +4,7 @@
 # landing's own table. The tool is started on landing.args, the Java argument file that names the installed jar - its
 # one home - so this file never changes at an install: sh reads a running script as it goes. A tool not installed, or a
 # java that does not start, is 6 - landing itself failed - never 1, which is an entry's FAILED.
-# Usage: land.sh <message file> [--timeout <minutes>]
+# Usage: land.sh <message file> [--timeout <minutes> | --detach]
 ARGS="${LANDING_ARGS:-C:/mc-state/landing/landing.args}"
 JAVA="${LANDING_JAVA:-java}"
 if [ ! -f "$ARGS" ]; then

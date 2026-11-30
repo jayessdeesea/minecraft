@@ -233,6 +233,20 @@ class TriageShellTest {
         assertEquals(1, noted.lines().filter(l -> l.contains("waiter gone")).count(), noted);
     }
 
+    /** A culprit queued by a detached land, its mark left unlocked, is noted: its waiter is gone. */
+    @Test
+    void aDetachedCulpritIsNotedWaiterGone() {
+        ScratchRepo s = world(dir, 812, 1);
+        s.write(s.a.resolve("nobuild"), "\n");
+        s.git(s.a).ok("add", "-A");
+        assertEquals(0, s.land(s.a, "A breaks the build, detached", Poke.NONE, "--detach"), s.printed());
+        String a = s.lastQueued();
+        assertEquals(0, s.integrate(), s.printed());
+        assertEquals(a, all(s, JournalRecord.Failed.class).getFirst().id().value());
+        String noted = audit(s);
+        assertTrue(noted.contains(" waiter gone: " + a + " charged in batch "), noted);
+    }
+
     /** The failed ref is kept to 14 days from its Failed and pruned by the first integrator run past them. */
     @Test
     void aFailedRefIsPrunedPastFourteenDays() {

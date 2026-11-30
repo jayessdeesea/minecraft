@@ -206,6 +206,34 @@ class ReviewRowsTest {
         assertTrue(s.printed().contains("landing was reinstalled (landing-b.jar)"), s.printed());
     }
 
+    /**
+     * 3a: a detached land meeting a line it cannot read after its poke: landing.args naming another jar, a reinstall -
+     * queued, said with no "land again", 0; naming its own jar, a fault - "queued" said before the 6.
+     */
+    @ParameterizedTest
+    @CsvSource({"landing-b.jar, 0", "landing-a.jar, 6"})
+    void aDetachedLandMeetingALineItCannotRead(String named, int exit) throws IOException {
+        ScratchRepo s = new ScratchRepo(dir, 41);
+        s.ownJar = Optional.of(s.state.resolve("landing-a.jar"));
+        s.write(s.ownJar.get(), "");
+        Files.writeString(s.state.resolve("landing.args"), "-jar \"" + ScratchRepo.slash(s.state.resolve(named)) + "\"\n");
+        s.write(s.a.resolve("x"), "1\nF\n3\n");
+        Poke unreadable = () -> {
+            try {
+                Files.writeString(s.state.resolve("journal.jsonl"), "garbage\n", StandardOpenOption.APPEND);
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        };
+        assertEquals(exit, s.land(s.a, "A edits x", unreadable, "--detach"), s.printed());
+        String id = s.lastQueued();
+        assertEquals(List.of("refs/queue/" + id), s.requestRefs(), "the entry queued");
+        if (exit == 0) {
+            assertTrue(s.printed().contains(id + " is queued; landing was reinstalled"), s.printed());
+            assertFalse(s.printed().contains("land again"), s.printed());
+        }
+    }
+
     /** F8: the last submission landed, and HEAD no longer holds its source: sent back before any squash. */
     @Test
     void aLandedSourceGoneFromHeadIsSentBack() {

@@ -37,7 +37,10 @@ import java.util.random.RandomGenerator;
  * last submission is kept in its worktree's git-dir as {@code landing.json}. A stream has one landing in flight: while
  * the last submission is unsettled, {@code land} takes up waiting on it again, squashing nothing - new commits wait for
  * the land after it. A journal line it cannot read, met while landing.args names another jar than its own, is landing
- * reinstalled under the wait ({@link Reinstall}): 5, land again, its entry still queued and nothing touched.
+ * reinstalled under the wait ({@link Reinstall}): 5, land again, its entry still queued and nothing touched. Detached,
+ * step 4 ends at the poke and 0, the mark left for the audit ({@link #detached}), a halted queue said and still 0; it
+ * never moves the branch to the landed commit (step 2 still replays an earlier landed submission, as any land does).
+ * Detached while the last submission is unsettled, it waits on nothing: 5, nothing committed, a halt said.
  */
 public final class Submitter {
 
@@ -93,8 +96,11 @@ public final class Submitter {
         this.args = args;
     }
 
-    /** Submits, pokes and waits, up to {@code timeout} if given: the exit of {@link ExitCode}. */
-    public int land(Path messageFile, Optional<Duration> timeout) {
+    /**
+     * Submits, pokes and waits, up to {@code timeout} if given: the exit of {@link ExitCode}. {@code detach}, it waits
+     * for nothing: 0 once queued, and 5 with nothing committed while this worktree's last submission is unsettled.
+     */
+    public int land(Path messageFile, Optional<Duration> timeout, boolean detach) {
         String message;
         try {
             message = Files.readString(messageFile, StandardCharsets.UTF_8);
@@ -123,6 +129,11 @@ public final class Submitter {
                     return ExitCode.LAND_AGAIN;
                 }
                 if (!Entries.state(inFlight, records.get(), landings).settled()) {
+                    if (detach) {
+                        out.println(inFlight + " still in flight: nothing new queued");
+                        sayHalt(records.get());
+                        return ExitCode.LAND_AGAIN;
+                    }
                     out.println("waiting again on " + inFlight + ", still in flight; new commits wait for the next land");
                     return marked(inFlight, Sha.parse(last.get().source()), timeout);
                 }
@@ -143,7 +154,24 @@ public final class Submitter {
         }
         EntryId id = queue(message, head, base);
         out.println("queued " + id);
-        return marked(id, head, timeout);
+        return detach ? detached(id) : marked(id, head, timeout);
+    }
+
+    /**
+     * A detached submission: its mark made and left unlocked - a waiter gone, so the audit notes a charge no one heard -
+     * one poke, a halt said, and 0: queued is all it answers. A line it cannot read under a reinstall is said as queued,
+     * with no land again; one that is a fault is the 6 it is, its {@code queued} already said.
+     */
+    private int detached(EntryId id) {
+        marks.leave(id);
+        poke.poke();
+        records(id, Optional.of(id + " is queued; landing was reinstalled")).ifPresent(this::sayHalt);
+        out.println("detached: landing state " + id);
+        return ExitCode.OK;
+    }
+
+    private void sayHalt(List<JournalRecord> records) {
+        Integrator.halted(records).ifPresent(h -> out.println("the queue is halted: " + h.reason()));
     }
 
     /**
@@ -290,6 +318,11 @@ public final class Submitter {
      * its own is a reinstall under the wait - said, and none, the caller's 5; else the fault it is, thrown, 6.
      */
     private Optional<List<JournalRecord>> records(EntryId id) {
+        return records(id, Optional.empty());
+    }
+
+    /** As {@link #records(EntryId)}, a reinstall said as {@code reinstalled} where given, else as a waiter's 5. */
+    private Optional<List<JournalRecord>> records(EntryId id, Optional<String> reinstalled) {
         try {
             return Optional.of(journal.read());
         } catch (JournalFormatException e) {
@@ -298,7 +331,7 @@ public final class Submitter {
             if (answer.exit() != ExitCode.LAND_AGAIN) {
                 throw e;
             }
-            out.println(answer.said());
+            out.println(reinstalled.orElse(answer.said()));
             return Optional.empty();
         }
     }

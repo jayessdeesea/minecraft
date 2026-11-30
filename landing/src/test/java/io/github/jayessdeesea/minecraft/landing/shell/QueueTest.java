@@ -254,6 +254,101 @@ class QueueTest {
         assertEquals(Optional.of("k\n"), s.onMain("k"));
     }
 
+    /** Whether {@code id}'s waiter's mark is there and no waiter holds it. */
+    private static boolean markGone(ScratchRepo s, String id) {
+        WaiterMark marks = new WaiterMark(s.config().waiters(), System.out);
+        return marks.gone(io.github.jayessdeesea.minecraft.landing.EntryId.parse(id));
+    }
+
+    /**
+     * 3a: a detached land queues, pokes once and exits 0 at once, its mark there and unlocked and its branch at its
+     * source; the integrator lands it; the next land from the worktree replays onto the landed commit, as today.
+     */
+    @Test
+    void aDetachedLandQueuesAndReturnsAtOnce() {
+        ScratchRepo s = new ScratchRepo(dir, 31);
+        AtomicInteger pokes = new AtomicInteger();
+        s.write(s.a.resolve("d"), "d\n");
+        s.git(s.a).ok("add", "d");
+        assertEquals(0, s.land(s.a, "A adds d", pokes::incrementAndGet, "--detach"), s.printed());
+        String id = s.lastQueued();
+        assertTrue(s.printed().contains("detached: landing state " + id), s.printed());
+        assertEquals(1, pokes.get());
+        assertEquals(List.of("refs/queue/" + id), s.requestRefs());
+        assertTrue(markGone(s, id), "the mark made and unlocked");
+        Sha source = s.git(s.a).resolve("HEAD").orElseThrow();
+        assertEquals(List.of("A adds d"), s.git(s.a).ok("log", "-1", "--format=%s").lines().toList());
+        assertEquals(0, s.integrate(), s.printed());
+        assertEquals(0, s.run(s.a, Poke.NONE, "state", id), s.printed());
+        assertEquals(Optional.of("d\n"), s.onMain("d"));
+        assertEquals(source, s.git(s.a).resolve("HEAD").orElseThrow(), "the branch left at its source");
+        s.write(s.a.resolve("e"), "e\n");
+        s.git(s.a).ok("add", "e");
+        assertEquals(0, s.land(s.a, "A adds e", s.inline()), s.printed());
+        assertTrue(s.printed().contains("replayed onto the landed"), s.printed());
+        assertEquals(Optional.of("e\n"), s.onMain("e"));
+        assertEquals(List.of("A adds e", "A adds d", "init"), s.subjects());
+        assertEquals(0, s.audit(), s.printed());
+    }
+
+    /** 3a: a land after a detached one still in flight waits on it again, as today, and hears it land. */
+    @Test
+    void aLandAfterADetachedOneWaitsOnItAgain() {
+        ScratchRepo s = new ScratchRepo(dir, 32);
+        s.write(s.a.resolve("d"), "d\n");
+        s.git(s.a).ok("add", "d");
+        assertEquals(0, s.land(s.a, "A adds d", Poke.NONE, "--detach"), s.printed());
+        String id = s.lastQueued();
+        assertEquals(0, s.land(s.a, "A adds d", s.inline()), s.printed());
+        assertTrue(s.printed().contains("waiting again on " + id), s.printed());
+        assertEquals(Optional.of("d\n"), s.onMain("d"));
+        assertFalse(markGone(s, id), "heard, the mark deleted");
+        assertEquals(s.mainTip(), s.git(s.a).resolve("HEAD").orElseThrow());
+    }
+
+    /** 3a: detached while this worktree's last entry is in flight is 5, nothing committed and nothing queued. */
+    @Test
+    void aDetachedLandWhileInFlightIsFive() {
+        ScratchRepo s = new ScratchRepo(dir, 33);
+        s.write(s.a.resolve("d"), "d\n");
+        s.git(s.a).ok("add", "d");
+        assertEquals(0, s.land(s.a, "A adds d", Poke.NONE, "--detach"), s.printed());
+        String id = s.lastQueued();
+        Sha head = s.git(s.a).resolve("HEAD").orElseThrow();
+        s.write(s.a.resolve("d"), "d2\n");
+        AtomicInteger pokes = new AtomicInteger();
+        assertEquals(5, s.land(s.a, "A edits d", pokes::incrementAndGet, "--detach"), s.printed());
+        assertTrue(s.printed().contains(id + " still in flight: nothing new queued"), s.printed());
+        assertEquals(0, pokes.get());
+        assertEquals(head, s.git(s.a).resolve("HEAD").orElseThrow(), "nothing committed");
+        assertEquals(" M d", s.git(s.a).ok("status", "--porcelain", "--untracked-files=no").stripTrailing());
+        assertEquals(List.of("refs/queue/" + id), s.requestRefs());
+    }
+
+    /** 3a: detached onto a halted queue: queued, the halt said, still 0; again while it is in flight, 5, the halt said. */
+    @Test
+    void aDetachedLandOnAHaltedQueueSaysSoAndIsZero() {
+        ScratchRepo s = new ScratchRepo(dir, 34);
+        s.poll = Duration.ofMinutes(1);
+        s.write(s.origin.resolve("hooks/pre-receive"), "#!/bin/sh\nexit 1\n");
+        s.write(s.a.resolve("u"), "u\n");
+        s.git(s.a).ok("add", "u");
+        assertEquals(4, s.land(s.a, "A adds u", s.inline()), s.printed());
+        s.write(s.b.resolve("v"), "v\n");
+        s.git(s.b).ok("add", "v");
+        assertEquals(0, s.land(s.b, "B adds v", Poke.NONE, "--detach"), s.printed());
+        String id = s.lastQueued();
+        assertTrue(s.printed().contains("the queue is halted: "), s.printed());
+        assertTrue(s.printed().contains("detached: landing state " + id), s.printed());
+        assertTrue(s.requestRefs().contains("refs/queue/" + id), s.printed());
+        s.write(s.b.resolve("v"), "v2\n");
+        int before = s.printed().length();
+        assertEquals(5, s.land(s.b, "B edits v", Poke.NONE, "--detach"), s.printed());
+        String again = s.printed().substring(before);
+        assertTrue(again.contains(id + " still in flight: nothing new queued"), again);
+        assertTrue(again.contains("the queue is halted: "), again);
+    }
+
     /** A withdrawn entry is settled by the integrator, its refs gone; its waiter exits 3. */
     @Test
     void aWithdrawnEntryIsSettled() {

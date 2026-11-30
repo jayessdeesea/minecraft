@@ -167,7 +167,8 @@ files first - squashes all the branch has that main has not into one commit unde
 The integrator - whoever holds the kernel's lock on `integrator.lock`, started by the scheduled task `mc-landing` and
 no session's child - builds that change on main as main then is, verifies the result with the whole suite
 (`tools/ops/verify.sh`) in a worktree of its own, and pushes the commit it verified, nothing read back. Landed, the
-branch is moved to the landed commit.
+branch is moved to the landed commit. `[--detach]` queues and returns at once, 0 once queued, with `landing state <id>`
+to read it by; it never moves the branch to the landed commit.
 
 A batch stacks its members, each its own commit with its own `Landing-Id`, on the one before it, the first on main; only
 its tip is verified with the whole suite, and a pass lands them all, main linear. A member clean on main but in conflict
@@ -189,7 +190,7 @@ probes, so one formed under either setting of `batch.confirm` is taken up under 
 alone, as before batches, but for the confirm: a red that stands, or names no class, is charged at once - at once with
 no confirm when it went alone - and its tries and strikes fold as they always did. One left open past its whole red is
 taken up in its confirm; any other left open is formed again, a new attempt. A worktree has one landing in flight: `land` run again while it is unsettled
-waits on it again, and what was changed meanwhile is the next landing's. After a landing a branch is brought up by
+waits on it again - a detached one answers 5 instead - and what was changed meanwhile is the next landing's. After a landing a branch is brought up by
 rebase only, never a merge.
 
 A change for a backlog item names it in its message, a trailer a line in the message's last paragraph with its other
@@ -216,12 +217,12 @@ on the task's log, naming the modules over their own; it ends nothing.
 
 | Exit | The answer | Then |
 |---|---|---|
-| 0 | Landed, and nothing more in the worktree | The branch is the landed commit. |
+| 0 | Landed, and nothing more in the worktree; or detached, queued | The branch is the landed commit; detached, it is at its source - read the entry by `landing state <id>`. |
 | 1 | Failed: the verify failed - red again on a rerun of its failing classes, or with no rerun: none named, the entry gone alone, or `batch.confirm=false`; in a batch, it is the culprit - stalled or ran past its cap twice, main moved under its push three times, or five attempts had no outcome | The commit stays where it is - nothing is taken back. Fix and land again. |
 | 2 | Usage, or nothing to land: the change is main's already | |
 | 3 | Bounced or withdrawn: it conflicts with main (the files named), carries a change that landed since its base, holds a merge commit, has a message with a `Landing-Id` already in it, or is malformed; or the replay onto its last landed change could not be made | Rebase onto `origin/main`, land again. |
-| 4 | Halted: the queue attempts nothing; the entry stays queued | The operator's to resume. |
-| 5 | Land again: still queued at `--timeout`, landed with more in the worktree since, or landing was reinstalled under the wait | Run it again. |
+| 4 | Halted: the queue attempts nothing; the entry stays queued (a detached `land` onto a halted queue is 0, the halt said) | The operator's to resume. |
+| 5 | Land again: still queued at `--timeout`, landed with more in the worktree since, landing was reinstalled under the wait, or detached while this worktree's last submission is unsettled (nothing committed) | Run it again. |
 | 6 | Landing itself failed - not installed, a fetch, anything thrown; the entry, if any, may still be queued | `landing state <id>`. Never read as 1. |
 
 The table is `landing.ExitCode`'s. An entry is charged only for its own faults; the integrator's - three running, a
@@ -240,7 +241,9 @@ its waiter waits on.
   <at> waiter gone: <id> charged in batch <b>, landing state <id>` for a culprit no `land` heard charged - killed, ended
   by its timeout, or queued with none. A waiting `land` marks its entry as `waiters/<id>` beside the journal, made at
   the queueing, locked while it waits and deleted once it has said how the entry settled; a mark there and unlocked is a
-  waiter gone. A submitter from before the mark makes none, so its culprits are not noted.
+  waiter gone. A detached `land` leaves its mark unlocked, so a culprit it queued that is charged is noted; a detached
+  entry's bounce or failure otherwise shows only in `landing state <id>` (until the dispatcher). A submitter from before
+  the mark makes none, so its culprits are not noted.
 - `landing state <id>` - an entry's state, as a waiter's exit, and where its verify is: the line a waiter says (a member
   of a batch of more than one names the batch and its place in it), then each fault journaled about the entry or about
   a batch of it that names no entry; then each batch the entry was in, oldest first - its members and what became of

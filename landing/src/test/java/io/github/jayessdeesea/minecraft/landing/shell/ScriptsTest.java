@@ -377,6 +377,18 @@ class ScriptsTest {
         assertEquals(List.of("m.txt --timeout 1"), calls());
     }
 
+    /** Detached, land's 0 is queued, not landed: passed through, and no count or report follows it. */
+    @Test
+    void commitShSaysNoCountAfterADetachedLand() throws IOException, InterruptedException {
+        repoOf(8);
+        Ran ran = commitSh("0", Map.of(), "m.txt", "--detach");
+        assertEquals(0, ran.exit(), ran.out());
+        assertEquals(List.of("m.txt --detach"), calls());
+        assertFalse(ran.out().lines().anyMatch(l -> l.strip().equals("8")), ran.out());
+        assertFalse(ran.out().contains("is due"), ran.out());
+        assertFalse(ran.out().contains("the slowest tests"), ran.out());
+    }
+
     /** VERIFY_WORKTREE is said to be unread, and the landing goes on. */
     @Test
     void commitShSaysVerifyWorktreeIsNotRead() throws IOException, InterruptedException {

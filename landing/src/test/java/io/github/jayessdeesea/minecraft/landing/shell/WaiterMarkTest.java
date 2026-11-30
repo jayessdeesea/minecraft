@@ -56,6 +56,20 @@ class WaiterMarkTest {
         assertTrue(marks.gone(id), "a waiter gone unheard");
     }
 
+    /** A mark left by a land that queues with no waiter is there and unlocked: gone; a later waiter takes it. */
+    @Test
+    void aMarkLeftIsAWaiterGoneUntilAWaiterHoldsIt() {
+        WaiterMark marks = new WaiterMark(dir.resolve("waiters"), out);
+        marks.leave(id);
+        assertTrue(marks.gone(id), "left unlocked");
+        WaiterMark.Held mark = marks.hold(id, d -> {
+        });
+        assertFalse(marks.gone(id), "a waiter holds it");
+        mark.done(true);
+        assertFalse(marks.gone(id), "heard, deleted");
+        assertEquals("", printed.toString(StandardCharsets.UTF_8));
+    }
+
     /** A lock never let go: the waiter goes on unmarked, and says so. */
     @Test
     void aLockNeverLetGoIsSaid() throws IOException {

@@ -30,7 +30,8 @@ import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
 
 /**
- * The {@code landing} tool: {@code land <message file> [--timeout <minutes>]} (or {@code submit}), {@code integrate},
+ * The {@code landing} tool: {@code land <message file> [--timeout <minutes> | --detach]} (or {@code submit};
+ * {@code --detach} queues and returns at once, 0 once queued), {@code integrate},
  * {@code state <id>}, {@code audit}, {@code withdraw <id>}, {@code resume <reason>}, {@code may-push <sha> <remote-sha>},
  * {@code adopt <sha> <reason>} and {@code cutover <sha>}. Exits as {@link ExitCode} says: 2 for arguments it cannot
  * read, 6 when landing itself failed - never 1, which is an entry's FAILED. Whatever writes the journal takes the lock
@@ -233,8 +234,9 @@ public final class Landing {
     }
 
     private int usage() {
-        out.println("usage: landing land <message file> [--timeout <minutes>] | integrate | state <id> | audit | install ..."
-                + " | withdraw <id> | resume <reason> | may-push <sha> <remote-sha> | adopt <sha> <reason> | cutover <sha>");
+        out.println("usage: landing land <message file> [--timeout <minutes> | --detach] | integrate | state <id> | audit"
+                + " | install ... | withdraw <id> | resume <reason> | may-push <sha> <remote-sha> | adopt <sha> <reason>"
+                + " | cutover <sha>");
         return ExitCode.USAGE;
     }
 
@@ -249,13 +251,9 @@ public final class Landing {
     }
 
     private IntSupplier land(List<String> rest) {
-        if (rest.size() != 1 && !(rest.size() == 3 && rest.get(1).equals("--timeout"))) {
-            return this::usage;
-        }
-        Optional<Duration> timeout = rest.size() == 3 ? Optional.of(Duration.ofMinutes(Long.parseLong(rest.get(2))))
-                : Optional.empty();
-        Path message = cwd.resolve(rest.getFirst());
-        return () -> submitter(new Git(cwd, tool)).land(message, timeout);
+        LandArgs parsed = LandArgs.parse(rest);
+        Path message = cwd.resolve(parsed.message());
+        return () -> submitter(new Git(cwd, tool)).land(message, parsed.timeout(), parsed.detach());
     }
 
     /** What reads main through {@code git}: an absent read waits the poll, through this tool's sleeper, and is read again. */

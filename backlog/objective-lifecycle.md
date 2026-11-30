@@ -1,6 +1,7 @@
 ---
-status: ready
+status: in-progress
 priority: P1
+stream: claude/recursing-solomon-408615
 ---
 
 # A backlog item carries its work from agreement to the field, across sessions
@@ -150,3 +151,15 @@ The 3-hour, 12-hour, 48-hour and twice-the-window thresholds are guesses until a
 Commit 0, the form and the rules with triage started by hand, is on main (2026-11-28). Then the check once the form settles, and the dispatcher once a few
 failures have shown what a triage session needs (each part of a harness encodes an assumption about what the model
 can't do).
+
+## History
+- 2026-11-28 agreed; the form and the rules (commit 0) on main.
+- 2026-11-29 taken up by claude/recursing-solomon-408615 for commits 1-3; designed, the operator's decisions taken
+  (CommonMark; hand-backs allowed with a reduced check; `--detach` exits 0; its own installed jar; four landings).
+- 2026-11-29 commit 1 (the objectives module: codec and Handoff, pure) submission 1, from 4f2cbd9f
+- 2026-11-29 commit 1 back to design after review round 2 (hand-back History blocks unchecked, path patterns leaking
+  both ways); redesigned, the operator's decisions taken.
+- 2026-11-29 the full check's redesign reviewed (round 1): 14 findings; the operator's "Shrink it, detach first":
+  the full check held on `held/objective-check-full`, the check cut to `commit.sh`'s one rule, `--detach` first.
+- 2026-11-29 commit 3a (`land --detach`) submission 1, reviewed (round 1: 9 findings, 5 fixed, 1 to the check's commit).
+- 2026-11-29 commit 3a bounced (CONFLICT, `tools/ops/commit.sh`: main moved its report to `due.sh`); rebased, submitted again.

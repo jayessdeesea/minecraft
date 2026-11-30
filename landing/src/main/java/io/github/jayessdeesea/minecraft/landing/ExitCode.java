@@ -15,12 +15,13 @@ public final class ExitCode {
     public static final int HALTED = 4;
     /**
      * Not all landed, and nothing wrong: run {@code land} again - still queued at {@code --timeout}, landed with more
-     * in the worktree since its source, or landing was reinstalled under the wait.
+     * in the worktree since its source, landing was reinstalled under the wait, or a detached {@code land} while the
+     * worktree's last submission is unsettled, nothing committed.
      */
     public static final int LAND_AGAIN = 5;
     /** Landing itself failed: the entry, if any, may still be queued - ask {@code landing state <id>}. Never 1, FAILED. */
     public static final int LANDING_FAILED = 6;
-    /** A command other than a wait did what it was asked. */
+    /** A command other than a wait did what it was asked; a detached {@code land}, queued - onto a halt too, said. */
     public static final int OK = 0;
     /** A command other than a wait answered no: the audit found a violation, a push may not go. */
     public static final int REFUSED = 1;

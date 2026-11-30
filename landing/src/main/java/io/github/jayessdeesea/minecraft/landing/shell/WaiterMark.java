@@ -61,6 +61,19 @@ final class WaiterMark {
         return locked(id, file, channel, sleeper);
     }
 
+    /**
+     * The mark of {@code id} made, if it is not there, and left unlocked: a {@code land} that queues with no waiter. A
+     * mark not made is said, as {@link #hold}'s.
+     */
+    void leave(EntryId id) {
+        try {
+            Files.createDirectories(dir);
+            FileChannel.open(dir.resolve(id.value()), StandardOpenOption.CREATE, StandardOpenOption.WRITE).close();
+        } catch (IOException e) {
+            out.println("note: no waiter's mark for " + id + " (" + e + "): a charge it misses is not noted");
+        }
+    }
+
     /** {@code id}'s mark, open on {@code channel}, locked as {@link #hold} says. */
     Held locked(EntryId id, Path file, FileChannel channel, Sleeper sleeper) {
         Optional<FileLock> lock = Optional.empty();
