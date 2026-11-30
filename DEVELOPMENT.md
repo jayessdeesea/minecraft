@@ -444,7 +444,9 @@ head comment of each file is its own doc. `run` is a run's name (`runs.log`), `u
 | `unpaid` | `hours` | Who walked 40 blocks or more for 3 items or fewer, in which routine: how often, how far a trip, and the last one's start, farthest point, how far out and when? |
 
 **The watch's assertions** are queries of the same store under `tools/ops/telemetry/assert/` that return rows only
-when they fail - `page/death`, `page/fault`, `page/sink-stopped`, and `live`, the control - each given `run`,
+when they fail - the PAGEs `page/death`, `page/fault` and `page/sink-stopped`, the DIGs `dig/stuck`, `dig/churning`,
+`dig/idle-with-work-open`, `dig/task-overdue`, `dig/disconnect-repeat` and `dig/table-silent`, and `live`, the
+control - each given `run`,
 `started`, `since`, `at` and `soldiers` (the contract: `assert/README.md`), so one can be run by hand:
 `TELEMETRY_FORMAT=JSONEachRow telemetry.sh assert/page/death run=<run> "started=<UTC>" "since=<UTC>" "at=<UTC>"
 soldiers=<n>`, each time as `2026-11-29 10:00:00.000`. `AssertionFixturesTest` runs each against its fixtures in

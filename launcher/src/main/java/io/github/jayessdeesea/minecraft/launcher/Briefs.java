@@ -26,8 +26,8 @@ public final class Briefs {
         Set<Fingerprint> seenNow = seen.stream().map(Seen::print).collect(Collectors.toSet());
         List<String> kept = due.stream().filter(f -> !seenNow.contains(f.print())).flatMap(f -> f.rows().stream()).toList();
         lines.addAll(kept);
-        Instant from = Stream.concat(Stream.of(observed.control()), observed.answers().stream()).map(a -> window.since(a.assertion()))
-                .min(Comparator.naturalOrder()).orElse(window.from());
+        Instant from = Stream.concat(Stream.of(observed.control()), observed.answers().stream())
+                .map(a -> window.since(a.assertion(), a.severity())).min(Comparator.naturalOrder()).orElse(window.from());
         StringBuilder b = new StringBuilder();
         b.append(due.isEmpty() ? Severity.PAGE : due.getFirst().severity()).append(": the garrison watch's pass at ").append(observed.at())
                 .append(" found what follows in ").append(run.name()).append(" (commit ").append(run.commit()).append(", started ")

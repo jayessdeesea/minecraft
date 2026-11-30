@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpServer;
 import io.github.jayessdeesea.minecraft.launcher.Answer.Outcome;
 import io.github.jayessdeesea.minecraft.launcher.Codec;
 import io.github.jayessdeesea.minecraft.launcher.Finding;
+import io.github.jayessdeesea.minecraft.launcher.PassRecord;
 import io.github.jayessdeesea.minecraft.launcher.SessionRecord;
 import io.github.jayessdeesea.minecraft.launcher.SessionRecord.Ended;
 import io.github.jayessdeesea.minecraft.launcher.SessionRecord.Started;
@@ -74,6 +75,10 @@ class WatchPassTest {
     private final Map<String, Reply> store = new ConcurrentHashMap<>();
     /** The {@code since} each query was given, by its path less .sql. */
     private final Map<String, String> since = new ConcurrentHashMap<>();
+    /** The PAGE assertions under assert/page/, in order. */
+    private volatile List<String> pages = List.of("page/death", "page/fault", "page/sink-stopped");
+    /** The DIG assertions under assert/dig/, none until a row adds one. */
+    private volatile List<String> digs = List.of();
     private final Clock clock = new Clock();
     private final Codec codec = new Codec();
 
@@ -90,7 +95,7 @@ class WatchPassTest {
     private final Queries queries = new Queries() {
         @Override
         public List<String> names(Severity severity) {
-            return severity == Severity.PAGE ? List.of("page/death", "page/fault", "page/sink-stopped") : List.of();
+            return severity == Severity.PAGE ? pages : digs;
         }
 
         @Override
@@ -378,6 +383,51 @@ class WatchPassTest {
         later(Duration.ofMinutes(30));
         pass();
         assertEquals("2026-11-29 10:00:00.000", since.get("page/death"), "the pass after the store's down reads from the last read whole");
+    }
+
+    /** A dig/ query added after pass.json exists reads from the last whole set, not from pass.json's first {@code from}. */
+    @Test
+    void aDigAddedLaterReadsFromTheLastWholeSet() throws IOException {
+        pass();
+        later(Duration.ofMinutes(30));
+        pass();
+        digs = List.of("dig/stuck");
+        later(Duration.ofMinutes(210));
+        pass();
+        assertEquals("2026-11-29 10:00:00.000", since.get("dig/stuck"), "the whole set's last read, not the run's start");
+    }
+
+    /** With no whole set in pass.json, a dig/ query added later reads the whole set back, a page/ one from the last live read. */
+    @Test
+    void aDigAddedLaterWithNoWholeSetReadsTheWholeSetBack() throws IOException {
+        Files.createDirectories(places().watch());
+        Files.writeString(places().pass(), codec.pass(new PassRecord(Instant.parse("2026-11-28T10:00:00Z"),
+                Map.of("live", Instant.parse("2026-11-29T09:30:00Z")), "field2", null, "page")));
+        digs = List.of("dig/stuck");
+        pass();
+        assertEquals("2026-11-29 06:00:00.000", since.get("dig/stuck"));
+        assertEquals("2026-11-29 09:30:00.000", since.get("page/death"));
+    }
+
+    /**
+     * A page/ query added later, never asked on its first pass because the store stopped answering before it - the
+     * control answered, so its set's window moved on - reads its rows from then on the next pass.
+     */
+    @Test
+    void aPageAddedLaterThatTheStoreStoppedBeforeReadsItsRowsOnTheNextPass() throws IOException {
+        pass();
+        pages = List.of("page/death", "page/fault", "page/sink-stopped", "page/new");
+        timed.put("page/new", Map.of(AT.plus(Duration.ofMinutes(15)), FAULT));
+        store.put("page/death", new Reply(Outcome.NO_ANSWER, "", "no answer (exit 52): Empty reply from server"));
+        later(Duration.ofMinutes(30));
+        pass();
+        assertFalse(since.containsKey("page/new"), "the store stopped before it");
+        assertEquals(0, done(lastToken()));
+        store.remove("page/death");
+        later(Duration.ofMinutes(30));
+        pass();
+        assertEquals("2026-11-29 10:00:00.000", since.get("page/new"), "from its set's window when it was first meant to be asked");
+        assertEquals(1, finding("page/new").count());
     }
 
     // The findings, the cap and the lock across passes.

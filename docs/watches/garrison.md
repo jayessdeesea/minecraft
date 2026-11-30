@@ -3,9 +3,9 @@
 How an agent watches the running garrison toward goals the operator has set, pass after pass, with nobody at the
 keyboard (operator, 2026-11-23: watch over the runtime for consistent goals). A run is started by hand, with a prompt
 that names the goals and points here; this file is the standing procedure, the prompt only what's particular to the
-run. A run from the schedule reads the PAGE assertions, keeps what they find by fingerprint, and becomes a session -
-under the one cap - only for a finding new or doubled, which it reports ("A run from the schedule", below); where it's
-going - the whole set every four hours, sessions that build - is backlog/watches.md.
+run. A run from the schedule reads the PAGE assertions, and the whole set with the DIGs every four hours, keeps what
+they find by fingerprint, and becomes a session - under the one cap - only for a finding new or doubled, which it
+reports ("A run from the schedule", below); where it's going - sessions that build - is backlog/watches.md.
 
 ## What a run is given
 - **The goals**, each with what "met" looks like in the world or the registers - "the tree farm mission at chunk
@@ -148,11 +148,16 @@ takes over 30 s goes on with the tree it has, and the pass's line says so; a bui
 its first error.
 - **What it reads:** the build running (the last line of `C:/mc-state/garrison/runs.log`), `GET /status` - asked again
   45 s later before the garrison is called down - and, through `telemetry.sh`, the PAGE assertions of
-  `tools/ops/telemetry/assert/page/` (a death, a fault, the sink stopped) with `assert/live.sql`, the control. Their
-  contract is `tools/ops/telemetry/assert/README.md`. Each query reads to a minute ago from the end of the last window
-  the store answered it for, however long ago (its watermark in `C:/mc-state/garrison/watch/pass.json`), so a skipped
-  slot, a closed app, the store down or a query refused leaves no stretch unread and reads none twice; the first pass
-  reads from the last pass the passes log shows reading the whole store, within 7 days, else from the build's start.
+  `tools/ops/telemetry/assert/page/` (a death, a fault, the sink stopped) with `assert/live.sql`, the control, and once
+  4 hours have passed since the last whole set, the DIGs of `assert/dig/` too (a soldier stuck or churning, a squad
+  idle with work open, a task overdue, a soldier disconnected again, a table gone silent). Their contract is `tools/ops/telemetry/assert/README.md`. Each query reads to a minute ago from the end of the last window
+  the store answered it for, however long ago, or, never answered, from the `since` it was first asked with, or would
+  have been had the store not stopped (its watermark in `C:/mc-state/garrison/watch/pass.json`), so a skipped
+  slot, a closed app, the store down or a query refused leaves no stretch unread and reads none twice. A query with no
+  watermark yet - the first pass's, or one added later - reads the window its set last read, so its counts are on the
+  scale of the windows after it: a DIG from the last whole set, or, none run, 4 hours back but not before the first
+  pass's start; a PAGE from the last pass the control answered, else the first pass's start - the last pass the passes
+  log shows reading the whole store, within 7 days, else the build's start.
 - **Quiet** is proven, never assumed: `/status` answered with a soldier listed, every query answered, the control read
   status rows of the build running, and nothing found. A quiet run prints nothing and ends. A run whose build started
   under 3 minutes ago with no rows, no soldier or no answer from the garrison yet - a deploy in flight - is young: no
@@ -166,8 +171,10 @@ its first error.
   seen with. It is due when it is new, or its count has doubled since a session last dug it: a death, or a fault's first
   failure, is read by one answered pass of its query and paged when first due - held, it waits for the cap, never paged
   twice; a standing one - the garrison down, the sink stopped - again at each doubling. A PAGE unseen for 4 hours is
-  dropped, and new when it returns. A run whose findings are all dug and not doubled is known: a line, and it ends. A
-  quiet, known or held run still closes any session gone stale (below) in the ledger.
+  dropped, and a DIG absent from two answered passes of its query running - counted in answers, not hours, so a set
+  run late, a query refused or the store down drops nothing - each new when it returns. A run whose findings are all
+  dug and not doubled is known: a line, and it ends. A quiet, known or held run still closes any session gone
+  stale (below) in the ledger.
 - **The one cap and the session lock.** Due findings ask the one cap on sessions, shared with the dispatcher, whose
   ledger is `C:/mc-state/launcher/sessions.jsonl`: one session at a time - an open one is the lock - 29 minutes apart,
   eight in a rolling 24 hours, two of them kept for a PAGE, which skips the spacing but not the count. Held, the run

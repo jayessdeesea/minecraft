@@ -24,10 +24,11 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 
 /**
  * One pass of the garrison watch, from the schedule: reads the build running, the garrison and the store, decides
@@ -129,26 +130,28 @@ public final class WatchPass {
         }
 
         int listed = soldiers.orElse(0);
-        Function<String, Map<String, String>> params = name -> Map.of("run", run.name(), "started", Codec.storeTime(run.started()),
-                "since", Codec.storeTime(window.since(name)), "at", Codec.storeTime(at), "soldiers", String.valueOf(listed));
-        Reply live = queries.ask("live", params.apply("live"));
-        Answer control = new Answer("live", Severity.PAGE, live.outcome(), List.of(), live.outcome() == Outcome.ROWS ? live.body() : live.said());
+        BiFunction<String, Severity, Map<String, String>> params = (name, severity) -> Map.of("run", run.name(), "started",
+                Codec.storeTime(run.started()), "since", Codec.storeTime(window.since(name, severity)), "at", Codec.storeTime(at),
+                "soldiers", String.valueOf(listed));
+        Reply live = queries.ask(Watch.CONTROL, params.apply(Watch.CONTROL, Severity.PAGE));
+        Answer control = new Answer(Watch.CONTROL, Severity.PAGE, live.outcome(), List.of(),
+                live.outcome() == Outcome.ROWS ? live.body() : live.said());
         List<Answer> answers = new ArrayList<>();
-        if (control.outcome() != Outcome.NO_ANSWER) {
-            List<Severity> asked = window.fullSet() ? List.of(Severity.PAGE, Severity.DIG) : List.of(Severity.PAGE);
-            ask:
-            for (Severity severity : asked) {
-                for (String name : queries.names(severity)) {
-                    Answer answer = answer(name, severity, queries.ask(name, params.apply(name)));
-                    answers.add(answer);
-                    if (answer.outcome() == Outcome.NO_ANSWER) {
-                        break ask;
-                    }
+        Map<String, Severity> unasked = new LinkedHashMap<>();
+        boolean answering = control.outcome() != Outcome.NO_ANSWER;
+        for (Severity severity : window.fullSet() ? List.of(Severity.PAGE, Severity.DIG) : List.of(Severity.PAGE)) {
+            for (String name : queries.names(severity)) {
+                if (!answering) {
+                    unasked.put(name, severity);
+                    continue;
                 }
+                Answer answer = answer(name, severity, queries.ask(name, params.apply(name, severity)));
+                answers.add(answer);
+                answering = answer.outcome() != Outcome.NO_ANSWER;
             }
         }
         Optional<Long> statusRows = control.outcome() == Outcome.ROWS ? codec.statusRows(live.body()) : Optional.empty();
-        Observed observed = new Observed(at, run, soldiers, status.said(), control, statusRows, answers);
+        Observed observed = new Observed(at, run, soldiers, status.said(), control, statusRows, answers, unasked);
         Verdict verdict = Watch.decide(observed, window, lastPass, findings, ledger, setting);
 
         sessions.append(verdict.append());

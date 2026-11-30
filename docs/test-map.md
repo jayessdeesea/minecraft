@@ -16,7 +16,7 @@ reached through a dot (`Digger.Progress`) is the outer type's. A main class no r
 name in `AREAS` that names no class as stale.
 
 <!-- generated:totals -->
-376 test files: 347 test classes and 29 support classes; 65948 lines of tests against 72896 of main code, 527 main classes in 14 layers once each cycle is taken as one.
+376 test files: 347 test classes and 29 support classes; 66410 lines of tests against 72964 of main code, 527 main classes in 14 layers once each cycle is taken as one.
 <!-- /generated:totals -->
 
 ## The hierarchy
@@ -61,9 +61,9 @@ tiers above it, not on those below, except within a cycle and along the edges "T
 | Command | squad | 18 | 2500 | 20 | 4130 | 155 |
 | Command | platoon | 28 | 3241 | 21 | 4260 | 137 |
 | Command | model | 13 | 1736 | 5 | 976 | 46 |
-| Garrison shell | garrison-shell | 105 | 23102 | 82 | 11969 | 107 |
+| Garrison shell | garrison-shell | 105 | 23100 | 82 | 12187 | 107 |
 | Landing queue | landing | 84 | 8951 | 52 | 10412 | 51 |
-| Launcher | launcher | 30 | 1839 | 9 | 1887 | 8 |
+| Launcher | launcher | 30 | 1909 | 9 | 2131 | 8 |
 | Test harness | simulator | 0 | 0 | 4 | 196 | 0 |
 | Test harness | suite | 0 | 0 | 1 | 358 | 0 |
 <!-- /generated:tiers -->
@@ -170,9 +170,9 @@ it is a level reading one above its own.
 | Trades | 42 | 4 | 1 | 8 | - | - | - | 13149 |
 | The soldier | 12 | 1 | - | 1 | - | 1 | - | 3605 |
 | Command | 35 | - | 2 | 7 | - | 2 | - | 9366 |
-| Garrison shell | 73 | - | 2 | 1 | 1 | 5 | - | 11969 |
+| Garrison shell | 73 | - | 2 | 1 | 1 | 5 | - | 12187 |
 | Landing queue | 52 | - | - | - | - | - | - | 10412 |
-| Launcher | 9 | - | - | - | - | - | - | 1887 |
+| Launcher | 9 | - | - | - | - | - | - | 2131 |
 | Test harness | 1 | - | 3 | - | - | - | 1 | 554 |
 <!-- /generated:kinds -->
 
@@ -497,7 +497,7 @@ the server's rule its own way.
 | Test | Kind | Lines | Tests | Slow | Subject |
 |---|---|---|---|---|---|
 | [AfterActionReviewTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/AfterActionReviewTest.java) | unit/table | 76 | 2 |  | AfterActionReview |
-| [AssertionFixturesTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/AssertionFixturesTest.java) | unit/table | 377 | 4 |  | ? |
+| [AssertionFixturesTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/AssertionFixturesTest.java) | unit/table | 613 | 4 |  | ? |
 | [BedStringTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/BedStringTest.java) | unit/table | 41 | 3 |  | ? |
 | [BodyInTheWayTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/BodyInTheWayTest.java) | unit/table | 28 | 2 |  | ? |
 | [BuiltReviewsTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/BuiltReviewsTest.java) | unit/table | 63 | 2 |  | BuiltReviews |
@@ -553,7 +553,7 @@ the server's rule its own way.
 | [ScoreboardTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/ScoreboardTest.java) | unit/table | 66 | 4 |  | Scoreboard |
 | [SiteGeometryTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/SiteGeometryTest.java) | unit/table | 29 | 2 |  | SiteGeometry |
 | [SoldierErrandsTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/SoldierErrandsTest.java) | unit/table | 111 | 6 |  | SoldierErrands |
-| [SoldierRequestsTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/SoldierRequestsTest.java) | unit/table | 97 | 4 |  | SoldierRequests |
+| [SoldierRequestsTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/SoldierRequestsTest.java) | unit/table | 79 | 4 |  | SoldierRequests |
 | [SoldierStateTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/SoldierStateTest.java) | unit/table | 495 | 20 |  | SoldierState |
 | [SquadStateTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/SquadStateTest.java) | unit/table | 60 | 2 |  | SquadState |
 | [StockpileDrawTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/StockpileDrawTest.java) | unit/table | 67 | 5 |  | ? |
@@ -646,13 +646,13 @@ the server's rule its own way.
 |---|---|---|---|---|---|
 | [BriefsTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/BriefsTest.java) | unit/table | 154 | 14 |  | Briefs |
 | [CodecTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/CodecTest.java) | unit/table | 96 | 8 |  | Codec |
-| [FindingsTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/FindingsTest.java) | unit/table | 119 | 10 |  | Findings |
+| [FindingsTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/FindingsTest.java) | unit/table | 205 | 16 |  | Findings |
 | [LaunchShTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/shell/LaunchShTest.java) | unit/table | 211 | 8 | slow | - |
 | [MainTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/shell/MainTest.java) | unit/table | 73 | 4 |  | Main |
 | [SessionCapTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/SessionCapTest.java) | unit/table | 110 | 11 |  | SessionCap |
-| [TelemetryQueriesTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/shell/TelemetryQueriesTest.java) | unit/table | 108 | 4 |  | TelemetryQueries |
-| [WatchPassTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/shell/WatchPassTest.java) | unit/table | 617 | 35 |  | WatchPass |
-| [WatchTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/WatchTest.java) | unit/table | 399 | 33 |  | Watch |
+| [TelemetryQueriesTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/shell/TelemetryQueriesTest.java) | unit/table | 109 | 4 |  | TelemetryQueries |
+| [WatchPassTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/shell/WatchPassTest.java) | unit/table | 667 | 38 |  | WatchPass |
+| [WatchTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/WatchTest.java) | unit/table | 506 | 42 |  | Watch |
 
 ### Test harness
 

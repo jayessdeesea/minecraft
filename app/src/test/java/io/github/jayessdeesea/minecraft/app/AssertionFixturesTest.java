@@ -75,6 +75,11 @@ class AssertionFixturesTest {
             return new Params(run, when, since, at, soldiers);
         }
 
+        /** A DIG's window: {@code hours} from T0, the run started an hour before it. */
+        static Params hours(int hours) {
+            return new Params(RUN, T0.minus(Duration.ofHours(1)), T0, T0.plus(Duration.ofHours(hours)), 6);
+        }
+
         Map<String, String> values() {
             return Map.of("run", run, "started", STAMP.format(started), "since", STAMP.format(since), "at", STAMP.format(at),
                     "soldiers", String.valueOf(soldiers));
@@ -117,6 +122,58 @@ class AssertionFixturesTest {
         return new Row("status", Map.of("ts", STAMP.format(ts), "run", run, "unit", "Alice", "squad", "Alpha"));
     }
 
+    private static String json(Map<String, Object> detail) {
+        try {
+            return JSON.writeValueAsString(detail);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** A span of an activity of {@code kind}, of the run, from {@code from} to {@code ts}, of the spell begun {@code started}. */
+    private static Row activity(Instant ts, String unit, String squad, String kind, String activity, Instant started, Instant from, String next,
+                                int returned, Map<String, Object> detail) {
+        return new Row("activity", Map.ofEntries(Map.entry("ts", STAMP.format(ts)), Map.entry("run", RUN), Map.entry("unit", unit),
+                Map.entry("squad", squad), Map.entry("kind", kind), Map.entry("activity", activity), Map.entry("started", STAMP.format(started)),
+                Map.entry("from_ts", STAMP.format(from)), Map.entry("held_ms", Duration.between(from, ts).toMillis()), Map.entry("next", next),
+                Map.entry("returned", returned), Map.entry("detail", json(detail))));
+    }
+
+    private static Row still(Instant ts, String unit, String whose, Instant started, Instant from) {
+        return activity(ts, unit, unit.equals("Hal") ? "" : "Alpha", "still", whose, started, from, "", 0, Map.of());
+    }
+
+    /** A change of task, {@code from} to {@code to}, the span it closes 5 s long; {@code returned} 1 a return, the {@code lately}th in 5 min. */
+    private static Row change(Instant ts, String unit, String from, String to, int returned, int lately) {
+        return activity(ts, unit, "Alpha", "task", from, ts.minusSeconds(5), ts.minusSeconds(5), to, returned, Map.of("returns_lately", lately));
+    }
+
+    private static Row order(Instant ts, String run, String unit, String squad, String level, String event, String kind, String id) {
+        return new Row("order_event", Map.of("ts", STAMP.format(ts), "run", run, "unit", unit, "squad", squad, "level", level, "event", event,
+                "kind", kind, "order_id", id));
+    }
+
+    /** Alice's tasking {@code id} to mine, of Alpha's. */
+    private static Row tasking(Instant ts, String event, String id) {
+        return order(ts, RUN, "Alice", "Alpha", "tasking", event, "mine", id);
+    }
+
+    private static Row act(Instant ts, String run) {
+        return new Row("act", Map.of("ts", STAMP.format(ts), "run", run, "unit", "Alice", "squad", "Alpha", "kind", "dig"));
+    }
+
+    private static Row decision(Instant ts, String run) {
+        return new Row("decision", Map.of("ts", STAMP.format(ts), "run", run, "unit", "Alpha", "squad", "Alpha", "decider", "drill"));
+    }
+
+    private static Row disconnect(Instant ts, String run, String unit, String cause) {
+        return incident(ts, run, unit, "Alpha", "disconnect", "SocketException", cause, 0, Map.of());
+    }
+
+    private static Instant sec(long seconds) {
+        return T0.plusSeconds(seconds);
+    }
+
     private static Map<String, Object> found(String unit, String cause, int n) {
         return Map.of("f_unit", unit, "f_cause", cause, "n", n);
     }
@@ -135,6 +192,19 @@ class AssertionFixturesTest {
 
     private static final String BY_SKELETON = ARROW + " by " + SKELETON;
     private static final String STOPPED = "no rows from the build running";
+    private static final Params FOUR = Params.hours(4);
+    private static final Params TWO = Params.hours(2);
+    private static final Instant AT4 = FOUR.at();
+    /** The 4 h window after FOUR's. */
+    private static final Params NEXT = new Params(RUN, T0.minus(Duration.ofHours(1)), AT4, AT4.plus(Duration.ofHours(4)), 6);
+    private static final String UNDER = "under orders";
+    private static final String IDLE = "without work";
+    private static final String NO_TASK = "no task";
+    private static final String BETWEEN = "loop between tasks";
+    private static final String OPEN = "tasking mine open 30 min";
+    private static final String IDLE_HOUR = "without work 600 s an hour";
+    private static final String SILENT = "no rows while the build wrote status";
+    private static final Map<String, List<String>> ALICE = Map.of("soldiers", List.of("Alice"), "runs", List.of(RUN));
 
     private static final List<Case> CASES = List.of(
             // death: flagged
@@ -191,7 +261,173 @@ class AssertionFixturesTest {
             new Case("live-an-empty-table", "live", Params.USUAL, List.of(), List.of(Map.of("status_rows", 0))),
             new Case("live-counts-the-runs-rows-inside-5-minutes", "live", Params.USUAL,
                     List.of(status(ago(10), RUN), status(ago(299), RUN), status(ago(301), RUN), status(AT.plusMillis(1), RUN), status(ago(10), BEFORE)),
-                    List.of(Map.of("status_rows", 2, "last_ts", STAMP.format(ago(10))))));
+                    List.of(Map.of("status_rows", 2, "last_ts", STAMP.format(ago(10))))),
+            // stuck: flagged - counted once, in the window holding the span where the spell reached 600 s
+            new Case("stuck-600s-reached-at-a-spans-end", "dig/stuck", FOUR,
+                    List.of(still(sec(660), "Alice", UNDER, sec(120), sec(600)), still(sec(720), "Alice", UNDER, sec(120), sec(660)),
+                            still(sec(780), "Alice", UNDER, sec(120), sec(720))),
+                    List.of(Map.of("f_unit", "Alpha", "f_cause", "still: under orders", "n", 1, "first_ts", STAMP.format(sec(720)),
+                            "last_ts", STAMP.format(sec(720)), "evidence", ALICE))),
+            new Case("stuck-a-spell-begun-before-since-crossing-inside", "dig/stuck", FOUR,
+                    List.of(still(sec(0), "Alice", "in contact", sec(-500), sec(-60)), still(sec(120), "Alice", "in contact", sec(-500), sec(0))),
+                    List.of(found("Alpha", "still: in contact", 1))),
+            new Case("stuck-the-crossing-span-ending-at-at", "dig/stuck", FOUR,
+                    List.of(still(AT4, "Alice", "at work", AT4.minusSeconds(600), AT4.minusSeconds(60))), List.of(found("Alpha", "still: at work", 1))),
+            new Case("stuck-recovering-two-soldiers-and-one-with-no-squad", "dig/stuck", FOUR,
+                    List.of(activity(sec(700), "Alice", "Alpha", "task", "recovering", sec(0), sec(560), "", 0, Map.of()),
+                            activity(sec(700), "Bob", "Alpha", "task", "recovering", sec(0), sec(560), "", 0, Map.of()),
+                            still(sec(700), "Hal", UNDER, sec(0), sec(560))),
+                    List.of(found("Alpha", "task: recovering", 2, Map.of("soldiers", List.of("Alice", "Bob"), "runs", List.of(RUN))),
+                            found("Hal", "still: under orders", 1))),
+            new Case("stuck-600s-reached-without-work-counted-at-its-next-span", "dig/stuck", FOUR,
+                    List.of(still(sec(650), "Alice", IDLE, sec(0), sec(0)), still(sec(700), "Alice", UNDER, sec(0), sec(650))),
+                    List.of(Map.of("f_unit", "Alpha", "f_cause", "still: under orders", "n", 1, "first_ts", STAMP.format(sec(700)),
+                            "last_ts", STAMP.format(sec(700)), "evidence", ALICE))),
+            // stuck: passed
+            new Case("stuck-a-spell-counted-in-the-window-before", "dig/stuck",
+                    new Params(RUN, T0.minus(Duration.ofHours(1)), sec(700), sec(700).plus(Duration.ofHours(4)), 6),
+                    List.of(still(sec(650), "Alice", IDLE, sec(0), sec(0)), still(sec(700), "Alice", UNDER, sec(0), sec(650)),
+                            still(sec(760), "Alice", UNDER, sec(0), sec(700))), List.of()),
+            new Case("stuck-599s", "dig/stuck", FOUR,
+                    List.of(still(sec(660), "Alice", UNDER, sec(121), sec(600)), still(sec(720), "Alice", UNDER, sec(121), sec(660))), List.of()),
+            new Case("stuck-the-crossing-span-ending-at-since", "dig/stuck", FOUR,
+                    List.of(still(sec(0), "Alice", UNDER, sec(-600), sec(-60)), still(sec(60), "Alice", UNDER, sec(-600), sec(0))), List.of()),
+            new Case("stuck-without-work-900s", "dig/stuck", FOUR, List.of(still(sec(900), "Alice", IDLE, sec(0), sec(0))), List.of()),
+            new Case("stuck-a-negative-held-ms-span", "dig/stuck", FOUR, List.of(still(sec(650), "Alice", UNDER, sec(0), sec(700))), List.of()),
+            new Case("stuck-a-hands-spell-700s", "dig/stuck", FOUR,
+                    List.of(activity(sec(700), "Alice", "Alpha", "hands", "dig", sec(0), sec(0), "free", 0, Map.of())), List.of()),
+            new Case("stuck-a-task-700s-not-recovering", "dig/stuck", FOUR,
+                    List.of(activity(sec(700), "Alice", "Alpha", "task", "mine", sec(0), sec(0), "", 0, Map.of())), List.of()),
+            // churning: flagged - a return that is a soldier's eighth, or each eighth more, in 5 min
+            new Case("churning-the-8th-and-16th-of-7-8-9-16", "dig/churning", FOUR,
+                    List.of(change(in(10), "Alice", "mine", NO_TASK, 1, 7), change(in(11), "Alice", "mine", NO_TASK, 1, 8),
+                            change(in(12), "Alice", NO_TASK, "mine", 1, 9), change(in(13), "Alice", NO_TASK, "mine", 1, 16)),
+                    List.of(Map.of("f_unit", "Alpha", "f_cause", BETWEEN, "n", 2, "first_ts", STAMP.format(in(11)), "last_ts", STAMP.format(in(13)),
+                            "evidence", Map.of("pairs", List.of("mine <-> no task"), "soldiers", List.of("Alice"), "runs", List.of(RUN))))),
+            new Case("churning-two-pairs-in-one-squad-one-row", "dig/churning", FOUR,
+                    List.of(change(in(10), "Alice", "mine", NO_TASK, 1, 8), change(in(11), "Bob", NO_TASK, "farm", 1, 8)),
+                    List.of(found("Alpha", BETWEEN, 2, Map.of("pairs", List.of("farm <-> no task", "mine <-> no task"),
+                            "soldiers", List.of("Alice", "Bob"), "runs", List.of(RUN))))),
+            new Case("churning-with-fighting-a-row-of-its-own", "dig/churning", FOUR,
+                    List.of(change(in(10), "Alice", "fighting", NO_TASK, 1, 8), change(in(11), "Bob", "mine", NO_TASK, 1, 8)),
+                    List.of(found("Alpha", BETWEEN, 1), found("Alpha", "loop with fighting", 1,
+                            Map.of("pairs", List.of("fighting <-> no task"), "soldiers", List.of("Alice"), "runs", List.of(RUN))))),
+            // churning: passed
+            new Case("churning-the-7th", "dig/churning", FOUR, List.of(change(in(10), "Alice", "mine", NO_TASK, 1, 7)), List.of()),
+            new Case("churning-the-9th", "dig/churning", FOUR, List.of(change(in(10), "Alice", "mine", NO_TASK, 1, 9)), List.of()),
+            new Case("churning-8-lately-not-a-return", "dig/churning", FOUR, List.of(change(in(10), "Alice", "mine", NO_TASK, 0, 8)), List.of()),
+            new Case("churning-the-8th-at-since", "dig/churning", FOUR, List.of(change(T0, "Alice", "mine", NO_TASK, 1, 8)), List.of()),
+            new Case("churning-a-hands-row", "dig/churning", FOUR,
+                    List.of(activity(in(10), "Alice", "Alpha", "hands", "dig", in(9), in(9), "free", 1, Map.of("returns_lately", 8))), List.of()),
+            // task-overdue: flagged - anything stalled; a tasking open at 30 min, its run writing status after
+            new Case("overdue-a-stalled-tasking", "dig/task-overdue", FOUR, List.of(tasking(in(10), "stalled", "S-1")),
+                    List.of(found("Alpha", "tasking mine stalled", 1, Map.of("orders", List.of("S-1"), "units", List.of("Alice"), "runs", List.of(RUN))))),
+            new Case("overdue-a-stalled-task-its-kind-from-its-issue-2h-before-since", "dig/task-overdue", FOUR,
+                    List.of(order(T0.minus(Duration.ofHours(2)), RUN, "Bravo", "Bravo", "task", "issued", "farm", "T-3"),
+                            order(in(20), RUN, "Bravo", "Bravo", "task", "stalled", "", "T-3")),
+                    List.of(found("Bravo", "task farm stalled", 1))),
+            new Case("overdue-stalled-resumed-stalled-one-order", "dig/task-overdue", FOUR,
+                    List.of(tasking(in(10), "stalled", "S-1"), tasking(in(20), "resumed", "S-1"), tasking(in(30), "stalled", "S-1")),
+                    List.of(Map.of("f_unit", "Alpha", "f_cause", "tasking mine stalled", "n", 1, "first_ts", STAMP.format(in(10)),
+                            "last_ts", STAMP.format(in(30))))),
+            new Case("overdue-a-tasking-open-at-its-deadline", "dig/task-overdue", FOUR, List.of(tasking(in(10), "issued", "S-2"), status(in(41), RUN)),
+                    List.of(Map.of("f_unit", "Alpha", "f_cause", OPEN, "n", 1, "first_ts", STAMP.format(in(40)), "last_ts", STAMP.format(in(40)),
+                            "evidence", Map.of("orders", List.of("S-2"), "units", List.of("Alice"), "runs", List.of(RUN))))),
+            new Case("overdue-done-a-ms-past-the-deadline", "dig/task-overdue", FOUR,
+                    List.of(tasking(in(10), "issued", "S-2"), tasking(in(40).plusMillis(1), "done", "S-2"), status(in(50), RUN)),
+                    List.of(found("Alpha", OPEN, 1))),
+            // counted in the window holding its run's first status row at or after the deadline
+            new Case("overdue-its-deadline-1ms-before-its-runs-last-status", "dig/task-overdue", FOUR,
+                    List.of(tasking(in(10), "issued", "S-2"), status(in(40).plusMillis(1), RUN)), List.of(found("Alpha", OPEN, 1))),
+            new Case("overdue-its-deadline-at-at-flags-in-the-next-window", "dig/task-overdue", NEXT,
+                    List.of(tasking(AT4.minus(Duration.ofMinutes(30)), "issued", "S-2"), status(AT4.minusSeconds(5), RUN), status(AT4.plusSeconds(5), RUN)),
+                    List.of(Map.of("f_unit", "Alpha", "f_cause", OPEN, "n", 1, "first_ts", STAMP.format(AT4), "last_ts", STAMP.format(AT4)))),
+            new Case("overdue-its-deadline-at-since-its-runs-first-status-after-inside", "dig/task-overdue", FOUR,
+                    List.of(tasking(in(-30), "issued", "S-2"), status(sec(-5), RUN), status(in(10), RUN)), List.of(found("Alpha", OPEN, 1))),
+            // task-overdue: passed
+            new Case("overdue-done-at-the-deadline", "dig/task-overdue", FOUR,
+                    List.of(tasking(in(10), "issued", "S-2"), tasking(in(40), "done", "S-2"), status(in(50), RUN)), List.of()),
+            new Case("overdue-taken-off-before-the-deadline", "dig/task-overdue", FOUR,
+                    List.of(tasking(in(10), "issued", "S-2"), tasking(in(20), "taken_off", "S-2"), status(in(50), RUN)), List.of()),
+            new Case("overdue-its-runs-last-status-before-the-deadline", "dig/task-overdue", FOUR,
+                    List.of(tasking(in(10), "issued", "S-2"), status(in(39), RUN)), List.of()),
+            new Case("overdue-its-deadline-at-since-and-its-runs-status-row", "dig/task-overdue", FOUR,
+                    List.of(tasking(in(-30), "issued", "S-2"), status(T0, RUN), status(in(10), RUN)), List.of()),
+            new Case("overdue-its-deadline-at-at-the-window-before", "dig/task-overdue", FOUR,
+                    List.of(tasking(AT4.minus(Duration.ofMinutes(30)), "issued", "S-2"), status(AT4.minusSeconds(5), RUN), status(AT4.plusSeconds(5), RUN)),
+                    List.of()),
+            new Case("overdue-counted-in-the-window-before-not-again", "dig/task-overdue", NEXT,
+                    List.of(tasking(in(10), "issued", "S-2"), status(in(41), RUN), status(AT4.plusSeconds(5), RUN)), List.of()),
+            new Case("overdue-a-frago-open-2h", "dig/task-overdue", FOUR,
+                    List.of(order(in(10), RUN, "Alpha", "Alpha", "frago", "issued", "move", "F-1"), status(in(150), RUN)), List.of()),
+            // idle-with-work-open: flagged - a squad's soldiers without work 600 s an hour of the window, a span whole where it ends
+            new Case("idle-1200s-of-2h", "dig/idle-with-work-open", TWO, List.of(still(sec(1200), "Alice", IDLE, sec(0), sec(0))),
+                    List.of(found("Alpha", IDLE_HOUR, 1200, ALICE))),
+            new Case("idle-two-soldiers-600s-each", "dig/idle-with-work-open", TWO,
+                    List.of(still(sec(600), "Alice", IDLE, sec(0), sec(0)), still(sec(600), "Bob", IDLE, sec(0), sec(0))),
+                    List.of(found("Alpha", IDLE_HOUR, 1200, Map.of("soldiers", List.of("Alice", "Bob"), "runs", List.of(RUN))))),
+            new Case("idle-a-span-straddling-since-counted-whole", "dig/idle-with-work-open", TWO,
+                    List.of(still(sec(600), "Alice", IDLE, sec(-600), sec(-600))),
+                    List.of(Map.of("f_unit", "Alpha", "f_cause", IDLE_HOUR, "n", 1200, "first_ts", STAMP.format(sec(600)), "last_ts", STAMP.format(sec(600))))),
+            new Case("idle-spans-across-since-610s-by-their-ends", "dig/idle-with-work-open", Params.hours(1),
+                    Stream.concat(Stream.of(still(sec(50), "Alice", IDLE, sec(-10), sec(-10)), still(sec(600), "Alice", IDLE, sec(-10), sec(590))),
+                            Stream.iterate(110, t -> t <= 590, t -> t + 60).map(t -> still(sec(t), "Alice", IDLE, sec(-10), sec(t - 60)))).toList(),
+                    List.of(found("Alpha", IDLE_HOUR, 610))),
+            new Case("idle-a-span-ending-at-at-counted", "dig/idle-with-work-open", TWO,
+                    List.of(still(TWO.at(), "Alice", IDLE, TWO.at().minusSeconds(1200), TWO.at().minusSeconds(1200))), List.of(found("Alpha", IDLE_HOUR, 1200))),
+            new Case("idle-a-negative-span-counts-0", "dig/idle-with-work-open", TWO,
+                    List.of(still(sec(1200), "Alice", IDLE, sec(0), sec(0)), still(sec(2000), "Alice", IDLE, sec(1300), sec(7000))),
+                    List.of(found("Alpha", IDLE_HOUR, 1200))),
+            new Case("idle-a-soldier-with-no-squad", "dig/idle-with-work-open", TWO, List.of(still(sec(1200), "Hal", IDLE, sec(0), sec(0))),
+                    List.of(found("Hal", IDLE_HOUR, 1200))),
+            // idle-with-work-open: passed
+            new Case("idle-1199s-of-2h", "dig/idle-with-work-open", TWO, List.of(still(sec(1199), "Alice", IDLE, sec(0), sec(0))), List.of()),
+            new Case("idle-a-straddling-span-1199s-whole", "dig/idle-with-work-open", TWO,
+                    List.of(still(sec(599), "Alice", IDLE, sec(-600), sec(-600))), List.of()),
+            new Case("idle-a-span-ending-at-since-not-counted", "dig/idle-with-work-open", TWO,
+                    List.of(still(T0, "Alice", IDLE, sec(-1200), sec(-1200)), still(sec(1199), "Alice", IDLE, sec(0), sec(0))), List.of()),
+            new Case("idle-1200s-of-4h", "dig/idle-with-work-open", FOUR, List.of(still(sec(1200), "Alice", IDLE, sec(0), sec(0))), List.of()),
+            new Case("idle-under-orders-2000s", "dig/idle-with-work-open", TWO, List.of(still(sec(2000), "Alice", UNDER, sec(0), sec(0))), List.of()),
+            // disconnect-repeat: flagged - a soldier's second or later disconnect in a run, any reason, its digits masked
+            new Case("disconnect-the-first-before-since-the-second-inside", "dig/disconnect-repeat", FOUR,
+                    List.of(disconnect(in(-60), RUN, "Alice", "Read timed out"), disconnect(in(10), RUN, "Alice", "Connection reset by /10.0.0.7:52311")),
+                    List.of(found("Alpha", "Connection reset by /#.#.#.#:#", 1,
+                            Map.of("soldiers", List.of("Alice"), "runs", List.of(RUN), "exceptions", List.of("SocketException"))))),
+            new Case("disconnect-three-in-the-window-two-repeats", "dig/disconnect-repeat", FOUR,
+                    List.of(disconnect(in(10), RUN, "Alice", "Read timed out"), disconnect(in(20), RUN, "Alice", "Read timed out"),
+                            disconnect(in(30), RUN, "Alice", "Read timed out")),
+                    List.of(Map.of("f_unit", "Alpha", "f_cause", "Read timed out", "n", 2, "first_ts", STAMP.format(in(20)), "last_ts", STAMP.format(in(30))))),
+            new Case("disconnect-the-second-exactly-at-at", "dig/disconnect-repeat", FOUR,
+                    List.of(disconnect(in(-60), RUN, "Alice", "Read timed out"), disconnect(AT4, RUN, "Alice", "Read timed out")),
+                    List.of(found("Alpha", "Read timed out", 1))),
+            // disconnect-repeat: passed
+            new Case("disconnect-the-second-exactly-at-since", "dig/disconnect-repeat", FOUR,
+                    List.of(disconnect(in(-60), RUN, "Alice", "Read timed out"), disconnect(T0, RUN, "Alice", "Read timed out")), List.of()),
+            new Case("disconnect-one-alone", "dig/disconnect-repeat", FOUR, List.of(disconnect(in(10), RUN, "Alice", "Read timed out")), List.of()),
+            new Case("disconnect-the-second-in-another-run", "dig/disconnect-repeat", FOUR,
+                    List.of(disconnect(in(-60), BEFORE, "Alice", "Read timed out"), disconnect(in(10), RUN, "Alice", "Read timed out")), List.of()),
+            new Case("disconnect-two-soldiers-one-each", "dig/disconnect-repeat", FOUR,
+                    List.of(disconnect(in(10), RUN, "Alice", "Read timed out"), disconnect(in(20), RUN, "Bob", "Read timed out")), List.of()),
+            // table-silent: flagged - the build wrote status 30 min of the window, and a table nothing of it
+            new Case("silent-status-30-min-every-table-empty", "dig/table-silent", FOUR, List.of(status(in(1), RUN), status(in(31), RUN)),
+                    List.of(Map.of("f_unit", "act", "f_cause", SILENT, "n", 1, "first_ts", STAMP.format(in(1)), "last_ts", STAMP.format(in(31)),
+                            "evidence", Map.of("run", List.of(RUN))), found("activity", SILENT, 1), found("decision", SILENT, 1), found("order_event", SILENT, 1))),
+            new Case("silent-act-alone", "dig/table-silent", FOUR, List.of(status(in(1), RUN), status(in(31), RUN),
+                    still(sec(600), "Alice", IDLE, sec(0), sec(0)), decision(in(5), RUN), tasking(in(5), "issued", "S-1")), List.of(found("act", SILENT, 1))),
+            new Case("silent-another-runs-rows-only", "dig/table-silent", FOUR, List.of(status(in(1), RUN), status(in(31), RUN),
+                    still(sec(600), "Alice", IDLE, sec(0), sec(0)), act(in(5), BEFORE), decision(in(5), BEFORE),
+                    order(in(5), BEFORE, "Alice", "Alpha", "tasking", "issued", "mine", "S-1")),
+                    List.of(found("act", SILENT, 1), found("decision", SILENT, 1), found("order_event", SILENT, 1))),
+            new Case("silent-status-exactly-30-min-from-since-1ms", "dig/table-silent", FOUR,
+                    List.of(status(T0.plusMillis(1), RUN), status(T0.plusMillis(1).plus(Duration.ofMinutes(30)), RUN)),
+                    List.of(found("act", SILENT, 1), found("activity", SILENT, 1), found("decision", SILENT, 1), found("order_event", SILENT, 1))),
+            // table-silent: passed
+            new Case("silent-the-first-status-exactly-at-since", "dig/table-silent", FOUR, List.of(status(T0, RUN), status(in(30), RUN)), List.of()),
+            new Case("silent-status-29-min", "dig/table-silent", FOUR, List.of(status(in(1), RUN), status(in(30), RUN)), List.of()),
+            new Case("silent-no-soldiers", "dig/table-silent", FOUR.soldiers(0), List.of(status(in(1), RUN), status(in(31), RUN)), List.of()),
+            new Case("silent-every-table-written", "dig/table-silent", FOUR, List.of(status(in(1), RUN), status(in(31), RUN),
+                    still(sec(600), "Alice", IDLE, sec(0), sec(0)), act(in(5), RUN), decision(in(5), RUN), tasking(in(5), "issued", "S-1")), List.of()),
+            new Case("silent-another-runs-status-only", "dig/table-silent", FOUR, List.of(status(in(1), BEFORE), status(in(31), BEFORE)), List.of()));
 
     /** The assertions: every file under page/ and dig/, by its path less .sql. */
     private static List<String> assertions() throws IOException {

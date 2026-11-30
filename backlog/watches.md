@@ -101,9 +101,15 @@ profile and refactor passes fire on the commit count.
 | No session for nothing | the scheduled task's runs | a session only for a new or doubled fingerprint, under the one cap | a week | a session started on a quiet run |
 
 ## Proven
-3. proven for the PAGE set (`death`, `fault`, `sink-stopped`) and the control `live`: `AssertionFixturesTest`, in
-   clickhouse-local from the app's schema files, a case each assertion flags and one it passes, none reading the clock,
-   each flagged row the six columns. The DIG set waits on L2.
+3. proven for the PAGE set (`death`, `fault`, `sink-stopped`), the DIG set (`stuck`, `churning`,
+   `idle-with-work-open`, `task-overdue`, `disconnect-repeat`, `table-silent`) and the control `live`:
+   `AssertionFixturesTest`, in clickhouse-local from the app's schema files, a case each assertion flags and one it
+   passes, none reading the clock, each flagged row the six columns. Each rule's boundary is a row: 599/600 s, a
+   spell reaching 600 s while without work counted at its next span and once; `returns_lately` 7/8/9/16; one order
+   stalled twice one; `done` at the deadline and a millisecond past it, a deadline at `since` or `at` counted in the
+   window holding the run's first status row at or after it, never in two; 1,199/1,200 s, a span counted whole in the
+   window it ends, one ending exactly at `since` not counted and at `at` counted; a disconnect exactly at `since` or
+   `at`; status 29/30 min, from `since` + 1 ms.
 4. proven for the PAGE set: `launcher`'s `WatchPassTest` - quiet only with `/status` answering a soldier on, every
    query answered, the control's rows read and nothing found; the store down, the garrison down or listing no soldier,
    a query refused, a row not the six columns and no rows read of a run past 3 minutes each a PAGE; a young run no
@@ -111,6 +117,9 @@ profile and refactor passes fire on the commit count.
 5. proven in part: a session's lock goes stale at 3 hours, under the four-hour slot, and its findings are taken up once
    more, never a third time (`SessionCapTest`, `FindingsTest`, `WatchTest`, `WatchPassTest`). Left: `STALE` from the
    longest session the ledger shows, a fix that waits for a deploy not dug again, and the suspect deploy's revert (L4).
+6. proven in the store's rows: `death` (PAGE) and the DIG set's `stuck`, `churning`, `idle-with-work-open` (a squad's
+   soldiers without work; a squad on no task while the platoon has work open waits on missions in the store) and
+   `task-overdue`, their rows in `AssertionFixturesTest`; on the schedule from the next whole set after they land.
 
 ## Notes
 
@@ -156,7 +165,6 @@ repo, not even a backlog item - its question and findings go in its answer and t
 #### The landings after
 | # | Landing | Waits on |
 |---|---|---|
-| L2 | Done when 6, `assert/dig/`: `stuck` (`activity` x, y, z, `held_ms`, guarding a negative `held_ms`), `churning` (`activity.returned`), `task-overdue` (`order_event` `stalled`, or given with no `done` past an age), `idle-with-work-open` (its gap stated until a mission's work is beside the store), `disconnect-repeat`, `table-silent`; `EXPIRY_DIG` 9 hours | force-telemetry's queries as they reach main |
 | L3 | Done when 2: a session's spend - `launch.sh spend <token> <agent> <tokens>` to `C:/mc-state/launcher/spend.jsonl`, pure `Spend.left` against 1.5M, in the brief and asked before each agent | whether a session can read its own count; else written at `done` |
 | L4 | Done when 5: `Finding.fixedBy` (`launch.sh fixed <key> <sha>`), not due while the running commit lacks it; a finding first seen after a deploy and clearly worse gives step 8's revert; `STALE` from the longest session the ledger shows, under 3 h 30 min | L3, the shadow week |
 | L5 | Done when 1, 7, 12: Pacing, Stopping's pass counts and the orders through `POST /chat` leave docs/watches/garrison.md; `.claude/loop.md` and its row go; the canary goes from step 8, CLAUDE.md, docs/development-lifecycle.md and the garrison-checker brief with its unattended chat probe; step 8's reading of landed items stays; the watch log moves under `watch/`; the shadow line leaves the brief | L2, L4, the operator's word on the shadow week |
@@ -164,6 +172,43 @@ repo, not even a backlog item - its question and findings go in its answer and t
 
 The dispatcher joins by `launch.sh` asking `objectives`' command for its candidate and passing it to
 `SessionCap.admit`: objective-lifecycle's commit 7 becomes "the dispatcher as a source of the launcher".
+
+#### L2: the DIG set - built
+By `designer` (Opus) on a555d05e; the operator's answers are Questions 15 to 18. What it is now lives with it: the six
+assertions under `tools/ops/telemetry/assert/dig/`, each rule, threshold and its source in the head comment, their rows
+in `AssertionFixturesTest`; a query's first read, the pin and a DIG's expiry in docs/watches/garrison.md ("A run from
+the schedule") and `tools/ops/telemetry/assert/README.md`, their rows in `WatchTest`, `FindingsTest` and
+`WatchPassTest`. Backtested read-only over 2026-11-29T15:48Z to 11-30T15:48Z in 4 h windows: `churning` flags all four
+squads every live window (1,100 to 1,300 loops, `fighting <-> no task` most), `idle-with-work-open` Bravo, Charlie and
+Delta every window (1,000 to 2,800 soldier-s an hour), `stuck` and `task-overdue` 3 to 6 fingerprints a window,
+`disconnect-repeat` and `table-silent` none; so the first whole set briefs about twenty standing findings, each due
+again only when it doubles.
+
+Where the build settled what the design left open:
+- A query with no watermark that isn't answered - refused, unanswered, or not asked once the store stopped - is pinned
+  at the `since` it was, or would have been, asked with, so its set's window moving on loses no row; no fresh start is
+  after `at`.
+- A DIG is dropped when its query is answered without it and was already answered once since it was last seen - counted
+  in answers, not hours, so a set run late, a query refused or the store down drops nothing; a refusal finding by its
+  query's answers likewise.
+- `stuck` counts a spell at its first span of the kinds at or past 600 s, so a spell without work past 600 s and then
+  under orders counts there; `idle-with-work-open` counts a span whole in the window it ends in; `task-overdue` counts
+  stalled orders, not stalls, and an open tasking in the window holding its run's first status at or after its 30 min.
+
+Left, none blocking:
+- A run that writes no status for a whole window after a tasking's deadline loses that tasking from `task-overdue`; a run
+  silent that long is `sink-stopped`'s PAGE.
+- A DIG whose `dig/` file is deleted or renamed is never answered again, so its findings stay open in every brief.
+- A detached soldier's idle time is charged to the squad on its row, as `idle.sql` does; the dawn tally charges the
+  detachment.
+- Still spells are written twice by a clock race in `SoldierRunner` until the telemetry stream's fix is deployed, so
+  `stuck`'s n runs high till then.
+
+**Asked of the telemetry stream**, none blocking L2: one home for a spell's definition - the queries read
+`now64() - hours`, so the assertions restate stuck.sql's kinds, idle.sql's `without work` and never-done's ends; a
+`since`/`at` form, or parameterised views both select from, would end that; `loops` in the activity row's detail, so
+`churning` stops restating 8; a tasking's `done` with `age_ms` 0 while `taken_off` runs to minutes, and no task-level
+`done` at all - seen in the store, not traced.
 
 ### With the telemetry stream
 This item waits on backlog/force-telemetry.md's tables as each lands. The store is that item's: its tables, schema,
@@ -182,8 +227,8 @@ What each assertion reads, and when it can be written:
 | Dead, alerts, contacts, faults, disconnects | `incident`: `kind`, `what`, `cause`, `detail.phase` for a fault; `activity.ended_by = 'death'` | Now |
 | A soldier's kit, health and order over time | `status`, a row every 5 s | Now |
 
-What the rows hold: `activity.kind` is `task`, `hands` or `still`, only `task` emitted so far (`hands` and `still`
-later, by the telemetry stream's word, 2026-11-28); `ended_by` is `change`, `segment` or, with `incident`, `death`;
+What the rows hold: `activity.kind` is `task`, `hands` or `still`, `task` and `still` written (`hands` later, by the
+telemetry stream's word, 2026-11-28); `ended_by` is `change`, `segment` or, with `incident`, `death`;
 `held_ms` may be negative after the wall clock steps back, so an assertion over it guards that and its fixture has the
 row; a spell is the rows grouped by unit and `started`. `order_event`'s taskings carry `order_id` (S-n) and
 `parent_id`.
@@ -234,9 +279,9 @@ Sensing is already in the app, mostly pure:
 | `[Alert] stationary` | app/IdleWatch.java:95-107, called SoldierRunner:7137 | 60 s inside 2 blocks |
 | `[Alert] without work` | second IdleWatch at SoldierRunner:7161; IdleWatch.withoutWork:47 | same |
 | `[Alert] crowded` | app/CrowdWatch | 10 s |
-| `[Idle]` | app/StoodStill | 10-min tally, soldier's vs chain of command's seconds by squad |
+| `still` spans (`telemetry.sh idle`) | app/StoodStill, a row in `force.activity` | a spell a row: under orders, without work, at work, in contact |
 | `[Outcome] loop` | app/ErrandLedger.java:163-167 (LOOP_TRIPS = 4), SoldierRunner:7081 | 4 unpaid trips running |
-| `[Productivity]`, `[Errand]` | ErrandLedger:171-176, 186-198 | 40+ blocks for <= 3 items; 10-min totals |
+| `hands` spans (`telemetry.sh errands`, `unpaid`) | app/ErrandLedger, a row in `force.activity` | a spell a row: blocks walked, items moved and used up |
 | `[Retry]` | bot/supply/Setbacks.java:66-71 (SAID_FROM = 4) | 4, then each doubling |
 | `[Loop]` | app/LoopReports.java:31-35, 40-53; bot/ActivityTrack:23-25 | 8 returns in 5 min; one cell 3 times in 10 min |
 | `[Outcome] ... no progress` | app/FarmMissions.java:832-842 (STALL_MILLIS) | 20 min |
@@ -245,8 +290,9 @@ Sensing is already in the app, mostly pure:
 | `[Fault]` | app/Faults.java:74-90; signature() is a stable fingerprint | first, then a minute |
 | deaths | SoldierRunner:6012, [Casualty] at 6096 | each |
 
-Nothing aggregates, which is why a model was needed every pass. The 20Z hour: 282 [Alert] (117 "without work"); [Idle]
-put 3,024 s in ten minutes on the chain of command, 1,749 Bravo's; 270 [Loop], 196 from Alpha's four on one cause
+Nothing aggregated then (the log lines `[Idle]`, `[Errand]`, `[Productivity]` and `[Ledger]` are rows now, above), which
+is why a model was needed every pass. The 20Z hour: 282 [Alert] (117 "without work"); the chain of command took
+3,024 s in ten minutes on the chain of command, 1,749 Bravo's; 270 [Loop], 196 from Alpha's four on one cause
 (fighting <-> task, phantoms overhead); 277 [Guardrail], each repeated ~46 times; Charlie's three repeated one CANTCO
 ~28 times each. One cause is tens to hundreds of lines: the missing piece is group, dedupe, remember.
 
@@ -299,15 +345,15 @@ One class, one table test, one or more replay expectations each.
 
 | # | Detector | Inputs | Rule | Fingerprint | Guard |
 |---|---|---|---|---|---|
-| 1 | idle.squad | [Idle], [Alert] without work, [Alarm] holds without a share, snapshot | chain-of-command seconds >= 600 in each of 3 tallies running, by day | idle.squad\|squad\|task | Dark by /clock; StoodStill drops resting |
-| 2 | idle.soldier | [Idle] soldier seconds, [Alert] stationary without "moving again", snapshot seconds | under orders idle 300 of 600 s in 3 tallies running, or stationary >= 10 min | idle.soldier\|squad\|report kind\|order kind | In contact -> 5; a job holding a soldier in place isn't idle |
+| 1 | idle.squad | `still` without work (`idle`), [Alert] without work, [Alarm] holds without a share, snapshot | chain-of-command seconds >= 600 in each of 3 tallies running, by day | idle.squad\|squad\|task | Dark by /clock; StoodStill drops resting |
+| 2 | idle.soldier | `still` under orders (`idle`, `stuck`), [Alert] stationary without "moving again", snapshot seconds | under orders idle 300 of 600 s in 3 tallies running, or stationary >= 10 min | idle.soldier\|squad\|report kind\|order kind | In contact -> 5; a job holding a soldier in place isn't idle |
 | 3 | loop.cell | [Loop] breaks/puts (x,y,z) | one cell >= 6 in 10 min, or both breaks and puts, any soldiers | loop.cell\|x,y,z | None: the force undoing its own work |
 | 4 | loop.activity, loop.errand | [Loop] A <-> B, [Outcome] loop | a pair in 3 of 6 ten-minute buckets; any errand loop | loop.activity\|squad\|{A,B}; loop.errand\|routine\|farthest to 8 | A pair with "fighting" is 5's contact.churn |
 | 5 | casualty, hurt, contact.churn | "is dead - respawning", [Casualty], [Contact] hurt/nothing in contact/out of contact, health | any death; hurt-with-nothing-in-contact >= 5 from one hostile position (4 blocks); a squad >= 20 out-of-contact in 30 min; health <= 8 in two snapshots | casualty\|killer\|place to 16; hurt\|hostile\|place; contact.churn\|squad\|hostile | Deaths within 16 blocks and 5 min are one finding; a fight won, health back, is nothing |
 | 6 | mission.stall, .flap, .unstaffed | [Outcome] no progress SHORT, other SHORT, [Mission], [Feedback] kept STALLED, [Guardrail] no squad to put on, goals | any stall line; measure alternating two values >= 10 in 30 min; STALLED kept >= 3 in 30 min; unstaffed 60 min while those ahead stall or their squads idle | mission.stall\|mission\|waits on; .flap\|mission; .unstaffed\|mission | Unstaffed with those ahead moving is by design: NOTE |
 | 7 | retry, cantco, verify | [Retry], [Request] CANTCO reason, [Verify] hasn't fallen | >= 16 tries one target, or >= 8 in one chunk from 2 soldiers; same CANTCO >= 10 in 30 min; same task unverified >= 5 | retry\|chunk\|why; cantco\|squad\|reason digits stripped | [Verify] again clears; CANTCO answered by a changed order is nothing |
 | 8 | order.unworked, .overridden, .undecided, .slow | [PL -> squad] OPORD/FRAGO, [Register] on, [Guardrail] put on X not Y, "no decision", [Request] answered in N s | order by day with no [Register] on from its squad in 15 min; a guardrail on one squad in >= 80% of cycles for 60 min; any "no decision"; an answer > 30 s | order.kind\|squad\|mission | Guardrail with X = Y is a NOTE filed once (log noise); dark |
-| 9 | transit | [Errand], [Productivity] | a routine with >= 5 spells and > 30 blocks an item in 3 summaries running, or half or more unpaid | transit\|routine\|place | Routines whose yield isn't items excluded by a table (unsure which; CLEARER 8 blocks/0.1 items is fine) |
+| 9 | transit | `hands` spans (`errands`, `unpaid`) | a routine with >= 5 spells and > 30 blocks an item in 3 summaries running, or half or more unpaid | transit\|routine\|place | Routines whose yield isn't items excluded by a table (unsure which; CLEARER 8 blocks/0.1 items is fine) |
 | 10 | fault, error | [Fault] except "runs again"; ERROR lines | any | fault\|what\|Faults.signature; error\|logger\|message digits stripped | None |
 | 11 | garrison.down, soldier.missing, disconnect, build.stale | /clock, garrison.pid, newest line's age, roster, disconnect line, runs.log vs origin/main | no answer and no line 3 min; roster short 2 passes; >= 2 disconnects one soldier one run | garrison.down; disconnect\|server's reason | A deploy within 3 min |
 | 12 | drift.recurring, unknown.block | [Mission] reviewed - gone, [Alert] unknown block | same site reopened >= 3 in 6 h; any unknown block | drift\|site\|what; unknown.block\|block | None |
@@ -493,6 +539,17 @@ No step changes what the force does.
     unseen four hours, new when it returns. Recommended; taken by the stream (2026-11-29).
 14. A quiet run's line goes in `C:/mc-state/garrison/watch/passes.log`; `watch-log.md` keeps sessions' entries, so 48
     lines a day don't bury them. Recommended; taken by the stream (2026-11-29).
+15. Where a query added later starts reading: (a) its set's last window - a DIG from the last whole set, at most four
+    hours back, a PAGE from the last pass the store answered; (b) the last whole pass; (c) as C2, from the first pass.
+    Recommended (a). `answer:` "Its set's last window (Recommended)" (operator, 2026-11-30).
+16. `churning`'s fingerprint: (a) by squad, with fighting or between tasks, the pairs in evidence, at most 8; (b) by
+    squad and pair, 10 to 27 new a window. Recommended (a). `answer:` "By squad, fight or not (Recommended)" (operator,
+    2026-11-30).
+17. The thresholds: `stuck` 600 s; `idle-with-work-open` 600 soldier-s an hour by squad, the no-task squad deferred;
+    `task-overdue` a tasking open 30 min or anything stalled, FRAGOs excluded. Recommended. `answer:` "Take all three
+    (Recommended)" (operator, 2026-11-30).
+18. `disconnect-repeat` and `table-silent` as DIGs in L2. Recommended. `answer:` "Both in L2 (Recommended)" (operator,
+    2026-11-30).
 
 ## History
 - 2026-11-26 design: the detector design, by `designer`, in Notes.
@@ -510,4 +567,10 @@ No step changes what the force does.
   passes log. Review round 2: all held. Left for L2: a query added later reads, on its first pass, back to C2's first pass
   (`pass.json`'s `from`, which never moves) - whether a new query starts at the last whole pass instead is decided
   before the DIG set lands.
-- 2026-11-30 submission 1, C2, from branch claude/compassionate-hugle-3805d5 after 672167a8.
+- 2026-11-30 submission 1, C2, from branch claude/compassionate-hugle-3805d5 after 672167a8; landed a555d05e. A hand
+  pass on it built the jar and went quiet. C2's residual settled by Question 15.
+- 2026-11-30 design: L2, the DIG set, by `designer`, in Notes; Questions 15 to 18 answered by the operator.
+- 2026-11-30 L2 built on 31dc7ec5: the launcher's first read and DIG expiry, then the six DIG assertions. Review round
+  1: the DIG expiry counted in answered passes, not 9 hours; `task-overdue` by orders and by its run's first status after
+  the deadline; `idle-with-work-open` by span ends. Round 2: all held but a tasking lost when its run writes no status a
+  whole window, left as `sink-stopped`'s.

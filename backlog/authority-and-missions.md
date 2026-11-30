@@ -23,7 +23,7 @@ for the issuer to answer. Anything else that changes what a soldier or squad is 
 
 **A soldier does nothing without a command** (operator, 2026-11-22): it stands, defends itself and eats - no work of its
 own. The platoon leader is to be giving commands shortly, so a soldier idle is the platoon leader's fault, and counted
-against it: the measure of the platoon leader is soldier-time without a task (`[Idle]`, the chain of command's share;
+against it: the measure of the platoon leader is soldier-time without a task (`telemetry.sh idle`, the chain of command's share;
 the status page's "no task"). The errands a soldier still makes up for itself (`app.SoldierErrands`) and the runner's
 per-soldier rules go as backlog/soldier-order.md and step 4 take them. Begun: on a mission's task a soldier hauls
 nothing from a mine's stash or an old camp's chest and draws logs only from a chest in its reach

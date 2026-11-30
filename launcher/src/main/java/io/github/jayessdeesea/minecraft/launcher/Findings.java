@@ -6,11 +6,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The findings across passes, by fingerprint: a fingerprint not seen before is new; one seen again is counted; a PAGE
- * not seen for {@link #EXPIRY_PAGE} is dropped, and new when it returns. A finding is due - wants a session - when it
- * was never dug, or its count has doubled since it was.
+ * not seen for {@link #EXPIRY_PAGE}, or a DIG absent from two answered passes of its query running, is dropped, and new
+ * when it returns. A finding is due - wants a session - when it was never dug, or its count has doubled since it was.
  */
 public final class Findings {
 
@@ -21,9 +22,11 @@ public final class Findings {
 
     /**
      * {@code prior} with this pass's {@code seen} counted in, in the build {@code run}, at {@code at}; each finding seen
-     * keeps this pass's lines, its key before each.
+     * keeps this pass's lines, its key before each. {@code answered} are the queries this pass had rows of, none or
+     * some; {@code read} each query's watermark before this pass.
      */
-    public static List<Finding> fold(List<Finding> prior, List<Seen> seen, Run run, Instant at) {
+    public static List<Finding> fold(List<Finding> prior, List<Seen> seen, Set<String> answered, Map<String, Instant> read, Run run,
+                                     Instant at) {
         Map<Fingerprint, Long> counted = new LinkedHashMap<>();
         Map<Fingerprint, List<String>> lines = new LinkedHashMap<>();
         Map<Fingerprint, Severity> severity = new LinkedHashMap<>();
@@ -34,7 +37,7 @@ public final class Findings {
         }
         List<Finding> folded = new ArrayList<>();
         for (Finding f : prior) {
-            if (expired(f, at)) {
+            if (gone(f, counted.containsKey(f.print()), answered, read, at)) {
                 continue;
             }
             Long again = counted.remove(f.print());
@@ -46,9 +49,20 @@ public final class Findings {
         return folded;
     }
 
-    /** A DIG's expiry is the four-hour set's to set (backlog/watches.md, L2): until then a DIG stands. */
-    private static boolean expired(Finding f, Instant at) {
-        return f.severity() == Severity.PAGE && !f.lastSeen().isAfter(at.minus(EXPIRY_PAGE));
+    /**
+     * A PAGE unseen for {@link #EXPIRY_PAGE}. A DIG absent from two answered passes of its query running: its query
+     * answered now without it, and already answered once since it was last seen - its watermark before this pass later
+     * than that sighting. Counted in answers, not time, so a set run late or the store down drops nothing; a query
+     * refused, unanswered or not asked drops nothing, what it would have found unknown.
+     */
+    private static boolean gone(Finding f, boolean seenNow, Set<String> answered, Map<String, Instant> read, Instant at) {
+        return switch (f.severity()) {
+            case PAGE -> !f.lastSeen().isAfter(at.minus(EXPIRY_PAGE));
+            case DIG -> {
+                Instant before = read.get(f.print().query());
+                yield !seenNow && answered.contains(f.print().query()) && before != null && before.isAfter(f.lastSeen());
+            }
+        };
     }
 
     public static boolean due(Finding finding) {

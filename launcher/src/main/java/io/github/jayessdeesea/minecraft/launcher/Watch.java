@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -35,6 +36,8 @@ public final class Watch {
     public static final Duration RESTART_SPACING = Duration.ofMinutes(45);
     /** The source a watch's session is started by, in the one cap's ledger. */
     public static final String SOURCE = "garrison-watch";
+    /** The control's query, assert/live.sql: its watermark is the last pass the control answered. */
+    public static final String CONTROL = "live";
 
     /** The probes' fingerprints: what the store can't say of itself. */
     public static final Fingerprint GARRISON_DOWN = new Fingerprint("garrison", "jvm", "no answer");
@@ -55,16 +58,34 @@ public final class Watch {
 
     /**
      * The window to {@code at}: each query from its own watermark, however long ago, and the whole set once
-     * {@link #FULL_SET} has passed since it last ran. With no pass before, every query reads from {@code seed} - the last
-     * whole read the passes log shows - or else from the build's start, and the whole set runs.
+     * {@link #FULL_SET} has passed since it last ran. A query with none reads the window its set last read, so one added
+     * later starts on the scale of the windows after it, never back to the first pass: a DIG from the last whole set, or
+     * {@link #FULL_SET} back, no further than the first pass, when none has run; a PAGE from the last pass the control
+     * answered, or the first pass when there is none. With no pass before, the first pass's start is {@code seed} - the last
+     * whole read the passes log shows - or else the build's start, and the whole set runs.
      */
     public static Window window(Optional<PassRecord> last, Optional<Instant> seed, Run run, Instant at) {
         if (last.isEmpty()) {
-            return new Window(seed.orElse(run.started()), Map.of(), at, true);
+            Instant from = seed.orElse(run.started());
+            return new Window(from, Map.of(), fresh(latest(from, at.minus(FULL_SET)), from, at), at, true);
         }
         Instant fullSetAt = last.get().fullSetAt();
         Instant from = last.get().from() == null ? run.started() : last.get().from();
-        return new Window(from, last.get().read(), at, fullSetAt == null || !fullSetAt.isAfter(at.minus(FULL_SET)));
+        Instant dig = fullSetAt != null ? fullSetAt : latest(from, at.minus(FULL_SET));
+        Instant page = last.get().read().getOrDefault(CONTROL, from);
+        return new Window(from, last.get().read(), fresh(dig, page, at), at, fullSetAt == null || !fullSetAt.isAfter(at.minus(FULL_SET)));
+    }
+
+    /**
+     * Each set's fresh start, never after {@code at}: a build started inside the minute the pass reads behind starts
+     * after it, and a watermark pinned there would count as a pass answered since a finding seen at {@code at}.
+     */
+    private static Map<Severity, Instant> fresh(Instant dig, Instant page, Instant at) {
+        return Map.of(Severity.DIG, dig.isAfter(at) ? at : dig, Severity.PAGE, page.isAfter(at) ? at : page);
+    }
+
+    private static Instant latest(Instant a, Instant b) {
+        return a.isAfter(b) ? a : b;
     }
 
     /**
@@ -117,7 +138,7 @@ public final class Watch {
                         storeDown = true;
                     }
                 }
-                case REFUSED -> seen.add(new Seen(new Fingerprint("assertion", answer.assertion(), "refused"), answer.severity(),
+                case REFUSED -> seen.add(new Seen(Fingerprint.refused(answer.assertion()), answer.severity(),
                         "assertion/" + answer.assertion(), 1, answer.said()));
                 case ROWS -> answer.rows().forEach(r -> seen.add(new Seen(new Fingerprint(answer.assertion(), r.unit(), r.cause()),
                         answer.severity(), answer.assertion(), r.n(), r.line())));
@@ -178,7 +199,9 @@ public final class Watch {
                 .map(s -> (SessionRecord) new Ended(s.token(), at, "stale", "no done within 3 hours")).toList());
         List<SessionRecord> closed = new ArrayList<>(ledger);
         closed.addAll(append);
-        List<Finding> now = Findings.staleClosed(Findings.fold(findings, seen, observed.run(), at), stale);
+        Set<String> answered = Stream.concat(Stream.of(observed.control()), observed.answers().stream())
+                .filter(a -> a.outcome() == Outcome.ROWS).map(Answer::assertion).collect(Collectors.toSet());
+        List<Finding> now = Findings.staleClosed(Findings.fold(findings, seen, answered, window.read(), observed.run(), at), stale);
         List<Finding> due = now.stream().filter(f -> Findings.due(f) || wantsRestart(f, observed.run(), at))
                 .sorted(Comparator.comparing(Finding::severity).thenComparing(Finding::firstSeen)).toList();
 
@@ -222,13 +245,17 @@ public final class Watch {
 
     /**
      * pass.json after this pass: each query answered moves its own watermark to {@code at}; one not asked, not answered
-     * or refused keeps its own, so each row is read by one answered pass of its query. The whole set's time moves on
-     * when it ran and the store answered.
+     * or refused keeps its own - an assertion of the pass's set with none yet takes the {@code since} it was, or would
+     * have been, asked with, as its set's window moves on without it - so each row is read by one answered pass of its
+     * query. The control's watermark is the last pass the control answered, so only its answer sets it. The whole set's
+     * time moves on when it ran and the store answered.
      */
     private static PassRecord pass(Observed observed, Window window, Optional<PassRecord> last, Kind kind) {
         List<Answer> asked = Stream.concat(Stream.of(observed.control()), observed.answers().stream()).toList();
         Map<String, Instant> read = new LinkedHashMap<>(window.read());
         asked.stream().filter(a -> a.outcome() == Outcome.ROWS).forEach(a -> read.put(a.assertion(), window.at()));
+        observed.answers().forEach(a -> read.putIfAbsent(a.assertion(), window.since(a.assertion(), a.severity())));
+        observed.unasked().forEach((name, severity) -> read.putIfAbsent(name, window.since(name, severity)));
         boolean answered = asked.stream().noneMatch(a -> a.outcome() == Outcome.NO_ANSWER);
         Instant fullSetAt = window.fullSet() && answered ? window.at() : last.map(PassRecord::fullSetAt).orElse(null);
         return new PassRecord(window.from(), read, observed.run().name(), fullSetAt, kind.word());

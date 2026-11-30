@@ -73,7 +73,8 @@ class TelemetryQueriesTest {
     @Test
     void theAssertionsAreTheFilesOfTheirSeverity() {
         assertEquals(List.of("page/death", "page/fault", "page/sink-stopped"), queries().names(Severity.PAGE));
-        assertEquals(List.of(), queries().names(Severity.DIG), "no dig/ yet");
+        assertEquals(List.of("dig/churning", "dig/disconnect-repeat", "dig/idle-with-work-open", "dig/stuck", "dig/table-silent", "dig/task-overdue"),
+                queries().names(Severity.DIG));
     }
 
     @Test

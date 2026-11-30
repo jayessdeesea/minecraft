@@ -16,6 +16,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Watch's window, what a pass found, the restart and the verdict that composes the cap and the findings, a row each. */
@@ -25,7 +26,7 @@ class WatchTest {
     static final Run RUN = new Run("field2", Instant.parse("2026-11-29T09:00:00Z"), "2222bbbb", "200");
     static final Setting SETTING = new Setting("C:/mc-worktrees/launcher", "C:/the/main/checkout", "http://127.0.0.1:8125/status", "");
     static final Instant HALF = AT.minus(Duration.ofMinutes(30));
-    static final Window WINDOW = new Window(HALF, Map.of(), AT, false);
+    static final Window WINDOW = new Window(HALF, Map.of(), fresh(HALF), AT, false);
     static final PassRecord LAST = new PassRecord(HALF, Map.of(), "field2", AT.minus(Duration.ofHours(1)), "quiet");
     static final Fingerprint DEATH = FindingsTest.DEATH;
     static final Fingerprint FAULT = new Fingerprint("page/fault", "force", "NullPointerException at Digger.dig");
@@ -47,7 +48,7 @@ class WatchTest {
 
     /** Every condition of a quiet pass met, but what {@code answers} say. */
     static Observed observed(Run run, Answer... answers) {
-        return new Observed(AT, run, Optional.of(2), "", live(12), Optional.of(12L), List.of(answers));
+        return new Observed(AT, run, Optional.of(2), "", live(12), Optional.of(12L), List.of(answers), Map.of());
     }
 
     static Observed observed(Answer... answers) {
@@ -69,10 +70,21 @@ class WatchTest {
         return new PassRecord(RUN.started(), read, "field2", fullSetAt, "quiet");
     }
 
+    /** Both sets' fresh start at {@code at}. */
+    static Map<Severity, Instant> fresh(Instant at) {
+        return Map.of(Severity.PAGE, at, Severity.DIG, at);
+    }
+
     @Test
     void withNoPassBeforeTheWindowIsTheRunsOrTheSeedsAndTheWholeSet() {
-        assertEquals(new Window(RUN.started(), Map.of(), AT, true), Watch.window(Optional.empty(), Optional.empty(), RUN, AT));
-        assertEquals(new Window(HALF, Map.of(), AT, true), Watch.window(Optional.empty(), Optional.of(HALF), RUN, AT));
+        assertEquals(new Window(RUN.started(), Map.of(), fresh(RUN.started()), AT, true),
+                Watch.window(Optional.empty(), Optional.empty(), RUN, AT));
+        assertEquals(new Window(HALF, Map.of(), fresh(HALF), AT, true), Watch.window(Optional.empty(), Optional.of(HALF), RUN, AT));
+    }
+
+    @Test
+    void aWindowWithoutAFreshStartForEverySeverityIsRefused() {
+        assertThrows(IllegalArgumentException.class, () -> new Window(HALF, Map.of(), Map.of(Severity.PAGE, HALF), AT, false));
     }
 
     /** Each query from its own watermark, however long ago; one with none from the first pass's start. */
@@ -81,9 +93,10 @@ class WatchTest {
         Instant eightDays = AT.minus(Duration.ofDays(8));
         Window window = Watch.window(Optional.of(last(Map.of("page/death", eightDays, "page/fault", HALF), AT.minus(Duration.ofHours(1)))),
                 Optional.of(AT), RUN, AT);
-        assertEquals(eightDays, window.since("page/death"));
-        assertEquals(HALF, window.since("page/fault"));
-        assertEquals(RUN.started(), window.since("page/sink-stopped"), "never answered: from the first pass's start, the seed unused");
+        assertEquals(eightDays, window.since("page/death", Severity.PAGE));
+        assertEquals(HALF, window.since("page/fault", Severity.PAGE));
+        assertEquals(RUN.started(), window.since("page/sink-stopped", Severity.PAGE),
+                "never answered, and no control's read: from the first pass's start, the seed unused");
         assertFalse(window.fullSet());
     }
 
@@ -92,6 +105,90 @@ class WatchTest {
         assertTrue(Watch.window(Optional.of(last(Map.of(), AT.minus(Watch.FULL_SET))), Optional.empty(), RUN, AT).fullSet());
         assertFalse(Watch.window(Optional.of(last(Map.of(), AT.minus(Watch.FULL_SET).plusSeconds(1))), Optional.empty(), RUN, AT).fullSet());
         assertTrue(Watch.window(Optional.of(last(Map.of(), null)), Optional.empty(), RUN, AT).fullSet());
+    }
+
+    // A query's first read (backlog/watches.md, L2's design): with no watermark, the window its set last read.
+
+    private static final String NEW_DIG = "dig/new";
+    private static final String NEW_PAGE = "page/new";
+
+    private static void firstRead(Window window, Instant dig, Instant page) {
+        assertEquals(dig, window.since(NEW_DIG, Severity.DIG), "a DIG with no watermark");
+        assertEquals(page, window.since(NEW_PAGE, Severity.PAGE), "a PAGE with no watermark");
+    }
+
+    @Test
+    void withNoPassBeforeANewDigReadsTheRunsStartAtMostTheWholeSetBack() {
+        firstRead(Watch.window(Optional.empty(), Optional.empty(), RUN, AT), RUN.started(), RUN.started());
+        Run old = new Run("field2", AT.minus(Duration.ofHours(6)), "2222bbbb", "200");
+        firstRead(Watch.window(Optional.empty(), Optional.empty(), old, AT), AT.minus(Watch.FULL_SET), old.started());
+    }
+
+    @Test
+    void withNoPassBeforeASeedTwoDaysBackIsAPagesAndTheWholeSetBackADigs() {
+        Instant seed = AT.minus(Duration.ofDays(2));
+        firstRead(Watch.window(Optional.empty(), Optional.of(seed), RUN, AT), AT.minus(Watch.FULL_SET), seed);
+    }
+
+    @Test
+    void aNewDigReadsFromTheLastWholeSetAndANewPageFromTheFirstPassWithNoLiveRead() {
+        firstRead(Watch.window(Optional.of(last(Map.of(), AT.minus(Watch.FULL_SET))), Optional.empty(), RUN, AT),
+                AT.minus(Watch.FULL_SET), RUN.started());
+    }
+
+    /** An outage: the whole set last ran with the store answering 30 hours back, the control answered 30 minutes back. */
+    @Test
+    void afterAnOutageANewDigReadsFromTheLastWholeSetAndANewPageFromTheLastLiveRead() {
+        Instant live = AT.minus(Duration.ofMinutes(30));
+        firstRead(Watch.window(Optional.of(last(Map.of("live", live), AT.minus(Duration.ofHours(30)))), Optional.empty(), RUN, AT),
+                AT.minus(Duration.ofHours(30)), live);
+    }
+
+    @Test
+    void withNoWholeSetYetBothReadFromTheFirstPassWithinTheWholeSet() {
+        Instant hour = AT.minus(Duration.ofHours(1));
+        PassRecord last = new PassRecord(hour, Map.of(), "field2", null, "quiet");
+        firstRead(Watch.window(Optional.of(last), Optional.empty(), RUN, AT), hour, hour);
+    }
+
+    /** Pass.json's first {@code from} a day back and no whole set yet: a new DIG reads the whole set back, no further. */
+    @Test
+    void withNoWholeSetYetANewDigReadsAtMostTheWholeSetBack() {
+        PassRecord last = new PassRecord(AT.minus(Duration.ofDays(1)), Map.of(), "field2", null, "quiet");
+        firstRead(Watch.window(Optional.of(last), Optional.empty(), RUN, AT), AT.minus(Watch.FULL_SET), AT.minus(Duration.ofDays(1)));
+    }
+
+    @Test
+    void aQueryWithItsOwnWatermarkReadsFromItWhateverItsSet() {
+        Instant own = AT.minus(Duration.ofDays(3));
+        PassRecord last = last(Map.of("live", HALF, NEW_DIG, own, NEW_PAGE, own), AT.minus(Watch.FULL_SET));
+        firstRead(Watch.window(Optional.of(last), Optional.empty(), RUN, AT), own, own);
+    }
+
+    /**
+     * A build started inside the minute before the pass: its first pass's start lies after {@code at}, and a pin there
+     * would drop a finding after one answered pass. A fresh start is never after {@code at}.
+     */
+    @Test
+    void aFreshStartAfterAtIsAtSoARefusalIsDroppedOnlyAfterTwoAnsweredSets() {
+        Run late = new Run("field3", AT.plusSeconds(30), "3333cccc", "300");
+        Answer refused = new Answer("dig/x", Severity.DIG, Outcome.REFUSED, List.of(), "refused, Code: 47: x");
+        Answer answered = new Answer("dig/x", Severity.DIG, Outcome.ROWS, List.of(), "");
+        Optional<PassRecord> last = Optional.empty();
+        List<Finding> findings = List.of();
+        List<List<Finding>> after = new ArrayList<>();
+        for (int set = 0; set < 3; set++) {
+            Instant at = AT.plus(Watch.FULL_SET.multipliedBy(set));
+            Window window = Watch.window(last, Optional.empty(), late, at);
+            Observed observed = new Observed(at, late, Optional.of(2), "", live(12), Optional.of(12L), List.of(set == 0 ? refused : answered),
+                    Map.of());
+            Verdict verdict = Watch.decide(observed, window, last, findings, List.of(), SETTING);
+            last = Optional.of(verdict.pass());
+            findings = verdict.findings();
+            after.add(findings);
+        }
+        assertEquals(List.of(Fingerprint.refused("dig/x")), after.get(1).stream().map(Finding::print).toList(), "answered once since");
+        assertEquals(List.of(), after.get(2), "answered twice since");
     }
 
     /** The seed: the last C1 line that read the whole store, within 7 days and before {@code at}. */
@@ -130,18 +227,19 @@ class WatchTest {
 
     @Test
     void aGarrisonNotAnsweringIsAFindingUnlessTheBuildIsYoung() {
-        Observed down = new Observed(AT, RUN, Optional.empty(), "no answer from it twice", live(12), Optional.of(12L), List.of());
+        Observed down = new Observed(AT, RUN, Optional.empty(), "no answer from it twice", live(12), Optional.of(12L), List.of(), Map.of());
         assertEquals(List.of(new Seen(Watch.GARRISON_DOWN, Severity.PAGE, "garrison/jvm", 1, "no answer from it twice")), Watch.seen(down));
         Run young = new Run("field3", AT.minusSeconds(60), "3333cccc", "300");
-        assertEquals(List.of(), Watch.seen(new Observed(AT, young, Optional.empty(), "no answer", live(0), Optional.of(0L), List.of())));
+        assertEquals(List.of(), Watch.seen(new Observed(AT, young, Optional.empty(), "no answer", live(0), Optional.of(0L), List.of(),
+                Map.of())));
     }
 
     @Test
     void aGarrisonListingNoSoldierIsAFindingUnlessTheBuildIsYoung() {
-        Observed none = new Observed(AT, RUN, Optional.of(0), "", live(12), Optional.of(12L), List.of());
+        Observed none = new Observed(AT, RUN, Optional.of(0), "", live(12), Optional.of(12L), List.of(), Map.of());
         assertEquals(List.of(Watch.NO_SOLDIERS), Watch.seen(none).stream().map(Seen::print).toList());
         Run young = new Run("field3", AT.minusSeconds(60), "3333cccc", "300");
-        assertEquals(List.of(), Watch.seen(new Observed(AT, young, Optional.of(0), "", live(0), Optional.of(0L), List.of())));
+        assertEquals(List.of(), Watch.seen(new Observed(AT, young, Optional.of(0), "", live(0), Optional.of(0L), List.of(), Map.of())));
     }
 
     @Test
@@ -150,7 +248,7 @@ class WatchTest {
         List<Seen> fromAnAssertion = Watch.seen(observed(gone));
         assertEquals(List.of(new Seen(Watch.STORE_DOWN, Severity.PAGE, "store/clickhouse", 1, "no answer (exit 7): refused")), fromAnAssertion);
         Answer control = new Answer("live", Severity.PAGE, Outcome.NO_ANSWER, List.of(), "no answer (exit 7): refused");
-        Observed fromTheControl = new Observed(AT, RUN, Optional.of(2), "", control, Optional.empty(), List.of());
+        Observed fromTheControl = new Observed(AT, RUN, Optional.of(2), "", control, Optional.empty(), List.of(), Map.of());
         assertEquals(List.of(Watch.STORE_DOWN), Watch.seen(fromTheControl).stream().map(Seen::print).toList());
     }
 
@@ -164,16 +262,17 @@ class WatchTest {
     @Test
     void aControlWithNoCountIsAFindingWhenNothingElseIs() {
         Answer said = new Answer("live", Severity.PAGE, Outcome.ROWS, List.of(), "{\"status_rows\":null}");
-        Observed none = new Observed(AT, RUN, Optional.of(2), "", said, Optional.empty(), List.of());
+        Observed none = new Observed(AT, RUN, Optional.of(2), "", said, Optional.empty(), List.of(), Map.of());
         assertEquals(List.of(new Seen(Watch.NO_COUNT, Severity.PAGE, "status/live", 1,
                 "the control's answer has no count of rows: {\"status_rows\":null}")), Watch.seen(none));
-        Observed withADeath = new Observed(AT, RUN, Optional.of(2), "", said, Optional.empty(), List.of(rows("page/death", row(DEATH, 1))));
+        Observed withADeath = new Observed(AT, RUN, Optional.of(2), "", said, Optional.empty(), List.of(rows("page/death", row(DEATH, 1))),
+                Map.of());
         assertEquals(List.of(DEATH), Watch.seen(withADeath).stream().map(Seen::print).toList());
     }
 
     @Test
     void noRowsOfABuildPastYoungIsAFinding() {
-        Observed none = new Observed(AT, RUN, Optional.of(2), "", live(0), Optional.of(0L), List.of());
+        Observed none = new Observed(AT, RUN, Optional.of(2), "", live(0), Optional.of(0L), List.of(), Map.of());
         assertEquals(List.of(new Seen(Watch.NO_ROWS, Severity.PAGE, "status/live", 1, "no status rows of field2 in the 5 minutes to "
                 + "2026-11-29 12:00:00.000")), Watch.seen(none));
     }
@@ -202,7 +301,7 @@ class WatchTest {
     /** F1: the garrison down never offered its restart is due once its build is old enough, doubled or not. */
     @Test
     void aGarrisonDownNeverOfferedItsRestartIsDueOnceItsBuildIsOldEnough() {
-        Observed observed = new Observed(AT, RUN, Optional.empty(), "no answer", live(12), Optional.of(12L), List.of());
+        Observed observed = new Observed(AT, RUN, Optional.empty(), "no answer", live(12), Optional.of(12L), List.of(), Map.of());
         Finding known = new Finding(Watch.GARRISON_DOWN, Severity.PAGE, AT.minus(Duration.ofHours(1)), "field2", "2222bbbb", HALF, 2, 2, "w-1",
                 0, null, List.of());
         Verdict verdict = decide(observed, List.of(known), List.of());
@@ -210,7 +309,8 @@ class WatchTest {
         assertTrue(verdict.brief().orElseThrow().contains("deploy.sh"), verdict.brief().orElseThrow());
         assertEquals(AT, verdict.findings().getFirst().restartOfferedAt());
         Finding offered = verdict.findings().getFirst();
-        Observed again = new Observed(AT.plus(Duration.ofMinutes(30)), RUN, Optional.empty(), "no answer", live(12), Optional.of(12L), List.of());
+        Observed again = new Observed(AT.plus(Duration.ofMinutes(30)), RUN, Optional.empty(), "no answer", live(12), Optional.of(12L),
+                List.of(), Map.of());
         assertEquals(Kind.KNOWN, Watch.decide(again, WINDOW, Optional.of(LAST), List.of(offered),
                 List.of(new Ended(TOKEN, AT, "done", "")), SETTING).kind());
     }
@@ -239,7 +339,7 @@ class WatchTest {
     @Test
     void nothingFoundOfAYoungBuildIsUnproven() {
         Run young = new Run("field3", AT.minusSeconds(60), "3333cccc", "300");
-        Observed observed = new Observed(AT, young, Optional.of(0), "", live(0), Optional.of(0L), List.of());
+        Observed observed = new Observed(AT, young, Optional.of(0), "", live(0), Optional.of(0L), List.of(), Map.of());
         Verdict verdict = decide(observed, List.of(), List.of());
         assertEquals(Kind.UNPROVEN, verdict.kind());
         assertEquals("2026-11-29T12:00:00Z field3 3333cccc young soldiers=0 status_rows=0", verdict.line());
@@ -352,27 +452,34 @@ class WatchTest {
     @Test
     void theStoreDownIsABriefAndTheWindowStays() {
         Answer control = new Answer("live", Severity.PAGE, Outcome.NO_ANSWER, List.of(), "no answer (exit 7): refused");
-        Observed observed = new Observed(AT, RUN, Optional.of(2), "", control, Optional.empty(), List.of());
+        Observed observed = new Observed(AT, RUN, Optional.of(2), "", control, Optional.empty(), List.of(), Map.of());
         Verdict verdict = decide(observed, List.of(), List.of());
         assertEquals(Kind.BRIEF, verdict.kind());
         assertEquals(new PassRecord(HALF, Map.of(), "field2", AT.minus(Duration.ofHours(1)), "page"), verdict.pass());
         assertTrue(verdict.line().contains(" page soldiers=2 status_rows=unread store/clickhouse=1 brief="), verdict.line());
     }
 
-    /** F2: each query's watermark moves by its own answer: answered on, refused or unanswered kept, not asked kept. */
+    /**
+     * F2: each query's watermark moves by its own answer: answered on, refused, unanswered or not asked kept - one with
+     * none yet kept at the {@code since} it was, or would have been, asked with.
+     */
     @Test
     void eachQueryMovesItsOwnWatermark() {
         Answer refused = new Answer("page/fault", Severity.PAGE, Outcome.REFUSED, List.of(), "refused, Code: 47: x");
         Answer gone = new Answer("page/sink-stopped", Severity.PAGE, Outcome.NO_ANSWER, List.of(), "no answer (exit 52)");
-        Window window = new Window(HALF, Map.of("page/fault", HALF.minusSeconds(600), "dig/stuck", HALF.minusSeconds(900)), AT, false);
-        Verdict verdict = Watch.decide(observed(rows("page/death"), refused, gone), window, Optional.of(LAST), List.of(), List.of(), SETTING);
-        assertEquals(Map.of("live", AT, "page/death", AT, "page/fault", HALF.minusSeconds(600), "dig/stuck", HALF.minusSeconds(900)),
-                verdict.pass().read());
+        Instant fresh = HALF.minusSeconds(1200);
+        Window window = new Window(HALF, Map.of("page/fault", HALF.minusSeconds(600), "dig/stuck", HALF.minusSeconds(900)),
+                Map.of(Severity.PAGE, fresh, Severity.DIG, HALF), AT, false);
+        Observed observed = new Observed(AT, RUN, Optional.of(2), "", live(12), Optional.of(12L), List.of(rows("page/death"), refused, gone),
+                Map.of("page/later", Severity.PAGE, "dig/stuck", Severity.DIG, "dig/new", Severity.DIG));
+        Verdict verdict = Watch.decide(observed, window, Optional.of(LAST), List.of(), List.of(), SETTING);
+        assertEquals(Map.of("live", AT, "page/death", AT, "page/fault", HALF.minusSeconds(600), "dig/stuck", HALF.minusSeconds(900),
+                "page/sink-stopped", fresh, "page/later", fresh, "dig/new", HALF), verdict.pass().read());
     }
 
     @Test
     void theWholeSetAnsweredMovesItsTimeOn() {
-        Window full = new Window(HALF, Map.of(), AT, true);
+        Window full = new Window(HALF, Map.of(), fresh(HALF), AT, true);
         Verdict verdict = Watch.decide(observed(), full, Optional.empty(), List.of(), List.of(), SETTING);
         assertEquals(new PassRecord(HALF, Map.of("live", AT), "field2", AT, "quiet"), verdict.pass());
     }
@@ -386,7 +493,7 @@ class WatchTest {
 
     @Test
     void theGarrisonDownDoubledIsBriefedWithItsRestartGiven() {
-        Observed down = new Observed(AT, RUN, Optional.empty(), "no answer", live(12), Optional.of(12L), List.of());
+        Observed down = new Observed(AT, RUN, Optional.empty(), "no answer", live(12), Optional.of(12L), List.of(), Map.of());
         Finding offered = new Finding(Watch.GARRISON_DOWN, Severity.PAGE, AT.minus(Duration.ofHours(1)), "field2", "2222bbbb", HALF, 1, 1,
                 "w-1", 0, AT.minus(Duration.ofMinutes(30)), List.of());
         Verdict verdict = decide(down, List.of(offered),
