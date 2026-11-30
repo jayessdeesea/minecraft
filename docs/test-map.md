@@ -16,7 +16,7 @@ reached through a dot (`Digger.Progress`) is the outer type's. A main class no r
 name in `AREAS` that names no class as stale.
 
 <!-- generated:totals -->
-367 test files: 338 test classes and 29 support classes; 63817 lines of tests against 70953 of main code, 496 main classes in 14 layers once each cycle is taken as one.
+368 test files: 339 test classes and 29 support classes; 64046 lines of tests against 70953 of main code, 496 main classes in 14 layers once each cycle is taken as one.
 <!-- /generated:totals -->
 
 ## The hierarchy
@@ -44,24 +44,24 @@ tiers above it, not on those below, except within a cycle and along the edges "T
 <!-- generated:tiers -->
 | Tier | Area | Main classes | Main lines | Own test classes | Test lines | Test classes reaching it |
 |---|---|---|---|---|---|---|
-| Foundations | values | 18 | 825 | 5 | 245 | 224 |
-| Foundations | contract | 14 | 1305 | 7 | 448 | 191 |
-| Foundations | wire | 96 | 4812 | 31 | 2215 | 119 |
-| Foundations | world-model | 11 | 2406 | 7 | 774 | 154 |
-| Foundations | telemetry | 10 | 328 | 2 | 88 | 91 |
-| Getting about | navigation | 15 | 2583 | 12 | 3594 | 125 |
-| Getting about | movement | 10 | 1565 | 3 | 368 | 115 |
-| Fighting | combat | 12 | 1439 | 16 | 2167 | 200 |
-| Trades | dig-build | 15 | 5051 | 14 | 5011 | 66 |
-| Trades | craft | 8 | 1980 | 6 | 1056 | 58 |
-| Trades | stores-supply | 14 | 3636 | 10 | 1372 | 53 |
-| Trades | food-farm | 17 | 3608 | 21 | 5099 | 120 |
-| Trades | wood | 4 | 776 | 5 | 661 | 125 |
-| The soldier | soldier | 4 | 1190 | 15 | 3566 | 63 |
-| Command | squad | 18 | 2478 | 20 | 4019 | 154 |
-| Command | platoon | 28 | 3241 | 21 | 4260 | 134 |
-| Command | model | 13 | 1736 | 5 | 976 | 45 |
-| Garrison shell | garrison-shell | 105 | 23043 | 80 | 11418 | 106 |
+| Foundations | values | 18 | 825 | 5 | 245 | 225 |
+| Foundations | contract | 14 | 1305 | 7 | 448 | 192 |
+| Foundations | wire | 96 | 4812 | 31 | 2215 | 120 |
+| Foundations | world-model | 11 | 2406 | 7 | 774 | 155 |
+| Foundations | telemetry | 10 | 328 | 2 | 88 | 92 |
+| Getting about | navigation | 15 | 2583 | 12 | 3594 | 126 |
+| Getting about | movement | 10 | 1565 | 3 | 368 | 116 |
+| Fighting | combat | 12 | 1439 | 16 | 2167 | 201 |
+| Trades | dig-build | 15 | 5051 | 14 | 5095 | 67 |
+| Trades | craft | 8 | 1980 | 6 | 1056 | 59 |
+| Trades | stores-supply | 14 | 3636 | 10 | 1372 | 54 |
+| Trades | food-farm | 17 | 3608 | 21 | 5099 | 121 |
+| Trades | wood | 4 | 776 | 5 | 661 | 126 |
+| The soldier | soldier | 4 | 1190 | 15 | 3566 | 64 |
+| Command | squad | 18 | 2478 | 20 | 4067 | 155 |
+| Command | platoon | 28 | 3241 | 21 | 4260 | 135 |
+| Command | model | 13 | 1736 | 5 | 976 | 46 |
+| Garrison shell | garrison-shell | 105 | 23043 | 81 | 11515 | 107 |
 | Landing queue | landing | 84 | 8951 | 53 | 10833 | 52 |
 | Test harness | simulator | 0 | 0 | 4 | 196 | 0 |
 | Test harness | suite | 0 | 0 | 1 | 344 | 0 |
@@ -77,22 +77,22 @@ many name it directly.
 <!-- generated:key -->
 | Class | Area | Layer | Test classes reaching it | Naming it directly |
 |---|---|---|---|---|
-| `Pathfinder` | navigation | 3 | 102 | 15 |
-| `Footing` | navigation | 4 | 66 | 3 |
-| `Clearing` | navigation | 3 | 102 | 4 |
-| `Mover` | movement | 7 | 58 | 1 |
-| `Gait` | movement | 6 | 58 | 1 |
-| `Body` | movement | 5 | 59 | 0 |
-| `DeterministicSoldier` | soldier | 8 | 58 | 16 |
-| `Contact` | combat | 5 | 61 | 2 |
-| `Hardness` | world-model | 1 | 122 | 8 |
-| `Digger` | dig-build | 5 | 64 | 5 |
-| `Miner` | dig-build | 5 | 64 | 4 |
-| `Farmer` | food-farm | 7 | 47 | 3 |
-| `Forester` | wood | 8 | 43 | 1 |
-| `DrillSquadLeader` | squad | 7 | 42 | 7 |
-| `DrillPlatoonLeader` | platoon | 7 | 40 | 2 |
-| `SoldierRunner` | garrison-shell | 11 | 39 | 13 |
+| `Pathfinder` | navigation | 3 | 103 | 15 |
+| `Footing` | navigation | 4 | 67 | 3 |
+| `Clearing` | navigation | 3 | 103 | 4 |
+| `Mover` | movement | 7 | 59 | 1 |
+| `Gait` | movement | 6 | 59 | 1 |
+| `Body` | movement | 5 | 60 | 0 |
+| `DeterministicSoldier` | soldier | 8 | 59 | 16 |
+| `Contact` | combat | 5 | 62 | 2 |
+| `Hardness` | world-model | 1 | 123 | 8 |
+| `Digger` | dig-build | 5 | 65 | 5 |
+| `Miner` | dig-build | 5 | 65 | 4 |
+| `Farmer` | food-farm | 7 | 48 | 3 |
+| `Forester` | wood | 8 | 44 | 1 |
+| `DrillSquadLeader` | squad | 7 | 43 | 7 |
+| `DrillPlatoonLeader` | platoon | 7 | 41 | 2 |
+| `SoldierRunner` | garrison-shell | 11 | 40 | 13 |
 <!-- /generated:key -->
 
 ## Tangles
@@ -166,10 +166,10 @@ it is a level reading one above its own.
 | Foundations | 46 | - | - | - | - | 6 | - | 3770 |
 | Getting about | 13 | 1 | - | 1 | - | - | - | 3962 |
 | Fighting | 9 | 7 | - | - | - | - | - | 2167 |
-| Trades | 42 | 4 | 1 | 8 | - | 1 | - | 13199 |
+| Trades | 42 | 4 | 1 | 8 | - | 1 | - | 13283 |
 | The soldier | 12 | 1 | - | 1 | - | 1 | - | 3566 |
-| Command | 35 | - | 2 | 7 | - | 2 | - | 9255 |
-| Garrison shell | 72 | - | 2 | 1 | 1 | 4 | - | 11418 |
+| Command | 35 | - | 2 | 7 | - | 2 | - | 9303 |
+| Garrison shell | 73 | - | 2 | 1 | 1 | 4 | - | 11515 |
 | Landing queue | 53 | - | - | - | - | - | - | 10833 |
 | Test harness | 1 | - | 3 | - | - | - | 1 | 540 |
 <!-- /generated:kinds -->
@@ -334,12 +334,12 @@ the server's rule its own way.
 | [LightingTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/supply/LightingTest.java) | unit/table | 179 | 6 |  | Lighting |
 | [MasonTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/supply/MasonTest.java) | unit/table | 501 | 11 |  | Mason |
 | [MineHeadTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/farm/MineHeadTest.java) | unit/table | 54 | 2 |  | MineHead |
-| [MinerTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/supply/MinerTest.java) | unit/table | 941 | 33 |  | Miner |
+| [MinerTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/supply/MinerTest.java) | unit/table | 975 | 35 |  | Miner |
 | [StaircaseTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/supply/StaircaseTest.java) | unit/table | 362 | 15 |  | Staircase |
 | [StairsWalkTest](../bot/src/test/java/io/github/jayessdeesea/minecraft/bot/supply/StairsWalkTest.java) | unit/table | 178 | 9 |  | StairsWalk |
 | [BuilderSimulationTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/BuilderSimulationTest.java) | squad sim | 343 | 9 | slow | Builder |
 | [CampLightSimulationTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/CampLightSimulationTest.java) | squad sim | 296 | 7 | slow | - |
-| [MineSimulationTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/MineSimulationTest.java) | squad sim | 609 | 18 | slow | - |
+| [MineSimulationTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/MineSimulationTest.java) | squad sim | 659 | 19 | slow | - |
 | [WallSimulationTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/WallSimulationTest.java) | squad sim | 361 | 7 | slow | - |
 
 #### craft (6)
@@ -444,7 +444,7 @@ the server's rule its own way.
 | [ResupplyTest](../command/src/test/java/io/github/jayessdeesea/minecraft/command/ResupplyTest.java) | unit/table | 50 | 3 |  | Resupply |
 | [ReviewOrdersTest](../command/src/test/java/io/github/jayessdeesea/minecraft/command/ReviewOrdersTest.java) | unit/table | 139 | 4 |  | ReviewOrders |
 | [ShareWatchTest](../command/src/test/java/io/github/jayessdeesea/minecraft/command/ShareWatchTest.java) | unit/table | 95 | 6 |  | ShareWatch |
-| [TaskRegisterTest](../command/src/test/java/io/github/jayessdeesea/minecraft/command/TaskRegisterTest.java) | unit/table | 158 | 11 |  | TaskRegister |
+| [TaskRegisterTest](../command/src/test/java/io/github/jayessdeesea/minecraft/command/TaskRegisterTest.java) | unit/table | 206 | 14 |  | TaskRegister |
 | [TaskingTest](../command/src/test/java/io/github/jayessdeesea/minecraft/command/TaskingTest.java) | unit/table | 103 | 8 |  | Tasking |
 | [WorkOrdersTest](../command/src/test/java/io/github/jayessdeesea/minecraft/command/WorkOrdersTest.java) | unit/table | 77 | 5 |  | WorkOrders |
 | [DecisionPaceTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/DecisionPaceTest.java) | sim part | 720 | 17 |  | - |
@@ -491,7 +491,7 @@ the server's rule its own way.
 
 ### Garrison shell
 
-#### garrison-shell (80)
+#### garrison-shell (81)
 
 | Test | Kind | Lines | Tests | Slow | Subject |
 |---|---|---|---|---|---|
@@ -552,6 +552,7 @@ the server's rule its own way.
 | [ScoreboardTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/ScoreboardTest.java) | unit/table | 66 | 4 |  | Scoreboard |
 | [SiteGeometryTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/SiteGeometryTest.java) | unit/table | 29 | 2 |  | SiteGeometry |
 | [SoldierErrandsTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/SoldierErrandsTest.java) | unit/table | 111 | 6 |  | SoldierErrands |
+| [SoldierRequestsTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/SoldierRequestsTest.java) | unit/table | 97 | 4 |  | SoldierRequests |
 | [SoldierStateTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/SoldierStateTest.java) | unit/table | 435 | 18 |  | SoldierState |
 | [SquadStateTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/SquadStateTest.java) | unit/table | 60 | 2 |  | SquadState |
 | [StockpileDrawTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/StockpileDrawTest.java) | unit/table | 67 | 5 |  | ? |
