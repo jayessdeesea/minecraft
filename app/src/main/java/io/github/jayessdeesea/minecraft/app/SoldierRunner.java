@@ -5832,31 +5832,26 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                             .map(s -> CampGround.area(s.status().position(), chainOfCommand.foothold().map(Foothold::camp), WALL_RADIUS)).orElse(null));
                 }, cause -> onDisconnected(definition, activeScheduler, cause)));
         joined.thenAccept(sessionReady::complete);
-        joined.thenAcceptBoth(firstPosition, (session, spawn) -> {
+        Joins.settle(joined, firstPosition, (session, spawn) -> {
                     joinAttempts.remove(name);
                     onJoined(definition, placementAudit.wrap(definition.name(), session, inventory), spawn, activeScheduler, activeSoldier, lastHealth,
                             lastKit, inventory, supplyRun, armourerRef, depositorRef, torchmakerRef); // its placings above sea level audited
-                }).exceptionally(cause -> {
+                }, cause -> {
                     if (stopping) {
-                        return null;
+                        return;
                     }
                     // Tried again, backing off, for as long as it takes: a server restarting after its
                     // watchdog takes a minute, and one try left the whole garrison off the field.
                     int attempt = joinAttempts.merge(name, 1, Integer::sum);
-                    long delay = Math.min(REJOIN_MAX_MILLIS, REJOIN_FIRST_MILLIS << Math.min(attempt - 1, 10));
+                    long delay = Joins.backoff(attempt);
                     LOG.error("{} failed to join {}:{} - {} - trying again in {} s (attempt {})", name, HOST, PORT, cause.getMessage(),
                             delay / 1000, attempt, cause);
                     ScheduledExecutorService retry = reconnects;
-                    if (retry == null) {
-                        return null; // never run(): a test's one connection, not the garrison
+                    if (retry != null) { // null: never run(), a test's one connection, not the garrison
+                        retry.schedule(loudly(name + "'s rejoin", () -> connect(definition)), delay, TimeUnit.MILLISECONDS);
                     }
-                    retry.schedule(loudly(name + "'s rejoin", () -> connect(definition)), delay, TimeUnit.MILLISECONDS);
-                    return null;
                 });
     }
-
-    /** The first wait before a failed join is tried again, doubled each failure up to the most. */
-    static final long REJOIN_FIRST_MILLIS = 5_000, REJOIN_MAX_MILLIS = 60_000;
 
     /** Failed joins in a row, by soldier - cleared on a join; written from each connection's event loop. */
     private final Map<String, Integer> joinAttempts = new ConcurrentHashMap<>();
@@ -7205,8 +7200,8 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
      * from scratch via {@link #connect}, which re-seeds a brand new {@link DeterministicSoldier}
      * from the new session's own spawn position. One immediate attempt; a join that fails - the
      * server down, or closing the connection mid-login as it restarts - is tried again by
-     * {@code connect}'s {@code exceptionally}, backing off from {@link #REJOIN_FIRST_MILLIS} to
-     * {@link #REJOIN_MAX_MILLIS}, logged each time, for as long as it takes.
+     * {@code connect}'s failure handler ({@link Joins#settle}), backing off from {@link Joins#FIRST_MILLIS} to
+     * {@link Joins#MAX_MILLIS}, logged each time, for as long as it takes.
      */
     private void onDisconnected(SoldierDefinition definition, AtomicReference<ScheduledExecutorService> activeScheduler, Throwable cause) {
         String name = definition.name();

@@ -318,7 +318,7 @@ rule, that doc is where the detail and the "why" for each stage lives.
 `app`'s squad simulation runs a whole squad through a task with the real runner, chain of
 command, drills and routines, in seconds - its scenarios a class a family (`SquadSimulationTest`, and
 beside it the mine's, the keep's and its builders', the wall's, the camp's light, food, recovery, the
-farm's and the wood's duties, routing), each under the 1000-line limit:
+farm's and the wood's duties, routing, the rejoin after a server stops), each under the 1000-line limit:
 - **Time and threads** come from `Clockwork`: the wall clock and real threads in the app, and in
   the test `SimClock`, which runs every scheduler on one simulated clock, in time order, on the
   test's thread. A run is the same every time, and a task that throws fails it.
@@ -332,7 +332,8 @@ farm's and the wood's duties, routing), each under the 1000-line limit:
   into water or off a drop (`SimAnimals`); `AnimalScoutEvalTest` walks `bot.supply.Herder` against them, and
   `ScoutMissionSimulationTest` a squad on the operator's mission. A soldier is sent the chunks in view of where it
   joins and those that come into view as it walks, each once, none unloaded behind it (`SimChunks`). What it
-  doesn't model throws, naming the action.
+  doesn't model throws, naming the action. A server that stops and starts is a connector wrapped round its joins,
+  refusing them while down (`RejoinSimulationTest`).
 - **The platoon leader and squad leader are scripted**: a `PlatoonLeader` that hands out a fixed objective, and
   a `ChatModel` that answers a fixed `SquadOrder`.
 - **One builder wires the squad**: `SimSquad` takes the ground's server and clock, the roster, the kit, the scripted
