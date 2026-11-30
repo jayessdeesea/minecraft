@@ -37,8 +37,8 @@ docker compose exec ollama ollama pull qwen3:14b       # once - ~9 GB into the o
   "The telemetry queries" in § 3, and the watch's assertions under `tools/ops/telemetry/assert/` follow it there. A run
   started by hand, not by `deploy.sh`, is
   `by-hand-<its start, UTC, e.g. 20261127T163000Z>`. `TelemetryLiveIT` checks the sink against a scratch store
-  given as `-Dtelemetry.url=` (its javadoc has the `docker run`), never this one - it moves the tables' TTL; with no
-  URL it's skipped.
+  given as `-Dtelemetry.url=` (its javadoc has the `docker run`), never this one - it moves the tables' TTL, and fails
+  before writing anything to a store holding any run but a test's, in any table; with no URL it's skipped.
 
 Day to day:
 

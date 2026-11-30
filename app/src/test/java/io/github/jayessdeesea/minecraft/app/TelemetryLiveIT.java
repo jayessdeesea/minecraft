@@ -49,7 +49,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 /**
  * The garrison's sink against the store at {@code -Dtelemetry.url} - a scratch one, never the garrison's, since this
  * moves its tables' TTL: the schema applied as the store's own user, a row sent and read back, the queries of
- * tools/ops/telemetry/ run, and a change of retention that rewrites no part. Skipped with no URL given. Outside the
+ * tools/ops/telemetry/ run, and a change of retention that rewrites no part. Skipped with no URL given; failed, before
+ * anything is written, on a store holding any run but a test's. Outside the
  * verify, like the protocol's live tests: {@code docker run -d --rm --name telemetry-it -p 127.0.0.1:18123:8123 -e
  * CLICKHOUSE_USER=force -e CLICKHOUSE_PASSWORD=force -e CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 <compose.yaml's image>},
  * then {@code mvn -o -q test -pl app -am -Dtest=TelemetryLiveIT -Dsurefire.failIfNoSpecifiedTests=false
@@ -63,10 +64,26 @@ class TelemetryLiveIT {
     private URI url;
 
     @BeforeEach
-    void aStoreNamed() {
+    void aStoreNamed() throws Exception {
         String given = System.getProperty("telemetry.url");
         assumeTrue(given != null && !given.isBlank(), "no -Dtelemetry.url: a scratch store's, never the garrison's");
         url = URI.create(given);
+        assertEquals(List.of(), aRunNotThis(), "a store holding a run of the force's is the garrison's, never a scratch one: " + url);
+    }
+
+    /**
+     * The runs not a test's in any table of the store that has a run - none in a scratch one. A garrison's store would be
+     * written into, its TTL moved and its watch paged by this test's rows, so it is refused before anything is written.
+     */
+    private List<JsonNode> aRunNotThis() throws IOException, InterruptedException {
+        List<JsonNode> others = new ArrayList<>();
+        for (JsonNode table : query("SELECT c.table AS name FROM system.columns c JOIN system.tables t ON t.database = c.database AND t.name = c.table"
+                + " WHERE c.database = 'force' AND c.name = 'run' AND t.engine LIKE '%MergeTree' ORDER BY name", Map.of())) {
+            for (JsonNode run : query("SELECT DISTINCT run FROM force.`" + table.get("name").asText() + "` WHERE run NOT LIKE 'it-%' LIMIT 3", Map.of())) {
+                others.add(JSON.createObjectNode().put(table.get("name").asText(), run.get("run").asText()));
+            }
+        }
+        return others;
     }
 
     private ClickHouseSink sink(String run, int retentionDays) {
