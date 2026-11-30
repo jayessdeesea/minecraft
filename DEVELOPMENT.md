@@ -448,11 +448,20 @@ clickhouse-local, in Docker - Docker Desktop must be up for the quick tier and t
 `sh C:/mc-worktrees/launcher/tools/ops/launch.sh` every 30 minutes - the garrison watch's pass
 (docs/watches/garrison.md, "A run from the schedule"). Its worktree is made once by hand, beside the deploy's:
 `git worktree add --detach C:/mc-worktrees/launcher origin/main`; `launch.sh` keeps it at `origin/main` and refuses it
-dirty or on a branch. Each pass is a line of `C:/mc-state/garrison/watch/passes.log` - its time, the run, its commit,
-`quiet`, `young` or `page` with what was found - or `error` and why, for a pass that couldn't be made - and
-`stale: fetch failed` when the fetch was. `watch-pass.sh` takes
-`GARRISON_RUNS`, `WATCH_STATE`, `GARRISON_STATUS_URL`, `WATCH_STATUS_RETRY`, `WATCH_MAIN_CHECKOUT` and
-`TELEMETRY_URL` to run against another garrison and store (`WatchPassTest`).
+dirty or on a branch. The pass is the `launcher` module's jar, which `launch.sh` builds there
+(`mvn -o -q -pl launcher clean package -DskipTests`) when `launcher/` or the root `pom.xml` at HEAD differs from what
+`launcher/target/built-from` records, then runs: `java -jar launcher/target/launcher-<version>-app.jar pass`. Each pass
+is a line of `C:/mc-state/garrison/watch/passes.log` - its time, the run, its commit, `quiet`, `young`, `known`, `held`
+or `page`, the soldiers and status rows read, each finding's key and count (`page/death=1`), then `brief=<token>` or
+`held=<one-at-a-time|spacing|reserve|cap>`, `stale=<token>` for a session it closed, and `; stale: fetch failed` when
+the fetch was - or `error` and why, for a pass that couldn't be made. Beside it are `pass.json` (each query's
+watermark, its next `since`), `findings.json` (each fingerprint's count, when a session dug it, when its restart was
+offered and the rows it was last seen with) and `briefs/<token>.md`; the one cap's
+ledger is `C:/mc-state/launcher/sessions.jsonl`, and `C:/mc-state/launcher/launch.lock` holds one launch at a time. A
+session ends with `sh C:/mc-worktrees/launcher/tools/ops/launch.sh done <token> "<what was found>"`, which appends its
+end to the ledger. The jar takes `GARRISON_RUNS`, `WATCH_STATE`, `LAUNCHER_STATE`, `GARRISON_STATUS_URL`,
+`WATCH_STATUS_RETRY`, `WATCH_MAIN_CHECKOUT` and `TELEMETRY_URL` to run against another garrison, store and state;
+`launch.sh` takes `LAUNCH_MVN` and `LAUNCH_JAVA` (`LaunchShTest`).
 
 A soldier rejoins where it last logged out, so a squad that last ran a scenario starts on the
 arena; `spreadplayers` puts them back on the ground. `minecraft.yield-to-experiments` stands the

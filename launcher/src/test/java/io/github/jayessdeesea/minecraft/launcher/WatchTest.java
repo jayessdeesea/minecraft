@@ -1,0 +1,398 @@
+package io.github.jayessdeesea.minecraft.launcher;
+
+import io.github.jayessdeesea.minecraft.launcher.Answer.Outcome;
+import io.github.jayessdeesea.minecraft.launcher.SessionRecord.Ended;
+import io.github.jayessdeesea.minecraft.launcher.SessionRecord.Started;
+import io.github.jayessdeesea.minecraft.launcher.Verdict.Kind;
+import org.junit.jupiter.api.Test;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Watch's window, what a pass found, the restart and the verdict that composes the cap and the findings, a row each. */
+class WatchTest {
+
+    static final Instant AT = Instant.parse("2026-11-29T12:00:00Z");
+    static final Run RUN = new Run("field2", Instant.parse("2026-11-29T09:00:00Z"), "2222bbbb", "200");
+    static final Setting SETTING = new Setting("C:/mc-worktrees/launcher", "C:/the/main/checkout", "http://127.0.0.1:8125/status", "");
+    static final Instant HALF = AT.minus(Duration.ofMinutes(30));
+    static final Window WINDOW = new Window(HALF, Map.of(), AT, false);
+    static final PassRecord LAST = new PassRecord(HALF, Map.of(), "field2", AT.minus(Duration.ofHours(1)), "quiet");
+    static final Fingerprint DEATH = FindingsTest.DEATH;
+    static final Fingerprint FAULT = new Fingerprint("page/fault", "force", "NullPointerException at Digger.dig");
+    static final String TOKEN = "w-20261129T120000Z";
+    /** What a finding keeps of the pass that saw {@code row(DEATH, n)}. */
+    static final List<String> DEATH_ROW = List.of("page/death {\"f_unit\":\"Alpha\"}");
+
+    static Row row(Fingerprint print, long n) {
+        return new Row(print.unit(), print.cause(), n, AT, AT, Map.of(), "{\"f_unit\":\"" + print.unit() + "\"}");
+    }
+
+    static Answer rows(String assertion, Row... rows) {
+        return new Answer(assertion, Severity.PAGE, Outcome.ROWS, List.of(rows), "");
+    }
+
+    static Answer live(long statusRows) {
+        return new Answer("live", Severity.PAGE, Outcome.ROWS, List.of(), "{\"status_rows\":" + statusRows + "}");
+    }
+
+    /** Every condition of a quiet pass met, but what {@code answers} say. */
+    static Observed observed(Run run, Answer... answers) {
+        return new Observed(AT, run, Optional.of(2), "", live(12), Optional.of(12L), List.of(answers));
+    }
+
+    static Observed observed(Answer... answers) {
+        return observed(RUN, answers);
+    }
+
+    private static Verdict decide(Observed observed, List<Finding> findings, List<SessionRecord> ledger) {
+        return Watch.decide(observed, WINDOW, Optional.of(LAST), findings, ledger, SETTING);
+    }
+
+    private static Finding dug(Fingerprint print, long count, long dugAt, String session, int staleRetries) {
+        return new Finding(print, Severity.PAGE, AT.minus(Duration.ofHours(1)), "field2", "2222bbbb", AT.minus(Duration.ofMinutes(30)),
+                count, dugAt, session, staleRetries);
+    }
+
+    // The window.
+
+    private static PassRecord last(Map<String, Instant> read, Instant fullSetAt) {
+        return new PassRecord(RUN.started(), read, "field2", fullSetAt, "quiet");
+    }
+
+    @Test
+    void withNoPassBeforeTheWindowIsTheRunsOrTheSeedsAndTheWholeSet() {
+        assertEquals(new Window(RUN.started(), Map.of(), AT, true), Watch.window(Optional.empty(), Optional.empty(), RUN, AT));
+        assertEquals(new Window(HALF, Map.of(), AT, true), Watch.window(Optional.empty(), Optional.of(HALF), RUN, AT));
+    }
+
+    /** Each query from its own watermark, however long ago; one with none from the first pass's start. */
+    @Test
+    void eachQueryReadsFromItsOwnLastAnswerHoweverLongAgo() {
+        Instant eightDays = AT.minus(Duration.ofDays(8));
+        Window window = Watch.window(Optional.of(last(Map.of("page/death", eightDays, "page/fault", HALF), AT.minus(Duration.ofHours(1)))),
+                Optional.of(AT), RUN, AT);
+        assertEquals(eightDays, window.since("page/death"));
+        assertEquals(HALF, window.since("page/fault"));
+        assertEquals(RUN.started(), window.since("page/sink-stopped"), "never answered: from the first pass's start, the seed unused");
+        assertFalse(window.fullSet());
+    }
+
+    @Test
+    void theWholeSetRunsFourHoursAfterItLastDidOrWhenItNeverHas() {
+        assertTrue(Watch.window(Optional.of(last(Map.of(), AT.minus(Watch.FULL_SET))), Optional.empty(), RUN, AT).fullSet());
+        assertFalse(Watch.window(Optional.of(last(Map.of(), AT.minus(Watch.FULL_SET).plusSeconds(1))), Optional.empty(), RUN, AT).fullSet());
+        assertTrue(Watch.window(Optional.of(last(Map.of(), null)), Optional.empty(), RUN, AT).fullSet());
+    }
+
+    /** The seed: the last C1 line that read the whole store, within 7 days and before {@code at}. */
+    @Test
+    void theSeedIsTheLastWholePassWithinSevenDays() {
+        List<String> passes = List.of("2026-11-20T10:00:00Z f1 c quiet soldiers=2 status_rows=9",
+                "2026-11-29T10:00:00Z f2 c young soldiers=0 status_rows=0",
+                "2026-11-29T10:30:00Z f2 c page soldiers=2 status_rows=12 page/death=1",
+                "2026-11-29T11:00:00Z f2 c page soldiers=2 status_rows=12 assertion/page/fault=1",
+                "2026-11-29T11:10:00Z f2 c page soldiers=2 status_rows=unread store/clickhouse=1",
+                "2026-11-29T11:20:00Z f2 c error /status unreadable",
+                "2026-11-29T13:00:00Z f2 c quiet soldiers=2 status_rows=12");
+        assertEquals(Optional.of(Instant.parse("2026-11-29T10:30:00Z")), Watch.seed(passes, AT));
+        assertEquals(Optional.empty(), Watch.seed(passes.subList(0, 1), AT));
+        assertEquals(Optional.empty(), Watch.seed(List.of("not a line", ""), AT));
+    }
+
+    @Test
+    void youngIsUnderThreeMinutes() {
+        assertTrue(Watch.young(new Run("r", AT.minus(Duration.ofSeconds(179)), "c", ""), AT));
+        assertFalse(Watch.young(new Run("r", AT.minus(Watch.YOUNG), "c", ""), AT));
+    }
+
+    @Test
+    void theTokenIsThePassesTimeCompact() {
+        assertEquals(TOKEN, Watch.token(AT));
+    }
+
+    // What a pass found.
+
+    @Test
+    void eachRowIsAFindingKeyedByItsAssertion() {
+        List<Seen> seen = Watch.seen(observed(rows("page/death", row(DEATH, 2)), rows("page/fault")));
+        assertEquals(List.of(new Seen(DEATH, Severity.PAGE, "page/death", 2, "{\"f_unit\":\"Alpha\"}")), seen);
+    }
+
+    @Test
+    void aGarrisonNotAnsweringIsAFindingUnlessTheBuildIsYoung() {
+        Observed down = new Observed(AT, RUN, Optional.empty(), "no answer from it twice", live(12), Optional.of(12L), List.of());
+        assertEquals(List.of(new Seen(Watch.GARRISON_DOWN, Severity.PAGE, "garrison/jvm", 1, "no answer from it twice")), Watch.seen(down));
+        Run young = new Run("field3", AT.minusSeconds(60), "3333cccc", "300");
+        assertEquals(List.of(), Watch.seen(new Observed(AT, young, Optional.empty(), "no answer", live(0), Optional.of(0L), List.of())));
+    }
+
+    @Test
+    void aGarrisonListingNoSoldierIsAFindingUnlessTheBuildIsYoung() {
+        Observed none = new Observed(AT, RUN, Optional.of(0), "", live(12), Optional.of(12L), List.of());
+        assertEquals(List.of(Watch.NO_SOLDIERS), Watch.seen(none).stream().map(Seen::print).toList());
+        Run young = new Run("field3", AT.minusSeconds(60), "3333cccc", "300");
+        assertEquals(List.of(), Watch.seen(new Observed(AT, young, Optional.of(0), "", live(0), Optional.of(0L), List.of())));
+    }
+
+    @Test
+    void theStoreNotAnsweringIsOneFinding() {
+        Answer gone = new Answer("page/death", Severity.PAGE, Outcome.NO_ANSWER, List.of(), "no answer (exit 7): refused");
+        List<Seen> fromAnAssertion = Watch.seen(observed(gone));
+        assertEquals(List.of(new Seen(Watch.STORE_DOWN, Severity.PAGE, "store/clickhouse", 1, "no answer (exit 7): refused")), fromAnAssertion);
+        Answer control = new Answer("live", Severity.PAGE, Outcome.NO_ANSWER, List.of(), "no answer (exit 7): refused");
+        Observed fromTheControl = new Observed(AT, RUN, Optional.of(2), "", control, Optional.empty(), List.of());
+        assertEquals(List.of(Watch.STORE_DOWN), Watch.seen(fromTheControl).stream().map(Seen::print).toList());
+    }
+
+    @Test
+    void aRefusedQueryIsAFindingNamingIt() {
+        Answer refused = new Answer("page/fault", Severity.PAGE, Outcome.REFUSED, List.of(), "refused, Code: 47: Unknown identifier");
+        assertEquals(List.of(new Seen(new Fingerprint("assertion", "page/fault", "refused"), Severity.PAGE, "assertion/page/fault", 1,
+                "refused, Code: 47: Unknown identifier")), Watch.seen(observed(refused)));
+    }
+
+    @Test
+    void aControlWithNoCountIsAFindingWhenNothingElseIs() {
+        Answer said = new Answer("live", Severity.PAGE, Outcome.ROWS, List.of(), "{\"status_rows\":null}");
+        Observed none = new Observed(AT, RUN, Optional.of(2), "", said, Optional.empty(), List.of());
+        assertEquals(List.of(new Seen(Watch.NO_COUNT, Severity.PAGE, "status/live", 1,
+                "the control's answer has no count of rows: {\"status_rows\":null}")), Watch.seen(none));
+        Observed withADeath = new Observed(AT, RUN, Optional.of(2), "", said, Optional.empty(), List.of(rows("page/death", row(DEATH, 1))));
+        assertEquals(List.of(DEATH), Watch.seen(withADeath).stream().map(Seen::print).toList());
+    }
+
+    @Test
+    void noRowsOfABuildPastYoungIsAFinding() {
+        Observed none = new Observed(AT, RUN, Optional.of(2), "", live(0), Optional.of(0L), List.of());
+        assertEquals(List.of(new Seen(Watch.NO_ROWS, Severity.PAGE, "status/live", 1, "no status rows of field2 in the 5 minutes to "
+                + "2026-11-29 12:00:00.000")), Watch.seen(none));
+    }
+
+    // The restart.
+
+    /** The garrison down as this pass saw it, {@code count} in all, dug at {@code dugAt}, its restart offered at {@code offered}. */
+    private static Finding down(long count, long dugAt, Instant offered) {
+        return new Finding(Watch.GARRISON_DOWN, Severity.PAGE, AT.minus(Duration.ofHours(1)), "field2", "2222bbbb", AT, count, dugAt,
+                dugAt == 0 ? null : "w-1", 0, offered, List.of());
+    }
+
+    @Test
+    void theRestartIsOfferedOnceAFindingOfABuildOldEnough() {
+        Run old = new Run("field2", AT.minus(Watch.RESTART_SPACING), "2222bbbb", "200");
+        Run recent = new Run("field2", AT.minus(Watch.RESTART_SPACING).plusSeconds(1), "2222bbbb", "200");
+        assertEquals(Restart.OFFER, Watch.restart(List.of(down(1, 0, null)), old, AT));
+        assertEquals(Restart.TOO_SOON, Watch.restart(List.of(down(1, 0, null)), recent, AT));
+        assertEquals(Restart.OFFER, Watch.restart(List.of(down(2, 1, null)), old, AT), "doubled, and never offered: a too-soon offered nothing");
+        assertEquals(Restart.GIVEN, Watch.restart(List.of(down(2, 1, HALF)), old, AT));
+        assertEquals(Restart.NONE, Watch.restart(List.of(dug(DEATH, 1, 0, null, 0)), old, AT));
+        assertEquals(Restart.NONE, Watch.restart(List.of(dug(Watch.GARRISON_DOWN, 2, 0, null, 0)), old, AT),
+                "not seen this pass: the garrison answers again");
+    }
+
+    /** F1: the garrison down never offered its restart is due once its build is old enough, doubled or not. */
+    @Test
+    void aGarrisonDownNeverOfferedItsRestartIsDueOnceItsBuildIsOldEnough() {
+        Observed observed = new Observed(AT, RUN, Optional.empty(), "no answer", live(12), Optional.of(12L), List.of());
+        Finding known = new Finding(Watch.GARRISON_DOWN, Severity.PAGE, AT.minus(Duration.ofHours(1)), "field2", "2222bbbb", HALF, 2, 2, "w-1",
+                0, null, List.of());
+        Verdict verdict = decide(observed, List.of(known), List.of());
+        assertEquals(Kind.BRIEF, verdict.kind());
+        assertTrue(verdict.brief().orElseThrow().contains("deploy.sh"), verdict.brief().orElseThrow());
+        assertEquals(AT, verdict.findings().getFirst().restartOfferedAt());
+        Finding offered = verdict.findings().getFirst();
+        Observed again = new Observed(AT.plus(Duration.ofMinutes(30)), RUN, Optional.empty(), "no answer", live(12), Optional.of(12L), List.of());
+        assertEquals(Kind.KNOWN, Watch.decide(again, WINDOW, Optional.of(LAST), List.of(offered),
+                List.of(new Ended(TOKEN, AT, "done", "")), SETTING).kind());
+    }
+
+    @Test
+    void aStaleSessionsRestartIsOfferedAgain() {
+        Started dead = new Started("w-1", AT.minus(SessionCap.STALE), Watch.SOURCE, Severity.PAGE, List.of(Watch.GARRISON_DOWN));
+        Finding offered = new Finding(Watch.GARRISON_DOWN, Severity.PAGE, AT.minus(Duration.ofHours(4)), "field2", "2222bbbb", AT, 1, 1, "w-1",
+                0, AT.minus(SessionCap.STALE), List.of());
+        assertNull(Findings.staleClosed(List.of(offered), List.of(dead)).getFirst().restartOfferedAt());
+    }
+
+    // The verdict.
+
+    @Test
+    void nothingFoundWithLiveRowsIsQuietAndAppendsNothing() {
+        Verdict verdict = decide(observed(rows("page/death")), List.of(), List.of());
+        assertEquals(Kind.QUIET, verdict.kind());
+        assertEquals("2026-11-29T12:00:00Z field2 2222bbbb quiet soldiers=2 status_rows=12", verdict.line());
+        assertEquals(List.of(), verdict.append());
+        assertEquals(Optional.empty(), verdict.brief());
+        assertEquals(new PassRecord(HALF, Map.of("live", AT, "page/death", AT), "field2", AT.minus(Duration.ofHours(1)), "quiet"),
+                verdict.pass());
+    }
+
+    @Test
+    void nothingFoundOfAYoungBuildIsUnproven() {
+        Run young = new Run("field3", AT.minusSeconds(60), "3333cccc", "300");
+        Observed observed = new Observed(AT, young, Optional.of(0), "", live(0), Optional.of(0L), List.of());
+        Verdict verdict = decide(observed, List.of(), List.of());
+        assertEquals(Kind.UNPROVEN, verdict.kind());
+        assertEquals("2026-11-29T12:00:00Z field3 3333cccc young soldiers=0 status_rows=0", verdict.line());
+    }
+
+    @Test
+    void aNewDeathIsABriefThatStartsASession() {
+        Verdict verdict = decide(observed(rows("page/death", row(DEATH, 1))), List.of(), List.of());
+        assertEquals(Kind.BRIEF, verdict.kind());
+        assertEquals(List.of(new Started(TOKEN, AT, Watch.SOURCE, Severity.PAGE, List.of(DEATH))), verdict.append());
+        assertEquals(List.of(new Finding(DEATH, Severity.PAGE, AT, "field2", "2222bbbb", AT, 1, 1, TOKEN, 0, null, DEATH_ROW)), verdict.findings());
+        assertEquals("2026-11-29T12:00:00Z field2 2222bbbb page soldiers=2 status_rows=12 page/death=1 brief=" + TOKEN, verdict.line());
+        assertTrue(verdict.brief().orElseThrow().contains(DEATH.said()), verdict.brief().orElseThrow());
+    }
+
+    @Test
+    void aDugFindingNotDoubledIsKnown() {
+        Verdict verdict = decide(observed(rows("page/death", row(DEATH, 1))), List.of(dug(DEATH, 2, 2, "w-1", 0)), List.of());
+        assertEquals(Kind.KNOWN, verdict.kind());
+        assertEquals(List.of(), verdict.append());
+        assertEquals(3, verdict.findings().getFirst().count());
+        assertTrue(verdict.line().endsWith(" known soldiers=2 status_rows=12 page/death=1"), verdict.line());
+    }
+
+    @Test
+    void aDugFindingDoubledIsABriefAgain() {
+        Verdict verdict = decide(observed(rows("page/death", row(DEATH, 1))), List.of(dug(DEATH, 1, 1, "w-1", 0)),
+                List.of(new Started("w-1", AT.minus(Duration.ofHours(1)), Watch.SOURCE, Severity.PAGE, List.of(DEATH)),
+                        new Ended("w-1", AT.minus(Duration.ofMinutes(40)), "done", "found it")));
+        assertEquals(Kind.BRIEF, verdict.kind());
+        assertEquals(2, verdict.findings().getFirst().dugAtCount());
+    }
+
+    @Test
+    void aDueFindingWhileASessionIsOpenIsHeldCountedAndNotMarkedDug() {
+        List<SessionRecord> open = List.of(new Started("w-1", AT.minus(Duration.ofMinutes(10)), Watch.SOURCE, Severity.PAGE, List.of(FAULT)));
+        Verdict verdict = decide(observed(rows("page/death", row(DEATH, 1))), List.of(), open);
+        assertEquals(Kind.HELD, verdict.kind());
+        assertEquals(List.of(), verdict.append());
+        assertEquals(Optional.empty(), verdict.brief());
+        assertEquals(List.of(new Finding(DEATH, Severity.PAGE, AT, "field2", "2222bbbb", AT, 1, 0, null, 0, null, DEATH_ROW)), verdict.findings());
+        assertTrue(verdict.line().endsWith(" held soldiers=2 status_rows=12 page/death=1 held=one-at-a-time"), verdict.line());
+    }
+
+    @Test
+    void aDueFindingPastTheCapIsHeld() {
+        List<SessionRecord> eight = new ArrayList<>();
+        for (int i = 1; i <= SessionCap.MOST; i++) {
+            eight.add(new Started("s" + i, AT.minus(Duration.ofHours(i)), Watch.SOURCE, Severity.PAGE, List.of()));
+            eight.add(new Ended("s" + i, AT.minus(Duration.ofHours(i)).plusSeconds(60), "done", ""));
+        }
+        Verdict verdict = decide(observed(rows("page/death", row(DEATH, 1))), List.of(), eight);
+        assertEquals(Kind.HELD, verdict.kind());
+        assertTrue(verdict.line().endsWith(" held=cap"), verdict.line());
+    }
+
+    @Test
+    void aDigDueWithinTheSpacingIsHeld() {
+        Fingerprint stuck = new Fingerprint("dig/stuck", "Alice", "held");
+        Answer dig = new Answer("dig/stuck", Severity.DIG, Outcome.ROWS, List.of(row(stuck, 1)), "");
+        List<SessionRecord> recent = List.of(new Started("w-1", AT.minus(Duration.ofMinutes(20)), Watch.SOURCE, Severity.PAGE, List.of()),
+                new Ended("w-1", AT.minus(Duration.ofMinutes(10)), "done", ""));
+        Verdict verdict = decide(observed(dig), List.of(), recent);
+        assertEquals(Kind.HELD, verdict.kind());
+        assertTrue(verdict.line().endsWith(" held=spacing"), verdict.line());
+    }
+
+    @Test
+    void twoDueInOnePassAreOneBrief() {
+        Verdict verdict = decide(observed(rows("page/death", row(DEATH, 1)), rows("page/fault", row(FAULT, 1))), List.of(), List.of());
+        assertEquals(Kind.BRIEF, verdict.kind());
+        assertEquals(List.of(new Started(TOKEN, AT, Watch.SOURCE, Severity.PAGE, List.of(DEATH, FAULT))), verdict.append());
+        assertEquals(List.of(1L, 1L), verdict.findings().stream().map(Finding::dugAtCount).toList());
+        String brief = verdict.brief().orElseThrow();
+        assertTrue(brief.contains(DEATH.said()) && brief.contains(FAULT.said()), brief);
+    }
+
+    /** A finding held while a session was open is briefed once the session has ended, though the pass sees it no more. */
+    @Test
+    void aHeldFindingIsBriefedWhenTheSessionEnds() {
+        List<SessionRecord> ended = List.of(new Started("w-1", AT.minus(Duration.ofMinutes(40)), Watch.SOURCE, Severity.PAGE, List.of(FAULT)),
+                new Ended("w-1", AT.minus(Duration.ofMinutes(5)), "done", "the fault traced"));
+        Verdict verdict = decide(observed(), List.of(dug(DEATH, 1, 0, null, 0)), ended);
+        assertEquals(Kind.BRIEF, verdict.kind());
+        assertTrue(verdict.line().endsWith(" page soldiers=2 status_rows=12 brief=" + TOKEN), verdict.line());
+    }
+
+    @Test
+    void aStaleSessionIsClosedAndItsFindingsBriefedOnceMore() {
+        Started dead = new Started("w-1", AT.minus(SessionCap.STALE).minusSeconds(60), Watch.SOURCE, Severity.PAGE, List.of(DEATH));
+        Verdict verdict = decide(observed(), List.of(dug(DEATH, 1, 1, "w-1", 0)), List.of(dead));
+        assertEquals(Kind.BRIEF, verdict.kind());
+        assertEquals(List.of(new Ended("w-1", AT, "stale", "no done within 3 hours"), new Started(TOKEN, AT, Watch.SOURCE, Severity.PAGE, List.of(DEATH))),
+                verdict.append());
+        assertEquals(List.of(new Finding(DEATH, Severity.PAGE, AT.minus(Duration.ofHours(1)), "field2", "2222bbbb", AT.minus(Duration.ofMinutes(30)),
+                1, 1, TOKEN, 1)), verdict.findings());
+        assertTrue(verdict.brief().orElseThrow().contains("w-1 went stale"), verdict.brief().orElseThrow());
+    }
+
+    @Test
+    void aSecondStaleSessionIsClosedAndNothingBriefed() {
+        Started dead = new Started("w-2", AT.minus(SessionCap.STALE).minusSeconds(60), Watch.SOURCE, Severity.PAGE, List.of(DEATH));
+        Verdict verdict = decide(observed(), List.of(dug(DEATH, 1, 1, "w-2", 1)), List.of(dead));
+        assertEquals(Kind.QUIET, verdict.kind());
+        assertEquals(List.of(new Ended("w-2", AT, "stale", "no done within 3 hours")), verdict.append());
+        assertTrue(verdict.line().endsWith(" quiet soldiers=2 status_rows=12 stale=w-2"), verdict.line());
+    }
+
+    /** The store not answering is a brief at PAGE, never quiet, and the window isn't moved on: the next pass reads it. */
+    @Test
+    void theStoreDownIsABriefAndTheWindowStays() {
+        Answer control = new Answer("live", Severity.PAGE, Outcome.NO_ANSWER, List.of(), "no answer (exit 7): refused");
+        Observed observed = new Observed(AT, RUN, Optional.of(2), "", control, Optional.empty(), List.of());
+        Verdict verdict = decide(observed, List.of(), List.of());
+        assertEquals(Kind.BRIEF, verdict.kind());
+        assertEquals(new PassRecord(HALF, Map.of(), "field2", AT.minus(Duration.ofHours(1)), "page"), verdict.pass());
+        assertTrue(verdict.line().contains(" page soldiers=2 status_rows=unread store/clickhouse=1 brief="), verdict.line());
+    }
+
+    /** F2: each query's watermark moves by its own answer: answered on, refused or unanswered kept, not asked kept. */
+    @Test
+    void eachQueryMovesItsOwnWatermark() {
+        Answer refused = new Answer("page/fault", Severity.PAGE, Outcome.REFUSED, List.of(), "refused, Code: 47: x");
+        Answer gone = new Answer("page/sink-stopped", Severity.PAGE, Outcome.NO_ANSWER, List.of(), "no answer (exit 52)");
+        Window window = new Window(HALF, Map.of("page/fault", HALF.minusSeconds(600), "dig/stuck", HALF.minusSeconds(900)), AT, false);
+        Verdict verdict = Watch.decide(observed(rows("page/death"), refused, gone), window, Optional.of(LAST), List.of(), List.of(), SETTING);
+        assertEquals(Map.of("live", AT, "page/death", AT, "page/fault", HALF.minusSeconds(600), "dig/stuck", HALF.minusSeconds(900)),
+                verdict.pass().read());
+    }
+
+    @Test
+    void theWholeSetAnsweredMovesItsTimeOn() {
+        Window full = new Window(HALF, Map.of(), AT, true);
+        Verdict verdict = Watch.decide(observed(), full, Optional.empty(), List.of(), List.of(), SETTING);
+        assertEquals(new PassRecord(HALF, Map.of("live", AT), "field2", AT, "quiet"), verdict.pass());
+    }
+
+    @Test
+    void theFetchsStalenessIsSaidInTheLine() {
+        Setting stale = new Setting(SETTING.launcher(), SETTING.mainCheckout(), SETTING.statusUrl(), "fetch failed");
+        Verdict verdict = Watch.decide(observed(), WINDOW, Optional.empty(), List.of(), List.of(), stale);
+        assertTrue(verdict.line().endsWith(" quiet soldiers=2 status_rows=12; stale: fetch failed"), verdict.line());
+    }
+
+    @Test
+    void theGarrisonDownDoubledIsBriefedWithItsRestartGiven() {
+        Observed down = new Observed(AT, RUN, Optional.empty(), "no answer", live(12), Optional.of(12L), List.of());
+        Finding offered = new Finding(Watch.GARRISON_DOWN, Severity.PAGE, AT.minus(Duration.ofHours(1)), "field2", "2222bbbb", HALF, 1, 1,
+                "w-1", 0, AT.minus(Duration.ofMinutes(30)), List.of());
+        Verdict verdict = decide(down, List.of(offered),
+                List.of(new Started("w-1", AT.minus(Duration.ofMinutes(30)), Watch.SOURCE, Severity.PAGE, List.of(Watch.GARRISON_DOWN)),
+                        new Ended("w-1", AT.minus(Duration.ofMinutes(20)), "done", "restarted; still down")));
+        assertEquals(Kind.BRIEF, verdict.kind());
+        assertFalse(verdict.brief().orElseThrow().contains("deploy.sh"), verdict.brief().orElseThrow());
+    }
+}

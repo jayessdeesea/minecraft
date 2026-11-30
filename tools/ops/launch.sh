@@ -3,12 +3,19 @@
 # every commit there passed the queue, so what runs is what landed, never a tree mid-change. A tree with changes, or
 # on a branch, is refused. It fetches main and, behind it, moves to it and runs itself again once - the body is
 # main(), so sh has read all of it before the checkout replaces the file. A fetch that fails or takes over 30 s goes on
-# with the tree it has, said in the pass's line: a PAGE check doesn't die with the network. Then the garrison watch's
-# pass.
-# Usage: launch.sh
+# with the tree it has, said in the pass's line: a PAGE check doesn't die with the network. Then the launcher's jar -
+# built again only when launcher/ or the root pom.xml differs from what it was last built from, recorded beside it
+# under target/, outside git's files - runs the garrison watch's pass.
+# `done <token> "<line>"` ends a session the pass started: no refusal and no fetch, so a session ends whatever it left.
+# LAUNCH_MVN and LAUNCH_JAVA (default mvn, java) name the programs, for tests.
+# Usage: launch.sh | launch.sh done <token> "<what was found>"
 main() {
   top=$(git -C "$(dirname "$0")" rev-parse --show-toplevel) || { echo "launch.sh: $(dirname "$0") is in no git tree" >&2; exit 1; }
   cd "$top" || exit 1
+  if [ "${1:-}" = done ]; then
+    build
+    exec "${LAUNCH_JAVA:-java}" -jar "$jar" "$@"
+  fi
   changes=$(git status --porcelain) || { echo "launch.sh: git status failed in $top - its state unknown: refused" >&2; exit 1; }
   if [ -n "$changes" ]; then
     echo "launch.sh: $top has changes - the launcher runs only what landed: refused" >&2
@@ -28,6 +35,23 @@ main() {
       LAUNCH_UPDATED=1 exec sh "$top/tools/ops/launch.sh" "$@"
     fi
   fi
-  exec sh tools/ops/watch-pass.sh
+  build
+  exec "${LAUNCH_JAVA:-java}" -jar "$jar" pass
+}
+
+# Sets $jar: the shaded jar, built first when what it's built from changed. A failed build exits 1 with its first ERROR.
+build() {
+  from=$(git rev-parse HEAD:launcher HEAD:pom.xml) || { echo "launch.sh: no launcher/ or pom.xml at HEAD in $top" >&2; exit 1; }
+  from=$(echo $from)
+  record=launcher/target/built-from
+  jar=$(ls launcher/target/launcher-*-app.jar 2>/dev/null | head -1)
+  [ -n "$jar" ] && [ "$(cat "$record" 2>/dev/null)" = "$from" ] && return 0
+  if ! out=$("${LAUNCH_MVN:-mvn}" -o -q -pl launcher clean package -DskipTests 2>&1); then
+    echo "launch.sh: the launcher's build failed: $(echo "$out" | grep -m1 'ERROR')" >&2
+    exit 1
+  fi
+  jar=$(ls launcher/target/launcher-*-app.jar 2>/dev/null | head -1)
+  [ -n "$jar" ] || { echo "launch.sh: the launcher built, and no launcher/target/launcher-*-app.jar" >&2; exit 1; }
+  echo "$from" > "$record"
 }
 main "$@"

@@ -86,11 +86,17 @@
       <type>test-jar</type>
       <scope>test</scope>
     </dependency>
-    <!-- On the test classpath only, so ArchitectureTest imports its classes and holds its boundaries; no class of
-         the app may depend on it (ArchitectureTest). -->
+    <!-- On the test classpath only, so ArchitectureTest imports their classes and holds their boundaries; no class of
+         the app may depend on either (ArchitectureTest). -->
     <dependency>
       <groupId>io.github.jayessdeesea.minecraft</groupId>
       <artifactId>landing</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.github.jayessdeesea.minecraft</groupId>
+      <artifactId>launcher</artifactId>
       <version>${project.version}</version>
       <scope>test</scope>
     </dependency>

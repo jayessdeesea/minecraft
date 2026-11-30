@@ -14,6 +14,7 @@ import com.tngtech.archunit.lang.syntax.ArchRuleDefinition;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -87,7 +88,7 @@ class ArchitectureTest {
     }
 
     /** Every module of the reactor, for the counts over their sources. */
-    static final List<String> MODULES = List.of("protocol", "command", "command-ai", "bot", "landing", "app");
+    static final List<String> MODULES = List.of("protocol", "command", "command-ai", "bot", "landing", "launcher", "app");
 
     /** The most lines a source file holds (docs/conventions.md, operator 2026-11-18). */
     static final int MOST_LINES = 1000;
@@ -214,43 +215,56 @@ class ArchitectureTest {
     }
 
     private static final String LANDING = ROOT + ".landing";
-    /** The rules below are vacuous unless the landing module's classes are on this test's classpath (app's pom). */
-    @Test
-    void theLandingModuleIsImported() {
-        assertTrue(classes.stream().anyMatch(c -> c.getPackageName().equals(LANDING)),
-                "no class of " + LANDING + " imported: the landing rules below would hold of nothing");
-    }
+    private static final String LAUNCHER = ROOT + ".launcher";
 
     /**
-     * The merge queue stands alone: it runs from an installed jar to gatekeep this code, so it uses none of it, and
-     * nothing of the force uses it (below).
+     * The modules that stand alone, each a pure core and its {@code shell}: the merge queue, which runs from an installed
+     * jar to gatekeep this code, and the launcher, which a scheduled run executes. Each uses no other module and none
+     * uses it (app's tests import them for these rules alone).
      */
-    @Test
-    void landingDependsOnNoOtherModule() {
+    static final List<String> CORES = List.of(LANDING, LAUNCHER);
+
+    static Stream<String> cores() {
+        return CORES.stream();
+    }
+
+    /** The rules below are vacuous unless each core's classes are on this test's classpath (app's pom). */
+    @ParameterizedTest
+    @MethodSource("cores")
+    void eachStandaloneModuleIsImported(String core) {
+        assertTrue(classes.stream().anyMatch(c -> c.getPackageName().equals(core)),
+                "no class of " + core + " imported: the rules below would hold of nothing");
+    }
+
+    @ParameterizedTest
+    @MethodSource("cores")
+    void aStandaloneModuleDependsOnNoOtherModule(String core) {
         ArchRuleDefinition.noClasses()
-                .that().resideInAPackage(LANDING + "..")
+                .that().resideInAPackage(core + "..")
                 .should().dependOnClassesThat(JavaClass.Predicates.resideInAPackage(ROOT + "..")
-                        .and(DescribedPredicate.not(JavaClass.Predicates.resideInAPackage(LANDING + ".."))))
+                        .and(DescribedPredicate.not(JavaClass.Predicates.resideInAPackage(core + ".."))))
                 .orShould().dependOnClassesThat().resideInAnyPackage("org.springframework..", "io.netty..")
                 .check(classes);
     }
 
-    @Test
-    void noModuleDependsOnLanding() {
+    @ParameterizedTest
+    @MethodSource("cores")
+    void noModuleDependsOnAStandaloneOne(String core) {
         ArchRuleDefinition.noClasses()
-                .that().resideOutsideOfPackage(LANDING + "..")
-                .should().dependOnClassesThat().resideInAPackage(LANDING + "..")
+                .that().resideOutsideOfPackage(core + "..")
+                .should().dependOnClassesThat().resideInAPackage(core + "..")
                 .check(classes);
     }
 
     /**
-     * Functional core, imperative shell: outside its shell the landing module is a pure core - each of its decisions a
-     * function of its arguments, with no I/O and nothing read from the time, the machine or chance but what it is
-     * handed (amendment 1, R4: a closed set, not a list of what is barred).
+     * Functional core, imperative shell: outside its shell each standalone module is a pure core - each of its
+     * decisions a function of its arguments, with no I/O and nothing read from the time, the machine or chance but what
+     * it is handed (amendment 1, R4: a closed set, not a list of what is barred).
      */
-    @Test
-    void landingsCoreIsPure() {
-        pureCore(LANDING).check(classes);
+    @ParameterizedTest
+    @MethodSource("cores")
+    void eachCoreIsPure(String core) {
+        pureCore(core).check(classes);
     }
 
     private static final String FIXTURES = ROOT + ".app.purecore";
