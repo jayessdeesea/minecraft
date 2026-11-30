@@ -32,7 +32,6 @@ final class TriageFiles {
     /** A culprit's candidate, set as it is charged. */
     static final String FAILED = "refs/landing/failed/";
     private static final String PART = ".part";
-    private static final String BACKLOG_ITEM = "Backlog-Item";
 
     private final Git repo;
     private final Path probes;
@@ -144,7 +143,7 @@ final class TriageFiles {
             if (at.isEmpty()) {
                 continue;
             }
-            boolean itemOnMain = repo.trailers(at.get(), BACKLOG_ITEM).stream().anyMatch(item -> onMain(mainTip, item));
+            boolean itemOnMain = repo.trailers(at.get(), Gather.BACKLOG_ITEM).stream().anyMatch(item -> onMain(mainTip, item));
             java.time.Instant since = Triage.failedAt(id.get(), journal).orElseGet(() -> repo.committed(at.get()));
             if (Triage.failedRefGoes(since, itemOnMain, clock.instant())) {
                 repo.deleteRef(FAILED + name);

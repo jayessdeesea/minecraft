@@ -40,6 +40,8 @@ public final class Gather {
     static final String WITHDRAW = "refs/queue-withdraw/";
     /** A batch's tip, set as it forms and gone when the next forms: it keeps every candidate of the batch reachable. */
     static final String BATCH = "refs/landing/batch/";
+    /** The trailer a commit names its backlog items by, one line an item (backlog/README.md). */
+    static final String BACKLOG_ITEM = "Backlog-Item";
 
     private final Git git;
     private final String remote;
@@ -87,6 +89,19 @@ public final class Gather {
 
     private Optional<Sha> mainRead() {
         return git.resolve("refs/remotes/" + remote + "/main");
+    }
+
+    /**
+     * The {@code Backlog-Item} values of entry {@code id}'s request ({@code refs/queue/<id>}), as git parses its
+     * message's trailers, in order; none when it has no request that is a commit.
+     */
+    public List<String> requestItems(EntryId id) {
+        return git.resolve(QUEUE + id + "^{commit}").map(this::items).orElse(List.of());
+    }
+
+    /** The {@code Backlog-Item} values of {@code commit}, as git parses its message's trailers, in order. */
+    public List<String> items(Sha commit) {
+        return git.trailers(commit, BACKLOG_ITEM);
     }
 
     /** Where each entry landed: a trailer scan of all of main's history at {@code tip}. */

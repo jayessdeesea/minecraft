@@ -248,7 +248,7 @@ its waiter waits on.
   by its timeout, or queued with none. A waiting `land` marks its entry as `waiters/<id>` beside the journal, made at
   the queueing, locked while it waits and deleted once it has said how the entry settled; a mark there and unlocked is a
   waiter gone. A detached `land` leaves its mark unlocked, so a culprit it queued that is charged is noted; a detached
-  entry's bounce or failure otherwise shows only in `landing state <id>` (until the dispatcher). A submitter from before
+  entry's bounce or failure otherwise shows only in `landing state` (until the dispatcher). A submitter from before
   the mark makes none, so its culprits are not noted.
 - `landing state <id>` - an entry's state, as a waiter's exit, and where its verify is: the line a waiter says (a member
   of a batch of more than one names the batch and its place in it), then each fault journaled about the entry or about
@@ -257,6 +257,24 @@ its waiter waits on.
   tests, answer and the kept log's path, a flake if it was one, and for the culprit it charged the line that reproduces
   it: `git checkout <candidate> && VERIFY_SCOPE=tests VERIFY_TESTS=<its failing classes> sh tools/ops/verify.sh`, or
   `VERIFY_SCOPE=build` when the red named no class. An entry from before batches gets no batch lines.
+- `landing state --json [<id>]` - the queue as one line of JSON, for a reader that reads no journal (the dispatcher):
+  `{"version":1,"at","main","halted","entries":[...]}`, `halted` the halt's reason or null, and each entry
+  `{"id","submitted","state","reason","detail","named","culprit","candidate","builtOn","items"}`, every field present:
+  `named` and `items` an empty list where there is none, any other field null; one line, ASCII alone, anything outside
+  it escaped as `\uXXXX`. `state` is `QUEUED` (also once its last batch is over and it waits to be stacked again),
+  `VERIFYING`, `LANDED`, `FAILED`, `BOUNCED` or `WITHDRAWN`; `reason` the failure's or bounce's; `detail` a failure's;
+  `named` a bounce's files or commits; `culprit`, for one charged in a batch, `{"batch","candidate","failing",
+  "reproduce"}` - the reproduce line above, its one home `BatchView.reproduction`, null when no probe of its candidate
+  was red; `candidate` its last attempt's, main's commit once landed, null for every bounce; `builtOn` the main its
+  batch was formed on, or for a bounce the last main seen before it; `items`
+  its `Backlog-Item:` values in order - from its request while unsettled, main's commit once landed, its `Failed`,
+  `Bounced` or `Withdrawn` after (which keep them on the journal's line, none for a malformed request's bounce or a
+  record written before they were kept). With no id, every entry unsettled and every one submitted in the last 14 days,
+  oldest first. Read without the lock, as `state <id>` is, but main only as the integrator last fetched it - no fetch of
+  its own: an entry pushed whose fetch after the push failed reads `VERIFYING` or `QUEUED` here while `state <id>`,
+  which then fetches for itself, says landed. A batch of one ended by a fault that does not take it up again reads
+  `VERIFYING` until it is formed again, though nothing verifies. Stdout is the JSON alone and 0; an error goes to
+  stderr and is 6.
 - `landing withdraw <id>` - asks the integrator to take an entry out, a bad one that halts the queue included.
 - `landing resume <reason>` - lifts a halt; the next run attempts at once. The operator's.
 - `landing adopt <sha> <reason>` - accepts a commit that reached main from outside the queue, which is a `[Fault]` at

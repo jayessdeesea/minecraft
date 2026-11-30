@@ -39,7 +39,7 @@ public final class BatchView {
         List<String> lines = new ArrayList<>();
         lines.add("batch " + batch.id().orElseThrow() + " on " + batch.base() + ", " + batch.size()
                 + (batch.size() == 1 ? " member:" : " members:"));
-        String over = over(batch, later);
+        String over = over(batch, later).orElse("in the search");
         for (Member m : batch.members()) {
             lines.add("  " + m.id() + " as " + m.candidate() + ": " + fate(batch, m, landed, over));
         }
@@ -57,22 +57,26 @@ public final class BatchView {
                 lines.add("  a flake at " + f.candidate() + ": passed on " + f.tests() + "; no one charged");
             }
         }
-        culprit(batch).flatMap(c -> reproduce(batch, c, verify)).ifPresent(lines::add);
+        culprit(batch).ifPresent(c -> reproduction(batch, c, verify).ifPresent(r ->
+                lines.add("  reproduce " + c.id() + ": " + r.command())));
         return lines;
     }
 
-    /** Why the members not landed, charged or withdrawn queued again, once the batch is over; none while it is open. */
-    private static String over(BatchLog batch, boolean later) {
+    /**
+     * Why the members not landed, charged or withdrawn queued again, once the batch is over - {@code later}, another
+     * formed after it; none while it is open, in the search.
+     */
+    static Optional<String> over(BatchLog batch, boolean later) {
         if (batch.records().stream().anyMatch(r -> r instanceof JournalRecord.Flake)) {
-            return "queued again: a flake";
+            return Optional.of("queued again: a flake");
         }
         if (Triage.noVerdict(batch).isPresent()) {
-            return "queued again alone: no verdict";
+            return Optional.of("queued again alone: no verdict");
         }
         if (culprit(batch).isPresent()) {
-            return "queued again, uncharged";
+            return Optional.of("queued again, uncharged");
         }
-        return later ? "queued again" : "in the search";
+        return later ? Optional.of("queued again") : Optional.empty();
     }
 
     private static String fate(BatchLog batch, Member m, Landings landed, String over) {
@@ -103,16 +107,26 @@ public final class BatchView {
     }
 
     /** The member the batch charged on a probe, if it charged one. */
-    private static Optional<Member> culprit(BatchLog batch) {
+    static Optional<Member> culprit(BatchLog batch) {
         return batch.records().stream().filter(r -> r instanceof JournalRecord.Failed f && f.reason() == FailReason.BUILD_FAILED)
                 .map(r -> ((JournalRecord.Failed) r).id()).findFirst().flatMap(batch::member);
     }
 
     /**
-     * The culprit's candidate checked out and verified on what its last red probe failed: those classes, or the build
-     * when it named none.
+     * What reproduces a culprit: the classes its last red probe failed - none when it named none - and the command that
+     * checks its candidate out and verifies on those classes, or on the build alone when there are none.
      */
-    private static Optional<String> reproduce(BatchLog batch, Member culprit, String verify) {
+    public record Reproduction(List<String> failing, String command) {
+        public Reproduction {
+            failing = List.copyOf(failing);
+        }
+    }
+
+    /**
+     * The culprit's reproduction, from its last red probe in {@code batch}; none if no probe of its candidate was red.
+     * The one home of the reproduce line and its failing classes: {@code state <id>} and {@code state --json} both read it.
+     */
+    public static Optional<Reproduction> reproduction(BatchLog batch, Member culprit, String verify) {
         List<JournalRecord> records = batch.records();
         Optional<ProbeOutcome.Red> red = Optional.empty();
         for (int i = 0; i + 1 < records.size(); i++) {
@@ -125,7 +139,7 @@ public final class BatchView {
             Map<String, String> env = r.failing().isEmpty() ? Scope.BUILD.environment(List.of())
                     : Scope.TESTS.environment(r.failing());
             String set = env.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).collect(Collectors.joining(" "));
-            return "  reproduce " + culprit.id() + ": git checkout " + culprit.candidate() + " && " + set + " " + verify;
+            return new Reproduction(r.failing(), "git checkout " + culprit.candidate() + " && " + set + " " + verify);
         });
     }
 }

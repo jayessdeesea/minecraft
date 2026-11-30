@@ -13,5 +13,13 @@ public enum BounceReason {
     /** Its source carries a change that landed since its base: sync, then submit. */
     CARRIES_LANDED,
     /** Its {@code base..source} holds a merge commit: rebase only. */
-    MERGE_COMMIT
+    MERGE_COMMIT;
+
+    /**
+     * Whether the request's {@code Backlog-Item} values are read for its Bounced: never a malformed one's - git cannot
+     * read it as a request, so nothing it says is taken as said.
+     */
+    public boolean readsItems() {
+        return this != MALFORMED;
+    }
 }

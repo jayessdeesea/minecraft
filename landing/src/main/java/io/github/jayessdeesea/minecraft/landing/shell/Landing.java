@@ -9,9 +9,12 @@ import io.github.jayessdeesea.minecraft.landing.ExitCode;
 import io.github.jayessdeesea.minecraft.landing.Integrator;
 import io.github.jayessdeesea.minecraft.landing.JournalCodec;
 import io.github.jayessdeesea.minecraft.landing.JournalRecord;
+import io.github.jayessdeesea.minecraft.landing.Landings;
 import io.github.jayessdeesea.minecraft.landing.MayPush;
+import io.github.jayessdeesea.minecraft.landing.QueueView;
 import io.github.jayessdeesea.minecraft.landing.RunToken;
 import io.github.jayessdeesea.minecraft.landing.Sha;
+import io.github.jayessdeesea.minecraft.landing.StateView;
 
 import java.io.IOException;
 import java.io.PrintStream;
@@ -21,9 +24,11 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
@@ -32,10 +37,11 @@ import java.util.random.RandomGenerator;
 /**
  * The {@code landing} tool: {@code land <message file> [--timeout <minutes> | --detach]} (or {@code submit};
  * {@code --detach} queues and returns at once, 0 once queued), {@code integrate},
- * {@code state <id>}, {@code audit}, {@code withdraw <id>}, {@code resume <reason>}, {@code may-push <sha> <remote-sha>},
- * {@code adopt <sha> <reason>} and {@code cutover <sha>}. Exits as {@link ExitCode} says: 2 for arguments it cannot
- * read, 6 when landing itself failed - never 1, which is an entry's FAILED. Whatever writes the journal takes the lock
- * first, and finding it held exits 4.
+ * {@code state <id>}, {@code state --json [<id>]}, {@code audit}, {@code withdraw <id>}, {@code resume <reason>},
+ * {@code may-push <sha> <remote-sha>}, {@code adopt <sha> <reason>} and {@code cutover <sha>}. Exits as {@link ExitCode}
+ * says: 2 for arguments it cannot read, 6 when landing itself failed - never 1, which is an entry's FAILED. Whatever
+ * writes the journal takes the lock first, and finding it held exits 4. {@code state --json} says only JSON on stdout;
+ * what it has to say otherwise goes to stderr.
  */
 public final class Landing {
 
@@ -44,6 +50,7 @@ public final class Landing {
     private final Clock clock;
     private final RandomGenerator random;
     private final PrintStream out;
+    private final PrintStream err;
     private final Path cwd;
     private final Sleeper sleeper;
     private final Steps steps;
@@ -53,18 +60,19 @@ public final class Landing {
     private final Optional<Path> taskLog;
     private final Optional<Path> own;
 
+    /** Everything said on {@code out}, {@code state --json}'s errors too. */
     public Landing(Config config, Git.Tool tool, Clock clock, RandomGenerator random, PrintStream out, Path cwd,
                    Sleeper sleeper, Steps steps, Poke poke) {
-        this(config, tool, clock, random, out, cwd, sleeper, steps, poke, Optional.empty(), Optional.empty());
+        this(config, tool, clock, random, out, out, cwd, sleeper, steps, poke, Optional.empty(), Optional.empty());
     }
 
     /**
-     * With the task's log, which the integrator that takes the lock keeps to its size, and {@code own}, the jar this
-     * process runs from (none from a classes directory): a waiter's own against the one landing.args names, and what the
-     * integrator's push names to the hook.
+     * With {@code err}, where {@code state --json} says what is not its JSON; the task's log, which the integrator that
+     * takes the lock keeps to its size; and {@code own}, the jar this process runs from (none from a classes directory):
+     * a waiter's own against the one landing.args names, and what the integrator's push names to the hook.
      */
-    public Landing(Config config, Git.Tool tool, Clock clock, RandomGenerator random, PrintStream out, Path cwd,
-                   Sleeper sleeper, Steps steps, Poke poke, Optional<Path> taskLog, Optional<Path> own) {
+    public Landing(Config config, Git.Tool tool, Clock clock, RandomGenerator random, PrintStream out, PrintStream err,
+                   Path cwd, Sleeper sleeper, Steps steps, Poke poke, Optional<Path> taskLog, Optional<Path> own) {
         this.taskLog = taskLog;
         this.own = own;
         this.config = config;
@@ -72,6 +80,7 @@ public final class Landing {
         this.clock = clock;
         this.random = random;
         this.out = out;
+        this.err = err;
         this.cwd = cwd;
         this.sleeper = sleeper;
         this.steps = steps;
@@ -82,22 +91,30 @@ public final class Landing {
 
     /** The environment, the working directory and the jar this runs from, read once, here; everything after is passed in. */
     public static void main(String[] args) {
-        System.exit(launch(args, System.getenv(), System.out));
+        System.exit(launch(args, System.getenv(), System.out, System.err));
     }
 
     /** The working directory and the jar's place read inside a try of their own: a failure there is 6, as any other. */
-    static int launch(String[] args, Map<String, String> env, PrintStream out) {
+    static int launch(String[] args, Map<String, String> env, PrintStream out, PrintStream err) {
         Path cwd;
         Optional<Path> jar;
         try {
             cwd = Path.of("").toAbsolutePath();
             jar = home();
         } catch (Throwable t) {
-            out.println("landing itself failed: " + t + " - an entry, if any, may still be queued: landing state <id>");
+            (json(args) ? err : out).println("landing itself failed: " + t
+                    + " - an entry, if any, may still be queued: landing state <id>");
             return ExitCode.LANDING_FAILED;
         }
-        return launch(args, env, cwd, out, jar);
+        return launch(args, env, cwd, out, err, jar, Job::enter);
     }
+
+    /** Whether the command is {@code state --json}, whose stdout is its JSON alone. */
+    private static boolean json(String[] args) {
+        return args.length >= 2 && args[0].equals("state") && args[1].equals(STATE_JSON);
+    }
+
+    private static final String STATE_JSON = "--json";
 
     /** The jar this process runs from, if it runs from one: the installed tool's home, where its config and log are. */
     private static Optional<Path> home() {
@@ -116,14 +133,22 @@ public final class Landing {
      * integrate and job-check also write what they print to {@code landing-task.log} beside it.
      */
     public static int launch(String[] args, Map<String, String> env, Path cwd, PrintStream out, Optional<Path> jar) {
-        return launch(args, env, cwd, out, jar, Job::enter);
+        return launch(args, env, cwd, out, out, jar, Job::enter);
     }
 
+    /** Everything said on {@code out}. */
     static int launch(String[] args, Map<String, String> env, Path cwd, PrintStream out, Optional<Path> jar,
                       Supplier<Children> enter) {
+        return launch(args, env, cwd, out, out, jar, enter);
+    }
+
+    /** {@code err} where {@code state --json} says what is not its JSON, its failure to start included. */
+    static int launch(String[] args, Map<String, String> env, Path cwd, PrintStream out, PrintStream err,
+                      Optional<Path> jar, Supplier<Children> enter) {
         Optional<Path> taskLog = jar.filter(j -> args.length > 0 && List.of("integrate", "job-check").contains(args[0]))
                 .map(j -> j.resolveSibling("landing-task.log"));
         PrintStream said = taskLog.map(log -> TaskLog.tee(out, log, System.err)).orElse(out);
+        PrintStream failed = json(args) ? err : said;
         try {
             Children job = enter.get();
             Path file = Config.file(Optional.ofNullable(env.get("LANDING_CONFIG")), jar);
@@ -138,11 +163,11 @@ public final class Landing {
             if (args.length == 2 && args[0].equals("job-check")) {
                 return JobCheck.run(Path.of(args[1]), config, git, children, job, Job::priorityClass, said);
             }
-            return new Landing(config, git, Clock.systemUTC(), RandomGenerator.getDefault(), said, cwd, Landing::sleep,
+            return new Landing(config, git, Clock.systemUTC(), RandomGenerator.getDefault(), said, err, cwd, Landing::sleep,
                     new Steps() {
                     }, new CommandPoke(config.poke(), said, job, CommandPoke.WAIT), taskLog, jar).run(args);
         } catch (Throwable t) {
-            said.println("landing itself failed: " + t + " - an entry, if any, may still be queued: landing state <id>");
+            failed.println("landing itself failed: " + t + " - an entry, if any, may still be queued: landing state <id>");
             return ExitCode.LANDING_FAILED;
         }
     }
@@ -174,17 +199,18 @@ public final class Landing {
 
     /** The command's exit: its arguments read first - one it cannot read is usage - then run, anything thrown a 6. */
     public int run(String... args) {
+        PrintStream said = json(args) ? err : out;
         IntSupplier command;
         try {
             command = command(args);
         } catch (IllegalArgumentException e) {
-            out.println(e.getMessage());
-            return usage();
+            said.println(e.getMessage());
+            return usage(said);
         }
         try {
             return command.getAsInt();
         } catch (RuntimeException e) {
-            out.println("landing itself failed: " + e + " - an entry, if any, may still be queued: landing state <id>");
+            said.println("landing itself failed: " + e + " - an entry, if any, may still be queued: landing state <id>");
             return ExitCode.LANDING_FAILED;
         }
     }
@@ -198,6 +224,14 @@ public final class Landing {
             case "land", "submit" -> land(rest);
             case "integrate" -> rest.isEmpty() ? () -> integrator().integrate() : this::usage;
             case "state" -> {
+                if (!rest.isEmpty() && rest.getFirst().equals(STATE_JSON)) {
+                    List<String> ids = rest.subList(1, rest.size());
+                    if (ids.size() > 1) {
+                        throw new IllegalArgumentException("at most one id after " + STATE_JSON + ", not " + ids.size());
+                    }
+                    Optional<EntryId> only = ids.stream().findFirst().map(EntryId::parse);
+                    yield () -> stateJson(only);
+                }
                 EntryId id = one(rest, EntryId::parse);
                 yield () -> state(id);
             }
@@ -234,9 +268,13 @@ public final class Landing {
     }
 
     private int usage() {
-        out.println("usage: landing land <message file> [--timeout <minutes> | --detach] | integrate | state <id> | audit"
-                + " | install ... | withdraw <id> | resume <reason> | may-push <sha> <remote-sha> | adopt <sha> <reason>"
-                + " | cutover <sha>");
+        return usage(out);
+    }
+
+    private static int usage(PrintStream to) {
+        to.println("usage: landing land <message file> [--timeout <minutes> | --detach] | integrate | state <id>"
+                + " | state --json [<id>] | audit | install ... | withdraw <id> | resume <reason>"
+                + " | may-push <sha> <remote-sha> | adopt <sha> <reason> | cutover <sha>");
         return ExitCode.USAGE;
     }
 
@@ -295,6 +333,33 @@ public final class Landing {
         BatchView.lines(id, records, landed, (batch, name) -> Optional.of(config.probes().resolve(batch.value()).resolve(name))
                 .filter(Files::isRegularFile).map(Path::toString), String.join(" ", config.verify())).forEach(out::println);
         return ExitCode.of(state, Integrator.halted(records).isPresent());
+    }
+
+    /**
+     * The queue as JSON ({@link StateView}): entry {@code only}, or every entry in the window; 0 once said. Read without
+     * the lock, as {@code state <id>} is: the requests' items first, then the journal - a request settled between is
+     * read from its record, which is written before its refs go - then main as the integrator last fetched it. Whatever
+     * else is said goes to stderr.
+     */
+    private int stateJson(Optional<EntryId> only) {
+        Git git = repo();
+        Gather gather = new Gather(git, config.remote(), clock, sleeper, config.poll(), err);
+        Set<EntryId> queued = git.refs(Gather.QUEUE);
+        Map<EntryId, List<String>> requested = new HashMap<>();
+        queued.forEach(id -> requested.put(id, gather.requestItems(id)));
+        List<JournalRecord> records = journal.read();
+        Sha tip = gather.mainTip();
+        Landings landed = gather.landings(tip);
+        List<EntryId> ids = only.map(List::of).orElseGet(() -> StateView.window(records, landed, queued, clock.instant()));
+        String verify = String.join(" ", config.verify());
+        List<QueueView.EntryView> entries = ids.stream().map(id -> StateView.entry(id, records, landed,
+                switch (StateView.itemsFrom(id, records, landed)) {
+                    case StateView.Items.Request r -> requested.computeIfAbsent(r.id(), gather::requestItems);
+                    case StateView.Items.OnMain m -> gather.items(m.commit());
+                    case StateView.Items.Settled s -> s.items();
+                }, verify)).toList();
+        out.println(StateView.json(StateView.queue(clock.instant(), tip, records, entries)));
+        return ExitCode.OK;
     }
 
     /**

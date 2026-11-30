@@ -61,7 +61,37 @@ class JournalCodecTest {
                         List.of("[ERROR] Tests run: 3, Failures: 1", "[INFO] BUILD FAILURE"))),
                 Arguments.of(new JournalRecord.Probed(RUN, T0, false, List.of(), List.of(), List.of("[ERROR] cannot find symbol"))),
                 Arguments.of(new JournalRecord.Held(RUN, T0, id(3), List.of("docs/a.md"), List.of(id(1), id(2)))),
-                Arguments.of(new JournalRecord.Flake(RUN, T0, sha(8), List.of("a.ATest"))));
+                Arguments.of(new JournalRecord.Flake(RUN, T0, sha(8), List.of("a.ATest"))),
+                Arguments.of(new JournalRecord.Failed(RUN, T0, id(1), FailReason.BUILD_FAILED, "red", ITEMS)),
+                Arguments.of(new JournalRecord.Bounced(RUN, T0, id(1), BounceReason.CONFLICT, List.of("x"), ITEMS)),
+                Arguments.of(new JournalRecord.Withdrawn(RUN, T0, id(1), ITEMS)));
+    }
+
+    private static final List<String> ITEMS = List.of("backlog/b.md", "backlog/a.md");
+
+    /**
+     * A settle record's items, last on its line and only when it names some: a record naming none is the line written
+     * before items were, so every journal reads on - and a line with an empty list is not this codec's.
+     */
+    @Test
+    void theSettleLinesItems() {
+        String items = ",\"items\":[\"backlog/b.md\",\"backlog/a.md\"]}";
+        String failed = "{\"type\":\"Failed\"," + HEAD + ONE + "\"reason\":\"BUILD_FAILED\",\"detail\":\"red\"";
+        String bounced = "{\"type\":\"Bounced\"," + HEAD + ONE + "\"reason\":\"CONFLICT\",\"named\":[\"x\"]";
+        String withdrawn = "{\"type\":\"Withdrawn\"," + HEAD + "\"id\":\"20261126T120001Z-00000001\"";
+        assertEquals(failed + items, codec.write(new JournalRecord.Failed(RUN, T0, id(1), FailReason.BUILD_FAILED, "red",
+                ITEMS)));
+        assertEquals(bounced + items, codec.write(new JournalRecord.Bounced(RUN, T0, id(1), BounceReason.CONFLICT,
+                List.of("x"), ITEMS)));
+        assertEquals(withdrawn + items, codec.write(new JournalRecord.Withdrawn(RUN, T0, id(1), ITEMS)));
+        assertEquals(failed + "}", codec.write(new JournalRecord.Failed(RUN, T0, id(1), FailReason.BUILD_FAILED, "red",
+                List.of())));
+        assertEquals(withdrawn + "}", codec.write(new JournalRecord.Withdrawn(RUN, T0, id(1))));
+        for (String line : List.of(failed + "}", bounced + "}", withdrawn + "}")) {
+            assertEquals(List.of(), ((JournalRecord) codec.read(line)).items(), line);
+            assertEquals(line, codec.write(codec.read(line)));
+        }
+        assertThrows(JournalFormatException.class, () -> codec.read(withdrawn + ",\"items\":[]}"));
     }
 
     /** The new lines' form, pinned as the old ones are: each field where it stands now stands for good. */

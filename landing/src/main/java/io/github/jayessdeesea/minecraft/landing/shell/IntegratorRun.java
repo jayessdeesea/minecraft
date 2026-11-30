@@ -282,12 +282,15 @@ public final class IntegratorRun {
         }
     }
 
+    /** The record, with its request's items read while its refs are there, then the refs. */
     private void settle(RunToken run, Step.Settle settle) {
         if (settle.record()) {
+            List<String> items = gather.requestItems(settle.id());
             switch (settle.outcome()) {
-                case EntryState.Withdrawn w -> journal.append(new JournalRecord.Withdrawn(run, clock.instant(), settle.id()));
+                case EntryState.Withdrawn w -> journal.append(new JournalRecord.Withdrawn(run, clock.instant(), settle.id(),
+                        items));
                 case EntryState.Failed f -> journal.append(new JournalRecord.Failed(run, clock.instant(), settle.id(),
-                        f.reason(), "the entry's cap"));
+                        f.reason(), "the entry's cap", items));
                 default -> throw new IllegalStateException("no record to write for " + settle);
             }
         }
@@ -563,10 +566,10 @@ public final class IntegratorRun {
     }
 
     /**
-     * The culprit's candidate kept as {@code refs/landing/failed/<id>}, its Failed, then its requests' refs - a
-     * deletion failing once the record is written is REPO, the run's end. The ref first: a run dead between leaves the
-     * batch open, charged again by the next, and a ref with no Failed is pruned. A batch of one's detail is an entry's
-     * alone: its red log's last ten ERROR and BUILD lines, a line each.
+     * The culprit's candidate kept as {@code refs/landing/failed/<id>}, its Failed with its request's items, then its
+     * requests' refs - a deletion failing once the record is written is REPO, the run's end. The ref first: a run dead
+     * between leaves the batch open, charged again by the next, and a ref with no Failed is pruned. A batch of one's
+     * detail is an entry's alone: its red log's last ten ERROR and BUILD lines, a line each.
      */
     private void charge(RunToken run, BatchLog log, Culprit.Next.Charge charge, FaultKind[] step) {
         EntryId id = charge.culprit().id();
@@ -574,7 +577,8 @@ public final class IntegratorRun {
                 .filter(r -> r instanceof JournalRecord.Probed p && !p.passed()).map(r -> (JournalRecord.Probed) r)
                 .reduce((first, second) -> second).map(p -> String.join("\n", p.errors())).orElseThrow();
         triage.charged(id, charge.culprit().candidate());
-        journal.append(new JournalRecord.Failed(run, clock.instant(), id, FailReason.BUILD_FAILED, detail));
+        journal.append(new JournalRecord.Failed(run, clock.instant(), id, FailReason.BUILD_FAILED, detail,
+                gather.requestItems(id)));
         charge.fault().ifPresent(out::println);
         step[0] = FaultKind.REPO;
         deleteRefs(id);
@@ -586,9 +590,13 @@ public final class IntegratorRun {
         return tree.ok("status", "--porcelain", "--untracked-files=no").isBlank();
     }
 
-    /** Bounced: the record, then the refs - a deletion failing once the record is written is REPO, the run's end. */
+    /**
+     * Bounced: the record, its request's items read first ({@code BounceReason.readsItems}), then the refs - a deletion
+     * failing once the record is written is REPO, the run's end.
+     */
     private void bounce(RunToken run, EntryId id, Bounce bounce, FaultKind[] step) {
-        journal.append(new JournalRecord.Bounced(run, clock.instant(), id, bounce.reason(), bounce.named()));
+        List<String> items = bounce.reason().readsItems() ? gather.requestItems(id) : List.of();
+        journal.append(new JournalRecord.Bounced(run, clock.instant(), id, bounce.reason(), bounce.named(), items));
         step[0] = FaultKind.REPO;
         deleteRefs(id);
         out.println(id + " bounced: " + bounce.reason() + " " + bounce.named());

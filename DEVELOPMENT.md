@@ -321,7 +321,8 @@ remember across a restart - each camp wall's layout - is kept under `minecraft.s
   prints, for an entry that went through a batch, each batch's members and what became of each, its probes with the
   paths of their logs under `C:/mc-state/landing/probes/<batch>/`, and for a culprit the line that reproduces it
   (`git checkout <candidate> && VERIFY_SCOPE=tests VERIFY_TESTS=... sh tools/ops/verify.sh`; the candidate is kept as
-  `refs/landing/failed/<id>`). `landing audit` notes, one line each and not counted against its exit, every flake,
+  `refs/landing/failed/<id>`); `landing state --json [<id>]` says each entry as JSON, its backlog items with it (its
+  form: docs/conventions.md, "Landing a change"). `landing audit` notes, one line each and not counted against its exit, every flake,
   batch with no verdict and culprit whose waiter is gone of the last 24 hours, as `note: [Triage] <at> <what>: ...`
   (docs/conventions.md, "Landing a change"). Its exit says how it ended
   (docs/conventions.md, "Landing a change"): 0 is landed, and it then prints the commit count, what `due.sh` says is

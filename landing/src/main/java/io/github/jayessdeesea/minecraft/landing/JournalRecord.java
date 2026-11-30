@@ -55,6 +55,14 @@ public sealed interface JournalRecord {
     }
 
     /**
+     * A settle record's request's {@code Backlog-Item} values, in its message's order, read before its refs go; none
+     * for a record that settles nothing, and for every settle record written before they were kept.
+     */
+    default List<String> items() {
+        return List.of();
+    }
+
+    /**
      * Step 5: candidate {@code candidate}, built on {@code parent}, about to be verified. In {@code batch}, one a member,
      * its parent the member before it or the batch's base; with none - null, and no field on the line - a batch of one
      * on main, as every Attempt written before batches is.
@@ -116,9 +124,21 @@ public sealed interface JournalRecord {
         }
     }
 
-    record Failed(RunToken run, Instant at, EntryId id, FailReason reason, String detail) implements JournalRecord {
+    /**
+     * Refused after an attempt. {@code items}, last on the line and only when it names some, its request's
+     * {@code Backlog-Item} values ({@link JournalRecord#items}): a line written before them reads as naming none, and
+     * writes back as it was.
+     */
+    record Failed(RunToken run, Instant at, EntryId id, FailReason reason, String detail,
+                  @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> items) implements JournalRecord {
         public Failed {
             present("Failed", run, at, id, reason, detail);
+            items = listed(items);
+        }
+
+        /** Naming no item. */
+        public Failed(RunToken run, Instant at, EntryId id, FailReason reason, String detail) {
+            this(run, at, id, reason, detail, List.of());
         }
 
         @Override
@@ -132,11 +152,21 @@ public sealed interface JournalRecord {
         }
     }
 
-    /** Sent back unverified; {@code named} the conflicting files, or the commits at fault. */
-    record Bounced(RunToken run, Instant at, EntryId id, BounceReason reason, List<String> named) implements JournalRecord {
+    /**
+     * Sent back unverified; {@code named} the conflicting files, or the commits at fault; {@code items} as a
+     * {@link Failed}'s.
+     */
+    record Bounced(RunToken run, Instant at, EntryId id, BounceReason reason, List<String> named,
+                   @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> items) implements JournalRecord {
         public Bounced {
             present("Bounced", run, at, id, reason, named);
             named = List.copyOf(named);
+            items = listed(items);
+        }
+
+        /** Naming no item. */
+        public Bounced(RunToken run, Instant at, EntryId id, BounceReason reason, List<String> named) {
+            this(run, at, id, reason, named, List.of());
         }
 
         @Override
@@ -150,10 +180,20 @@ public sealed interface JournalRecord {
         }
     }
 
-    /** Taken back by its author's request ({@code refs/queue-withdraw/<id>}), settled by the integrator. */
-    record Withdrawn(RunToken run, Instant at, EntryId id) implements JournalRecord {
+    /**
+     * Taken back by its author's request ({@code refs/queue-withdraw/<id>}), settled by the integrator; {@code items}
+     * as a {@link Failed}'s.
+     */
+    record Withdrawn(RunToken run, Instant at, EntryId id,
+                     @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> items) implements JournalRecord {
         public Withdrawn {
             present("Withdrawn", run, at, id);
+            items = listed(items);
+        }
+
+        /** Naming no item. */
+        public Withdrawn(RunToken run, Instant at, EntryId id) {
+            this(run, at, id, List.of());
         }
 
         @Override
@@ -353,6 +393,11 @@ public sealed interface JournalRecord {
                 throw new IllegalArgumentException("a Flake naming no test");
             }
         }
+    }
+
+    /** A settle record's items: none on its line - written before they were kept, or naming none - is none. */
+    private static List<String> listed(List<String> items) {
+        return items == null ? List.of() : List.copyOf(items);
     }
 
     private static void present(String record, Object... fields) {

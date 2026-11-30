@@ -199,7 +199,7 @@ final class ScratchRepo {
 
     /** With a sleeper of the test's own: one that really waits lets an integrator on another thread go on meanwhile. */
     Landing cli(Path cwd, Poke poke, Sleeper sleeper) {
-        return new Landing(config(), tool(), clock, random, out, cwd, sleeper, steps, poke, Optional.empty(), ownJar);
+        return new Landing(config(), tool(), clock, random, out, out, cwd, sleeper, steps, poke, Optional.empty(), ownJar);
     }
 
     int run(Path cwd, Poke poke, String... args) {

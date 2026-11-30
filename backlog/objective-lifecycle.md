@@ -43,8 +43,10 @@ landing goes back to a session that has to sit waiting in `land`; nothing says h
 4. not proven: needs the watch's acceptance and the dispatcher.
 5. proven: `ScriptsTest.commitShChecksTheItemsItsMessageNames`, `commitShTakesAnItemTheChangeDeletes`,
    `commitShChecksEachItemNamed`, `commitShRefusesABacklogItemLineThatIsNoTrailer`, `commitShDetachesOnlyAMessageNamingItsItem`.
-6. not proven: `land --detach` by `LandArgsTest` and `QueueTest`'s detached rows (landed with 3a); `state --json`
-   waits for 3b.
+6. proven: `land --detach` by `LandArgsTest` and `QueueTest`'s detached rows (3a); `state --json` by `StateViewTest`
+   (V1-V15, the view and its JSON form), `StateJsonTest` (items from the request, main's commit and the settle record;
+   a malformed bounce naming none; a torn last line; stdout JSON only, an error on stderr and 6) and
+   `JournalCodecTest.theSettleLinesItems` (3b).
 
 ## Notes
 
@@ -159,6 +161,12 @@ The 3-hour, 12-hour, 48-hour and twice-the-window thresholds are guesses until a
 
 ### Risks
 - A stale branch's own `commit.sh` skips the check, until the integrator bounces for it.
+- `state --json` reads an entry `VERIFYING`, though nothing verifies, when its batch was ended by a fault that does not
+  take it up again: after the entry's own fault (a verify's cap, main moving under its push) until the next pass or run
+  forms it again; after the integrator's (a batch of one's fault, a verify with no result) through the back-off or the
+  halt. Whether a batch resumes is `Integrator.resumes`', over main and the policy, not the
+  journal's alone (`StateViewTest.aBatchOfOneEndedByAFaultReadsVerifying` pins it). The dispatcher reads such an entry
+  as still in the queue's hands, which it is.
 - Items on main already in-progress with no `stream:` (base-of-influence, sites, soldier-state-machine)
   are refused the next time a landing names them, until their front matter is set.
 - The shrunk check's edges, left as the review found them: an item added and then removed with `rm`, never at HEAD,
@@ -174,7 +182,7 @@ The 3-hour, 12-hour, 48-hour and twice-the-window thresholds are guesses until a
 - CLAUDE.md's "one task a session" gaining "or a dispatcher's brief for an item's next stage", with the dispatcher.
 
 ### Design: commits 1-3 (designer, 2026-11-29, on 0fdca014; the operator's decisions taken 2026-11-29)
-Three landings: `land --detach` (3a, landed), the shrunk check in `commit.sh` (1-2 shrunk), then `state --json` (3b, to build). The
+Three landings: `land --detach` (3a, landed), the shrunk check in `commit.sh` (1-2 shrunk), then `state --json` (3b, built). The
 `objectives` module, `objective check` and its installer below are the held full check's design, not built on main.
 
 **`objectives`** (package `io.github.jayessdeesea.minecraft.objectives`, its shell in `.objectives.shell`), depending on
@@ -243,7 +251,10 @@ whole, the others queued); a batch of one red naming no class (`VERIFY_SCOPE=bui
 bounced conflict with `named` and `builtOn` the last `SeenMain`; bounced malformed, no items; withdrawn; a flake
 re-formed, no culprit; a settle record written before the change, no items; settled 15 days ago, absent; queued 15 days
 ago unsettled, present; a halt; two trailers in order. `state --json` reads the journal without the lock, as `state
-<id>` does: a half-written last line is a row. Stdout is JSON only; an error goes to stderr, 6.
+<id>` does: a half-written last line is a row. Stdout is JSON only; an error goes to stderr, 6. As built: `EntryView`
+carries `reason` too (the dispatcher's list asks for it); an unsettled entry whose last batch is over reads `QUEUED`,
+open `VERIFYING`; a malformed request's bounce reads no items (`BounceReason.readsItems`); the JSON's form is
+docs/conventions.md's.
 
 Risks: a stale branch's `commit.sh`, or a message without the trailer, is not checked; the installed objectives jar
 can go stale silently (`commit.sh` notes it, comparing it with `git log -1 origin/main -- objectives`); items already
@@ -274,3 +285,6 @@ can't do).
 - 2026-11-29 commit 3a bounced (CONFLICT, `tools/ops/commit.sh`: main moved its report to `due.sh`); rebased, submitted again.
 - 2026-11-29 commit 3a landed f70441d5; the queue reinstalled as landing-f70441d5.jar, every question yes.
 - 2026-11-29 commit 1-2 shrunk (`commit.sh` checks the items a message names) submission 1, reviewed.
+- 2026-11-30 commit 1-2 shrunk landed 8fc3b638; the queue reinstalled, the audit clean (I7 skipped, integrator mid-step).
+- 2026-11-30 commit 3b (`landing state --json`, settle records with `items`) submission 1, reviewed (round 1: 3
+  plausible and 2 doc gaps, fixed or pinned; round 2: one wording fault, fixed).
