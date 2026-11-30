@@ -276,6 +276,23 @@ class ClickHouseSinkTest {
         assertEquals(2, sink.lost());
     }
 
+    /** A table refused is that table's request failing: its rows lost, counted, and the tables after it still sent. */
+    @Test
+    void aTableRefusedLosesItsRowsAloneAndTheRestGo() throws IOException {
+        Store store = store(r -> r.statement().startsWith("INSERT INTO order_event") ? new Answer(500, "Code: 395. DB::Exception: while pushing to view")
+                : applied(r));
+        ClickHouseSink sink = sink(store, 100, Duration.ofSeconds(5));
+        sink.accept(at(1_000));
+        sink.accept(EventRowsTest.STALLED);
+        sink.accept(EventRowsTest.STALLED);
+        sink.accept(EventRowsTest.DUG);
+        RuntimeException failed = ((StoreHealth.Failed) sink.flush()).fault();
+        assertEquals("the store refused: HTTP 500", failed.getMessage());
+        assertEquals(List.of("INSERT INTO activity FORMAT JSONEachRow", "INSERT INTO act FORMAT JSONEachRow"), store.taken.stream()
+                .map(Request::statement).filter(s -> s.startsWith("INSERT INTO a")).toList(), "the tables either side of the refused one");
+        assertEquals(2, sink.lost(), "the refused table's two rows, and no other");
+    }
+
     /** As the flusher runs it, guarded: a store failing the same way twice is one fault, its stack logged once. */
     @Test
     void aStoreFailingTheSameWayIsOneFaultHoweverOften() throws IOException {

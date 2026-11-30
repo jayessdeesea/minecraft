@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -40,9 +41,10 @@ import java.util.stream.Collectors;
  * {@code flushMillis}, sends a table's rows a POST as {@code JSONEachRow}, {@code batchMax} at a time. A flush that
  * asks the store nothing neither fails nor recovers; the store is back when a send lands ({@link StoreHealth}). Its
  * faults are {@link Faults}' - the stack once, an alarm a minute until a send lands, in the dawn review; each cause one
- * message, so one fault - and the events lost are said once a minute while any are, and when sends go again. A send
- * that fails - an answer not 200, or none within {@code timeout} - loses what it didn't send, counted, and the next
- * goes - nothing is spooled, nothing probed (docs/conventions.md, "No fallbacks"). An event whose row can't be written
+ * message, so one fault - and the events lost are said once a minute while any are, and when sends go again. A table
+ * the store refuses - an answer not 200 - is that table's request failing: its rows are lost, counted, and the other
+ * tables' still go. A store that doesn't answer within {@code timeout} loses what wasn't sent, counted, and the next
+ * flush goes - nothing is spooled, nothing probed (docs/conventions.md, "No fallbacks"). An event whose row can't be written
  * is dropped and counted as unwritable: a fault of its kind - the event's type and where the writing threw, never its
  * content - and not the store's; its stack once a run, an alarm at most once a minute - when another comes a minute or
  * more after the stack or the last alarm - and never said to recover, since a batch without one is no evidence its
@@ -177,8 +179,9 @@ final class ClickHouseSink implements EventSink, AutoCloseable {
     /**
      * What's queued, sent, {@code batchMax} at a time - the schema applied first, once a run. Each event's row is
      * written before the store is asked anything: one that can't be is dropped as unwritable, its own fault, and the
-     * rest go. A request that fails ends the flush: what it took from the queue and didn't send is lost, counted. Idle
-     * if it asked the store nothing.
+     * rest go. A table refused loses its rows and the batch's other tables are sent; then the flush ends, failed, as it
+     * does when the store doesn't answer, what it took from the queue and didn't send lost, counted. Idle if it asked
+     * the store nothing.
      */
     StoreHealth.Outcome flush() {
         long nowDropped = dropped.get();
@@ -204,7 +207,10 @@ final class ClickHouseSink implements EventSink, AutoCloseable {
                 }
                 if (unsent > 0) {
                     asked = true;
-                    send(tables);
+                    Optional<RuntimeException> refused = send(tables);
+                    if (refused.isPresent()) {
+                        throw refused.get(); // what's unsent is the refused tables' rows
+                    }
                 }
             } catch (RuntimeException e) {
                 long notSent = unsent;
@@ -245,16 +251,35 @@ final class ClickHouseSink implements EventSink, AutoCloseable {
         }
     }
 
-    /** Each table's rows, a POST each; each table's rows out of flight once the store has them. */
-    private void send(Map<String, List<String>> tables) {
-        tables.forEach((table, rows) -> {
+    /**
+     * Each table's rows, a POST each, each table's rows out of flight once the store has them; the first refusal, if
+     * any. A table refused is its own request failing: its rows stay unsent, and the next table is sent. A store that
+     * doesn't answer throws: nothing after it would be answered sooner.
+     */
+    private Optional<RuntimeException> send(Map<String, List<String>> tables) {
+        RuntimeException first = null;
+        for (Map.Entry<String, List<String>> table : tables.entrySet()) {
+            List<String> rows = table.getValue();
             Map<String, String> params = new LinkedHashMap<>();
             params.put("database", DATABASE);
-            params.put("query", "INSERT INTO " + table + " FORMAT JSONEachRow");
+            params.put("query", "INSERT INTO " + table.getKey() + " FORMAT JSONEachRow");
             params.put("date_time_input_format", "best_effort");
-            post(params, rows.stream().map(r -> r + "\n").collect(Collectors.joining()));
-            unsent -= rows.size();
-        });
+            try {
+                post(params, rows.stream().map(r -> r + "\n").collect(Collectors.joining()));
+                unsent -= rows.size();
+            } catch (RuntimeException e) {
+                if (unanswered(e)) {
+                    throw e;
+                }
+                first = first == null ? e : first;
+            }
+        }
+        return Optional.ofNullable(first);
+    }
+
+    /** Whether {@code e}, thrown by {@link #post}, is the store not answering rather than refusing. */
+    private static boolean unanswered(RuntimeException e) {
+        return e.getCause() instanceof IOException || e.getCause() instanceof InterruptedException;
     }
 
     private void applySchema() {

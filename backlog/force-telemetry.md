@@ -1,5 +1,5 @@
 ---
-status: needs-decision
+status: in-progress
 stream: claude/character-telemetry-infra-0fd8c6
 priority: P2
 doctrine: FM 6-0 (the unit journal and the after-action review)
@@ -46,17 +46,17 @@ as they are.
 - **No spool:** a batch the store doesn't take is lost and counted. Retention starts at seven days.
 
 ## What's built and what's left
-The store, its sink, `activity`, `order_event` - with the order ids and the task register's typed changes -
-`decision`, `incident`, `status` and `act` are built, and `[State]`, `[Register]`, `[Verify]`, the OPORD, FRAGO and squad
-CANTCO lines, the platoon leader's wakes, holds and discarding lines, `[Contact]`, `[Casualty]`, `[Alert]`, the
-disconnect line, a fault's alarms and recovery, the SITREP's per-soldier lines, `[Dig]`, `[Place]` and the lines for
-a blow, an arrow loosed, a meal, a craft made and a take are out of the log, and backing off a lip is a contact's
-incident each try and an alert at the hold (docs/architecture.md, Telemetry).
+The store, its sink, `activity`, `order_event` - with the order ids and the task register's typed changes - `decision`,
+`incident`, `status` and `act` are built, with `orders_received` and its view and the `orders-received` and `never-done`
+queries, and `[State]`, `[Register]`, `[Verify]`, the OPORD, FRAGO and squad CANTCO lines, the platoon leader's wakes,
+holds and discarding lines, `[Contact]`, `[Casualty]`, `[Alert]`, the disconnect line, a fault's alarms and recovery,
+the SITREP's per-soldier lines, `[Dig]`, `[Place]` and the lines for a blow, an arrow loosed, a meal, a craft made and a
+take are out of the log, and backing off a lip is a contact's incident each try and an alert at the hold
+(docs/architecture.md, Telemetry).
 
-What's left, **the operator's views and queries** (the watch's assertions are backlog/watches.md's): a per-unit,
-per-minute count of orders received (`SummingMergeTree`) for "more than x in y", the operator's three questions and
-the four below as SQL files under `tools/ops/telemetry/`; `[Idle]`, `[Errand]`, `[Productivity]` and `[Ledger]` out,
-the views replacing them.
+What's left, **the operator's views and queries** (the watch's assertions are backlog/watches.md's): the operator's
+idle question and the rest below as SQL files under `tools/ops/telemetry/`; `[Idle]`, `[Errand]`, `[Productivity]`
+and `[Ledger]` out, the views replacing them.
 Each kind's readers - `round-report.sh`, `soldier.sh`, docs/watches/garrison.md, DEVELOPMENT.md, the
 `garrison-checker` and `field-tracer` briefs, the simulation tests - move in the commit that takes its line out.
 Out of this item: the `[Mission]` lines and a mission's lifecycle, whose id belongs on the register's row
@@ -82,11 +82,8 @@ and blocks an hour (`blocks-an-hour`). What the four lines hold that no table do
   10-minute summary goes, `[Outcome] loop ... SHORT` and the dawn review stay.
 - **`prediction`:** `command.telemetry.Prediction(Stamp, Note(kind, planned, took, baseline))`, a `ForceEvent`; Ledger
   returns the note, with the baseline from `BASELINES` (an unknown kind throws).
-- **Schema:** `V009` `force.orders_received` (`SummingMergeTree(n)`, by hour, 7-day TTL; key unit, level, minute, run,
-  squad) and `V010` the materialized view filling it from `order_event`'s issued rows, no backfill (an `INSERT ...
-  SELECT` isn't idempotent); `V011` `force.prediction`. `activity` needs no change.
-- **Queries:** `orders-received` (any y-minute window over the last z hours, more than x), `never-done` (taskings and
-  tasks with no done, how each ended and why, open ones aged), `idle`, `idle-before` (each spell with the tasking and
+- **Schema:** `V011` `force.prediction`. `activity` needs no change.
+- **Queries:** `idle`, `idle-before` (each spell with the tasking and
   squad order before it, by `ASOF` join, and what became of that tasking), `stuck` (still spans but without work, and
   `recovering`), `errands`, `unpaid`, `pace`; `table-rates` gains `prediction`.
 - **Commits, one after another** (each touches `SoldierState` and `TelemetryLiveIT`):
@@ -94,17 +91,18 @@ and blocks an hour (`blocks-an-hour`). What the four lines hold that no table do
   | # | What | Size |
   |---|---|---|
   | C0 | the `spans` overload, a refactor | about 10 lines |
-  | C1 | V009, V010, `orders-received`, `never-done`, their live rows, and the retention test | about 220 lines |
   | C2 | still spans and `[Idle]` out; the activity simulation test filters `kind == TASK` | about 450 lines |
   | C3 | hands rows and `[Errand]`/`[Productivity]` out; PavingRateIT reads the rows | about 330 lines |
   | C4 | prediction and `[Ledger]` out | about 190 lines |
 
   Every `SoldierRunner` edit is line-neutral (it is one line under its cap).
-- **Unproven on ClickHouse 26.8, for `TelemetryLiveIT` to settle:** nested `ASOF LEFT JOIN`s, `sumMap` over a `Map`,
-  the view's SQL security under user `force`, and a parameter in a window frame (the design uses a self-join instead).
-- **Risks:** a view whose SELECT fails fails `order_event`'s inserts, and those events are lost and counted (the live
-  test is the guard). The rate of `still` and `hands` rows is read in `table-rates` after each deploy. The simulation
-  that holds a soldier still 10 s by day is not yet found; C2 may need a new scenario.
+- **Unproven on ClickHouse 26.8, for `TelemetryLiveIT` to settle:** nested `ASOF LEFT JOIN`s and `sumMap` over a
+  `Map` (each answered right in a scratch store's probe; no query of the store's uses them yet).
+- **Risks:** a view whose SELECT fails makes `order_event`'s insert answer an error, though `order_event` keeps the
+  rows and only the view's table misses them - so on 26.8, whose own default is `async_insert` on, and with it off.
+  The sink counts that table's rows lost though stored, and sends the other tables; no test fails a view (a probe on a scratch store showed it). The
+  rate of `still` and `hands` rows is read in `table-rates` after each deploy. The simulation that holds a soldier
+  still 10 s by day is not yet found; C2 may need a new scenario.
 - **Readers to move:** DEVELOPMENT.md (the `[Idle]`, `[Errand]`, `[Productivity]` and `[Ledger]` paragraph),
   docs/architecture.md's Telemetry section, docs/watches/garrison.md's transit bullet, docs/military-doctrine.md's
   errand line, the `garrison-checker` brief, `round-report.sh`, `soldier.sh`, StoodStillTest, ErrandLedgerTest,
@@ -133,7 +131,9 @@ and blocks an hour (`blocks-an-hour`). What the four lines hold that no table do
 1. proven: `TelemetryLiveIT` against a scratch store (schema applied, rows round-tripped, every query run);
    `ActivityEventsSimulationTest`, `FarmMissionSimulationTest`, `DecisionPaceTest` (activity, order_event,
    decision, incident, status and act in a simulation's sink, a death and its five minutes before);
-   `PlacementAuditTest`, `FarmDutiesSimulationTest` (digs, places and takes as acts).
+   `PlacementAuditTest`, `FarmDutiesSimulationTest` (digs, places and takes as acts); `orders_received` filled by its
+   view under user `force`, `orders-received`'s window frame taking a parameter, `never-done`, and `orders_received`'s
+   TTL following the retention, in `TelemetryLiveIT`.
 2. not proven: the queries over a day's live run - after the next deploy.
 3. not proven: the log's size - measured a day after each step lands.
 4. not proven: the live check reading the queries - round-report.sh and soldier.sh read them; a live check hasn't.
@@ -152,26 +152,26 @@ and blocks an hour (`blocks-an-hour`). What the four lines hold that no table do
    week of the views shows what's read. `returns-to: design`. `answer:`
 2. **What idle is, for "idle in the last eight hours".** Options: (a) stood still past 10 s, `StoodStill`'s two kinds -
    under orders and without work - with time with no tasking a column beside it; (b) no tasking counted as idle too;
-   (c) only the 60 s alerts. Recommendation: (a). `returns-to: design`. `answer:`
+   (c) only the 60 s alerts. Recommendation: (a). `returns-to: design`. `answer:` "Take the recommendations on questions 2-9" (operator, 2026-11-29)
 3. **Still spans carry at work and in contact too,** so time stuck reads from one source; or only the two idle kinds,
-   stuck read from the alerts. Recommendation: all four. `returns-to: design`. `answer:`
+   stuck read from the alerts. Recommendation: all four. `returns-to: design`. `answer:` "Take the recommendations on questions 2-9" (operator, 2026-11-29)
 4. **A hands spell is one row at its end,** not segmented every minute - items moved don't add up across segments -
-   amending the spans decision above. Recommendation: yes. `returns-to: design`. `answer:`
+   amending the spans decision above. Recommendation: yes. `returns-to: design`. `answer:` "Take the recommendations on questions 2-9" (operator, 2026-11-29)
 5. **Where `[Ledger]`'s facts go.** Options: (a) a seventh table, `prediction`; (b) `act` rows with planned and took in
    detail; (c) left to backlog/simulator-fidelity.md. Recommendation: (a) - an act is an action as sent, these are
-   rates. `[Fidelity]` stays a line either way. `returns-to: design`. `answer:`
+   rates. `[Fidelity]` stays a line either way. `returns-to: design`. `answer:` "Take the recommendations on questions 2-9" (operator, 2026-11-29)
 6. **Orders counted by a materialized view** (counts start at the deploy, and a failing view fails `order_event`'s
    inserts), or no view, the query counting `order_event` itself. Recommendation: the view, as Decided.
-   `returns-to: design`. `answer:`
+   `returns-to: design`. `answer:` "Take the recommendations on questions 2-9" (operator, 2026-11-29)
 7. **"More than x in y"** over any y-minute window (sliding) or clock-aligned buckets; and orders as `order_event`'s
    alone, or each change of a soldier's order its status shows too. Recommendation: sliding, `order_event` alone.
-   `returns-to: design`. `answer:`
+   `returns-to: design`. `answer:` "Take the recommendations on questions 2-9" (operator, 2026-11-29)
 8. **PavingRateIT sums every hands spell,** not only the unpaid ones its log regex saw. Recommendation: yes.
-   `returns-to: design`. `answer:`
+   `returns-to: design`. `answer:` "Take the recommendations on questions 2-9" (operator, 2026-11-29)
 9. **One home for the list of queries:** it is restated in DEVELOPMENT.md (twice, one stale), the `field-tracer` and
    `garrison-checker` briefs and docs/watches/garrison.md. Proposal: one table in DEVELOPMENT.md, query to question,
    the rest pointing at it; each `.sql` file's head comment its own doc. How far to collapse is the operator's.
-   `answer:`
+   `answer:` "Take the recommendations on questions 2-9" (operator, 2026-11-29)
 
 ## History
 - 2026-11-27: the operator's words - "these text files are likely not the best way to track this telemetry data";
@@ -189,3 +189,6 @@ and blocks an hour (`blocks-an-hour`). What the four lines hold that no table do
 - 2026-11-29: `act` landed `3311ef0c` on its second submission; `bot.OffTheLip`'s tries and hold as incidents submitted.
 - 2026-11-29: `bot.OffTheLip`'s incidents landed `7e28f66d`. The design for the views, under What's left, waits on
   Questions 2-9.
+- 2026-11-29: Questions 2-9 answered: the recommendations. Building C1-C4.
+- 2026-11-29: C1 (the orders view, `orders-received`, `never-done`, the sink's per-table refusal, the query table in
+  DEVELOPMENT.md) submitted.

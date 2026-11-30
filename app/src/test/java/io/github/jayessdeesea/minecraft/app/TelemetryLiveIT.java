@@ -27,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -110,7 +111,7 @@ class TelemetryLiveIT {
             assertEquals(0, sink.lost());
         }
         List<JsonNode> versions = query("SELECT version, name FROM force.schema_version ORDER BY version", Map.of());
-        assertEquals(List.of(1, 2, 3, 4, 5, 6, 7, 8), versions.stream().map(v -> v.get("version").asInt()).distinct().toList(), "every file recorded: " + versions);
+        assertEquals(List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), versions.stream().map(v -> v.get("version").asInt()).distinct().toList(), "every file recorded: " + versions);
 
         List<JsonNode> back = query("SELECT * FROM force.activity WHERE run = {run:String}", Map.of("run", run));
         assertEquals(1, back.size(), back.toString());
@@ -186,6 +187,140 @@ class TelemetryLiveIT {
         assertEquals(120_000, hers.get("not_fallen_ms").asInt());
         assertEquals(50, hers.get("units_left").asInt());
         assertEquals("Fortifying[]", hers.get("report").asText());
+    }
+
+    /** {@code query}'s rows for this run's units, by unit and level. */
+    private static List<String> mostOf(List<JsonNode> rows, String run) {
+        return rows.stream().filter(r -> r.get("unit").asText().endsWith(run))
+                .map(r -> r.get("unit").asText() + " " + r.get("level").asText() + " " + r.get("most").asInt()).sorted().toList();
+    }
+
+    /**
+     * Each issued order is counted a minute by the view, the stall that isn't an order not at all; orders-received reads
+     * the most in any window of the minutes given, each level apart: seven taskings in three minutes, and one twenty
+     * minutes before them, are a most of 7 in five minutes, once.
+     */
+    @Test
+    void ordersReceivedCountsTheIssuedOnesInAnyWindow() throws Exception {
+        String run = "it-" + UUID.randomUUID();
+        String bob = "Bob-" + run;
+        String alpha = "Alpha-" + run;
+        long m0 = System.currentTimeMillis() / 60_000 * 60_000 - 4 * 60_000;
+        List<Long> seven = List.of(m0 + 10_000, m0 + 20_000, m0 + 30_000, m0 + 70_000, m0 + 80_000, m0 + 130_000, m0 + 140_000);
+        try (ClickHouseSink sink = sink(run, 7)) {
+            sink.accept(order(m0 - 20 * 60_000, bob, "S-0", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            for (int i = 0; i < seven.size(); i++) {
+                sink.accept(order(seven.get(i), bob, "S-" + (i + 1), OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            }
+            sink.accept(order(m0 + 150_000, bob, "S-7", OrderEvent.Event.STALLED, OrderEvent.Level.TASKING, "", "", 125_000));
+            for (int i = 0; i < 6; i++) {
+                sink.accept(order(m0 + 61_000 + i * 1_000, alpha, "T-" + (i + 1), OrderEvent.Event.ISSUED, OrderEvent.Level.TASK, "OP-1", "", 0));
+            }
+            assertInstanceOf(StoreHealth.Landed.class, sink.flush());
+            assertEquals(0, sink.lost());
+        }
+        List<JsonNode> counted = query("SELECT unit, level, sum(n) AS n FROM force.orders_received WHERE run = {run:String} GROUP BY unit, level"
+                + " ORDER BY level", Map.of("run", run));
+        assertEquals(List.of(alpha + " task 6", bob + " tasking 8"), counted.stream().map(c -> c.get("unit").asText() + " " + c.get("level").asText()
+                + " " + c.get("n").asInt()).toList(), "the issued rows a minute, the stall none: " + counted);
+
+        Path queries = Path.of("..", "tools", "ops", "telemetry");
+        String sql = Files.readString(queries.resolve("orders-received.sql"));
+        List<JsonNode> over5 = query(sql, Map.of("more_than", "5", "minutes", "5", "hours", "1"));
+        assertEquals(List.of(alpha + " task 6", bob + " tasking 7"), mostOf(over5, run), over5.toString());
+        JsonNode hers = over5.stream().filter(r -> r.get("unit").asText().equals(bob)).findFirst().orElseThrow();
+        String m2 = Instant.ofEpochMilli(m0 + 120_000).toString().replace("T", " ").replace("Z", "");
+        assertEquals(1, hers.get("windows_over").asInt(), "the windows ending at m0, m1 and m2 hold 3, 5 and 7: " + hers);
+        assertEquals(m2, hers.get("first_over").asText(), hers.toString());
+        assertEquals(m2, hers.get("busiest").asText(), hers.toString());
+        assertEquals(8, hers.get("total").asInt(), hers.toString());
+        assertEquals(List.of(), mostOf(query(sql, Map.of("more_than", "7", "minutes", "5", "hours", "1")), run), "none more than 7");
+    }
+
+    /**
+     * A window is {@code minutes} wide, whole at the edge of the hours, and one run's, one level's: two orders four
+     * minutes apart are one window of five, five apart are two; two of the same unit at two levels, or in two runs, are
+     * never added; and two either side of the hour's edge are one window, its start read back past the edge.
+     */
+    @Test
+    void ordersReceivedWindowsAreWholeAndApartByLevelAndRun() throws Exception {
+        String run = "it-" + UUID.randomUUID();
+        long top = System.currentTimeMillis() / 60_000 * 60_000;
+        long m = top - 10 * 60_000;
+        try (ClickHouseSink sink = sink(run, 7)) {
+            sink.accept(order(m, "Dana-" + run, "S-1", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            sink.accept(order(m + 4 * 60_000, "Dana-" + run, "S-2", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            sink.accept(order(m, "Erin-" + run, "S-3", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            sink.accept(order(m + 5 * 60_000, "Erin-" + run, "S-4", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            sink.accept(order(m, "Finn-" + run, "S-5", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            sink.accept(order(m + 1_000, "Finn-" + run, "T-2", OrderEvent.Event.ISSUED, OrderEvent.Level.TASK, "OP-1", "", 0));
+            sink.accept(order(m + 60_000, "Gus-" + run, "S-6", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            sink.accept(order(top - 62 * 60_000, "Hank-" + run, "S-7", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            sink.accept(order(top - 58 * 60_000, "Hank-" + run, "S-8", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            assertInstanceOf(StoreHealth.Landed.class, sink.flush());
+        }
+        try (ClickHouseSink sink = sink("it-" + UUID.randomUUID(), 7)) { // the next run, the same soldier
+            sink.accept(order(m + 2 * 60_000, "Gus-" + run, "S-1", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            assertInstanceOf(StoreHealth.Landed.class, sink.flush());
+        }
+        String sql = Files.readString(Path.of("..", "tools", "ops", "telemetry", "orders-received.sql"));
+        assertEquals(List.of("Dana-" + run + " tasking 2", "Hank-" + run + " tasking 2"), mostOf(query(sql, Map.of("more_than", "1", "minutes", "5",
+                "hours", "1")), run), "four minutes apart one window, five apart two; levels and runs apart; the edge's window whole");
+        JsonNode gus = query(sql, Map.of("more_than", "0", "minutes", "5", "hours", "1")).stream()
+                .filter(r -> r.get("unit").asText().equals("Gus-" + run)).findFirst().orElseThrow();
+        assertEquals(List.of(1, 2), List.of(gus.get("most").asInt(), gus.get("total").asInt()), "the most a run's, the total both runs': " + gus);
+    }
+
+    /**
+     * never-done reads the taskings issued with no done, a row for each way they ended and why - one done not among them,
+     * one taken off stalled, one taken off after a CANTCO, one taken off and interrupted after, one still open and aged to
+     * its run's last event - joined on run and id, so a done of the same id in another run is not this one's.
+     */
+    @Test
+    void neverDoneReadsTheOrdersWithNoDoneAndHowEachEnded() throws Exception {
+        String run = "it-" + UUID.randomUUID();
+        String carl = "Carl-" + run;
+        long now = System.currentTimeMillis();
+        try (ClickHouseSink sink = sink(run, 7)) {
+            sink.accept(order(now - 60_000, carl, "S-1", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            sink.accept(order(now - 50_000, carl, "S-1", OrderEvent.Event.DONE, OrderEvent.Level.TASKING, "", "", 10_000));
+            sink.accept(order(now - 59_000, carl, "S-2", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            sink.accept(order(now - 40_000, carl, "S-2", OrderEvent.Event.STALLED, OrderEvent.Level.TASKING, "", "", 19_000));
+            sink.accept(order(now - 30_000, carl, "S-2", OrderEvent.Event.TAKEN_OFF, OrderEvent.Level.TASKING, "", "stalled", 29_000));
+            sink.accept(order(now - 58_000, carl, "S-3", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            sink.accept(order(now - 45_000, carl, "S-3", OrderEvent.Event.CANTCO, OrderEvent.Level.TASKING, "", "no path", 13_000));
+            sink.accept(order(now - 44_000, carl, "S-3", OrderEvent.Event.TAKEN_OFF, OrderEvent.Level.TASKING, "", "cantco", 14_000));
+            sink.accept(order(now - 57_000, carl, "S-4", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            sink.accept(order(now - 56_000, carl, "S-5", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            sink.accept(order(now - 55_000, carl, "S-5", OrderEvent.Event.TAKEN_OFF, OrderEvent.Level.TASKING, "", "unit stood down", 1_000));
+            sink.accept(order(now - 54_000, carl, "S-5", OrderEvent.Event.INTERRUPTED, OrderEvent.Level.TASKING, "", "fighting", 2_000));
+            assertInstanceOf(StoreHealth.Landed.class, sink.flush());
+        }
+        String dora = "Dora-" + run;
+        try (ClickHouseSink ended = sink("it-" + UUID.randomUUID(), 7)) { // a run whose last event was ten minutes after the order
+            ended.accept(order(now - 30 * 60_000, dora, "S-1", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            ended.accept(order(now - 25 * 60_000, dora, "S-2", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            ended.accept(order(now - 20 * 60_000, dora, "S-2", OrderEvent.Event.DONE, OrderEvent.Level.TASKING, "", "", 5 * 60_000));
+            assertInstanceOf(StoreHealth.Landed.class, ended.flush());
+        }
+        try (ClickHouseSink other = sink("it-" + UUID.randomUUID(), 7)) {
+            other.accept(order(now - 20_000, carl, "S-4", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "T-1", "", 0));
+            other.accept(order(now - 10_000, carl, "S-4", OrderEvent.Event.DONE, OrderEvent.Level.TASKING, "", "", 10_000));
+            assertInstanceOf(StoreHealth.Landed.class, other.flush());
+        }
+        String sql = Files.readString(Path.of("..", "tools", "ops", "telemetry", "never-done.sql"));
+        List<JsonNode> rows = query(sql, Map.of("hours", "1", "unit", carl));
+        assertEquals(List.of("open   0 1", "taken_off cantco no path 0 1", "taken_off stalled  1 1", "taken_off unit stood down  0 1"), rows.stream()
+                .map(r -> r.get("ended").asText() + " " + r.get("reason").asText() + " " + r.get("cantco").asText() + " " + r.get("stalled").asInt()
+                        + " " + r.get("orders").asInt()).sorted().toList(), "four ways, no done, an interruption after the taking off no matter: " + rows);
+        JsonNode open = rows.stream().filter(r -> r.get("ended").asText().equals("open")).findFirst().orElseThrow();
+        assertEquals(27_000, open.get("longest_ms").asLong(), "an open one aged to its run's last event, S-2's taking off: " + open);
+        assertEquals(29_000, rows.stream().filter(r -> r.get("reason").asText().equals("stalled")).findFirst().orElseThrow().get("longest_ms").asLong());
+        assertEquals(List.of("tasking"), rows.stream().map(r -> r.get("level").asText()).distinct().toList());
+        assertEquals(4, query(sql, Map.of("hours", "1", "unit", "")).stream().filter(r -> r.get("unit").asText().equals(carl)).count(), "'' is every unit");
+        List<JsonNode> hers = query(sql, Map.of("hours", "1", "unit", dora));
+        assertEquals(List.of("open 600000"), hers.stream().map(r -> r.get("ended").asText() + " " + r.get("longest_ms").asLong()).toList(),
+                "held ten minutes while its run ran, not aged to now: " + hers);
     }
 
     /** A decision goes in a row, what it was shown and chose as JSON, the orders it issued an array. */
@@ -413,19 +548,26 @@ class TelemetryLiveIT {
             try (ClickHouseSink shorter = sink(run, 3)) {
                 assertInstanceOf(StoreHealth.Landed.class, shorter.flush());
             }
-            String created = query("SELECT create_table_query AS q FROM system.tables WHERE database = 'force' AND name = 'activity'", Map.of())
-                    .getFirst().get("q").asText();
+            String created = created("activity");
+            String counted = created("orders_received");
             List<String> after = parts();
             long mutationsAfter = mutations();
             try (ClickHouseSink back = sink(run, 7)) {
                 assertInstanceOf(StoreHealth.Landed.class, back.flush());
             }
             assertTrue(created.contains("toIntervalDay(3)") || created.contains("INTERVAL 3 DAY"), created);
+            assertTrue(counted.contains("TTL minute + toIntervalDay(3)") || counted.contains("TTL minute + INTERVAL 3 DAY"), counted);
+            assertTrue(created("orders_received").contains("toIntervalDay(7)"), "and back");
             assertEquals(mutations, mutationsAfter, "no mutation");
             assertEquals(before, after, "the parts as they were");
         } finally {
             query("SYSTEM START MERGES force.activity", Map.of());
         }
+    }
+
+    private String created(String table) throws IOException, InterruptedException {
+        return query("SELECT create_table_query AS q FROM system.tables WHERE database = 'force' AND name = {t:String}", Map.of("t", table))
+                .getFirst().get("q").asText();
     }
 
     private long mutations() throws IOException, InterruptedException {

@@ -21,6 +21,7 @@ how old it is and that the checks needing time can't be judged yet.
 - Never `C:/mc-state/garrison/garrison.args`. No recursive scan of a home or cloud-sync folder.
 
 ## What you count and read
+Each `telemetry.sh` query and its parameters: DEVELOPMENT.md, "The telemetry queries".
 - ` ERROR ` lines, `[Fault]` (each fault's first, with its stack), `[Overrun]`: each count, and every distinct one
   quoted once; each fault's alarms and recovery: `sh tools/ops/telemetry.sh faults run=<run>`.
 - Deaths: `telemetry.sh deaths run=<run>`, each in full; `death-before hours=<n>` for the five minutes before one.

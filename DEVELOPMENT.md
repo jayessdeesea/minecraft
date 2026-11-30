@@ -33,9 +33,8 @@ docker compose exec ollama ollama pull qwen3:14b       # once - ~9 GB into the o
   `clickhouse/clickhouse-server` image, data in the `clickhouse-data` volume, its user and password `force`. Listens
   on `127.0.0.1:8123` only. The app applies its schema at its first send; run with
   `--minecraft.telemetry.store=none` and it sends nothing. `tools/ops/telemetry.sh <name> [param=value ...]` runs
-  one of the queries in `tools/ops/telemetry/` - `time-on-task hours=8`, `activity-totals run=<run>`,
-  `activity-changes run=<run>`, `activity-transitions run=<run>`, `orders run=<run>`, `taken-off run=<run>`,
-  `stalled hours=1`. A run started by hand, not by `deploy.sh`, is
+  one of the queries in `tools/ops/telemetry/`, e.g. `time-on-task hours=8`; each, with its parameters, is a row of
+  "The telemetry queries" in § 3. A run started by hand, not by `deploy.sh`, is
   `by-hand-<its start, UTC, e.g. 20261127T163000Z>`. `TelemetryLiveIT` checks the sink against a scratch store
   given as `-Dtelemetry.url=` (its javadoc has the `docker run`), never this one - it moves the tables' TTL; with no
   URL it's skipped.
@@ -381,25 +380,55 @@ each routine's spells, not the stock's falls, which counted every load put in an
 restarts in `garrison-state/burn.json` (`app.BurnStore`).
 
 What isn't a line of the log any more is a row of the force's telemetry (docs/architecture.md, Telemetry): each span of
-a soldier's activity - what it was on, from when, what it changed to and whether that was a return within ten seconds
-to the one it had just left (`bot.ActivityTrack`) - is a row of `force.activity`; each order's life - the operator's
+a soldier's activity - what it was on, from when, what it changed to and whether that was a return within ten seconds to
+the one it had just left (`bot.ActivityTrack`) - is a row of `force.activity`; each order's life - the operator's
 missions, the platoon leader's tasks, the squad leaders' FRAGOs and CANTCOs, the soldiers' taskings in their squads'
-registers - a row of `force.order_event`; each decision of the platoon leader's, and each of a squad leader's that
-gives an order or changes its CANTCO - what woke it, what it was shown and chose, the orders it issued - a row of
-`force.decision`; what befalls a unit a row of `force.incident` - each death with the server's cause and the
-soldier's last seconds (§ 6; `deaths`, and `death-before` for the five minutes before each), each contact's hostiles,
-the soldier's kit and the rule that chose its response (§ 8), damage, each alert - a soldier stuck in place for a
-minute other than while its squad hides or sleeps (§ 3), without work, crowded, an unknown block, a site unreviewed,
-no way off a lip (`alerts`, `unknown-blocks`) - each disconnect with the server's reason (`disconnects`), and each fault's life past
-its first stack trace (`faults`); each soldier's SITREP every 5 s a row of `force.status` (`soldier-status`); and what
-a soldier does a row of `force.act` - each block it digs (with the tool in hand) or places (the block is the item, the
-tool empty), at any height, and the routine that had its hands ("route step" for its walk's, with the route's goal and
-whether a walk round was there), each blow with the kind struck and each arrow loosed, each item eaten, crafted or taken
-from a chest, items by their registry names; an act is what the soldier sent, not what the server confirmed, so one it
-refused is a row too (`blocks-an-hour`, `soldier-acts`, `cell-acts`, and `death-before`). Each is read with
-`tools/ops/telemetry.sh`; `table-rates run=<run> hours=<n>` counts a run's rows in each table, so one the code writes
-and that has stopped is a table missing from its answer.
+registers - a row of `force.order_event`; each decision of the platoon leader's, and each of a squad leader's that gives
+an order or changes its CANTCO - what woke it, what it was shown and chose, the orders it issued - a row of
+`force.decision`; what befalls a unit a row of `force.incident` - each death with the server's cause and the soldier's
+last seconds (§ 6), each contact's hostiles, the soldier's kit and the rule that chose its response (§ 8), damage, each
+alert - a soldier stuck in place for a minute other than while its squad hides or sleeps (§ 3), without work, crowded,
+an unknown block, a site unreviewed, no way off a lip - each disconnect with the server's reason, and each fault's life
+past its first stack trace; each soldier's SITREP every 5 s a row of `force.status`; and what a soldier does a row of
+`force.act` - each block it digs (with the tool in hand) or places (the block is the item, the tool empty), at any
+height, and the routine that had its hands ("route step" for its walk's, with the route's goal and whether a walk round
+was there), each blow with the kind struck and each arrow loosed, each item eaten, crafted or taken from a chest, items
+by their registry names; an act is what the soldier sent, not what the server confirmed, so one it refused is a row too.
+The orders issued are counted a minute, by unit and level, in `force.orders_received`, from when that table was made.
+Each is read by the queries below, with `tools/ops/telemetry.sh`; `table-rates run=<run> hours=<n>` counts a run's rows
+in each table, so one the code writes and that has stopped is a table missing from its answer.
 In a squad simulation each event is an `[Event]` line of its scenario's log, its row as JSON.
+
+**The telemetry queries**, each `tools/ops/telemetry/<name>.sql`, run as `telemetry.sh <name> param=value ...`; the
+head comment of each file is its own doc. `run` is a run's name (`runs.log`), `unit` a soldier's or a squad's.
+
+| Query | Parameters | Answers |
+|---|---|---|
+| `activity-changes` | `run` | Which soldiers changed activity most, and how many of the changes were returns? |
+| `activity-totals` | `run` | How many changes of activity across the force, and how many returns? |
+| `activity-transitions` | `run` | What did the force most often leave for what? |
+| `alerts` | `run` | Which alerts, by kind and unit: how many, first and last, the longest spell? |
+| `blocks-an-hour` | `hours` | How many blocks did each soldier dig and place each clock hour, under which routine? |
+| `cell-acts` | `x`, `y`, `z`, `hours` | What was done at this cell, by whom, with what in hand? |
+| `death-before` | `hours` | Who died, and what were the five minutes before each death? |
+| `deaths` | `run` | Who died, when, killed by what, where, and after what fall? |
+| `disconnects` | `run` | Which soldiers were disconnected, why, how often? |
+| `faults` | `run` | Each fault's life: failed, its alarms, recovered? |
+| `never-done` | `hours`, `unit` (`''` every unit) | Which taskings and tasks were never done, how did each end and why, how long was each held while its run ran? |
+| `orders` | `run` | What was ordered, by whom, under which order, and what became of each? |
+| `orders-received` | `more_than`, `minutes` (1 or more), `hours` | Who received more than `more_than` orders in any `minutes` minutes of one run, at one level, over the last `hours`? |
+| `soldier-acts` | `run`, `unit` | What did one soldier do, by kind, item and routine? |
+| `soldier-cantco` | `run`, `unit` | One soldier's CANTCOs, by task and reason? |
+| `soldier-changes` | `run`, `unit` | One soldier's changes of activity, what it left for what? |
+| `soldier-incidents` | `run`, `unit` | What befell one soldier? |
+| `soldier-now` | `run`, `unit` | What is one soldier doing, as last recorded? |
+| `soldier-status` | `unit`, `minutes` | One soldier's SITREPs, newest first? |
+| `soldier-tasks` | `run`, `unit` | What became of one soldier's taskings? |
+| `stalled` | `hours` | Which orders stalled? |
+| `table-rates` | `run`, `hours` | Which tables is a run writing, and how fast? |
+| `taken-off` | `run` | Which taskings were taken off unfinished, how many as churn, how many stalled? |
+| `time-on-task` | `hours` | How long was each soldier on each activity? |
+| `unknown-blocks` | `run` | Which blocks of no known break time were dug? |
 
 A soldier rejoins where it last logged out, so a squad that last ran a scenario starts on the
 arena; `spreadplayers` puts them back on the ground. `minecraft.yield-to-experiments` stands the

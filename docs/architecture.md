@@ -175,9 +175,10 @@ force reads the store to decide. A fact that is an event is not a log line.
   and counting it; one flusher on its own thread sends a table's rows a POST as `JSONEachRow`. A flush that asks the
   store nothing neither fails nor recovers; the store is back when a send lands (`app.StoreHealth`). Its faults are
   `app.Faults`' - the stack once, an alarm a minute until a send lands, in the dawn review - and the events lost are
-  said once a minute while any are, and when sends go again. A send that fails loses what it didn't send, counted,
-  and the next goes - nothing is spooled, nothing probed. An event whose row can't be written is dropped and counted
-  as unwritable: a fault of its kind - the event's type and where the writing threw, never its content - and not the
+  said once a minute while any are, and when sends go again. A table the store refuses is that table's request
+  failing: its rows lost, counted, and the other tables' sent; a store that doesn't answer loses what wasn't sent,
+  counted, and the next flush goes - nothing is spooled, nothing probed. An event whose row can't be written is
+  dropped and counted as unwritable: a fault of its kind - the event's type and where the writing threw, never its content - and not the
   store's; its stack once a run, an alarm at most once a minute - when another comes a minute or more after the stack
   or the last alarm - and never said to recover, since a batch without one is no evidence its producer is mended. The
   rest of its batch goes; a batch of only such events is what an empty batch is. Closing flushes what's queued within
@@ -230,7 +231,10 @@ force reads the store to decide. A fact that is an event is not a log line.
   the standing orders are kept and `[PL] no decision` said. `shown` is what it was shown; `chose`, the why: the platoon leader's draft for each squad against what was
   given, a squad leader's fields of its order that differ from the one that stood, and its report; `issued` the ids
   of the orders it gave. `rule` is empty until the deciders name the rule that fired.
-- **Read by queries**, `tools/ops/telemetry/<name>.sql`, run by `tools/ops/telemetry.sh` (DEVELOPMENT.md).
+- Orders received a minute are `orders_received`, a SummingMergeTree a materialized view fills from `order_event`'s
+  issued rows; it counts from when it was made.
+- **Read by queries**, `tools/ops/telemetry/<name>.sql`, run by `tools/ops/telemetry.sh` (DEVELOPMENT.md, "The
+  telemetry queries").
 
 ## Maven module layout
 

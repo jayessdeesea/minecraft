@@ -27,8 +27,8 @@ Then a health check before any new work: the garrison answers (`GET /clock`), th
 build running is the one last deployed. A pass that finds the last one's work broken mends that first.
 
 ## A pass
-1. **Stats first.** `GET /status` and the latest hourly logs (`C:/mc-state/garrison/logs/`), against the last pass's
-   numbers in the watch log:
+1. **Stats first.** `GET /status`, the store's queries (each with its parameters in DEVELOPMENT.md, "The telemetry
+   queries") and the latest hourly logs (`C:/mc-state/garrison/logs/`), against the last pass's numbers in the watch log:
    - **Deaths** - each soldier's `deaths` in its condition, and `telemetry.sh deaths run=<run>` (the store's death
      incidents; `death-before hours=1` the five minutes before each). A new death is dug into before anything else: who,
      where, what killed it, what it was ordered to do, whether a change of ours caused it.
