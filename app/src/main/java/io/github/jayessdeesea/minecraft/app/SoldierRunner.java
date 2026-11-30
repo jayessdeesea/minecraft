@@ -6830,9 +6830,10 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                 // And holding where sent by day with work to be had: without work, the squad leader's to give it.
                 withoutWork.update(name, status.position(), clockwork.millis(), !IdleWatch.withoutWork(resting, objectiveOf(unitOf(name, definition.squad())), below != null),
                         () -> "order " + status.order() + ", report " + status.report()).ifPresent(alert -> state.incident(chainOfCommand.journal(), clockwork.millis(), alert));
-                state.still(chainOfCommand.journal(), clockwork.millis(), afterActionReview.stoodStill.second(name, unitOf(name, definition.squad()), hands.isPresent(),
-                        status.report() instanceof Report.InContact, idleWatch.stillFor(name, clockwork.millis()), withoutWork.stillFor(name, clockwork.millis()),
-                        clockwork.millis()), status, hands); // stood still past the pause, and whose - the soldier's, or its chain of command's - as spans
+                long stillAt = clockwork.millis(); // one reading of the clock: a spell's start from two may differ by a millisecond, a new spell
+                state.still(chainOfCommand.journal(), stillAt, afterActionReview.stoodStill.second(name, unitOf(name, definition.squad()), hands.isPresent(),
+                        status.report() instanceof Report.InContact, idleWatch.stillFor(name, stillAt), withoutWork.stillFor(name, stillAt),
+                        stillAt), status, hands); // stood still past the pause, and whose - the soldier's, or its chain of command's - as spans
                 // And on top of another soldier, moving or not (CrowdWatch) - looked at once a second.
                 Map<String, Position> everyone = new HashMap<>();
                 if (crowdTicks.getAndIncrement() % 20 == 0) {
