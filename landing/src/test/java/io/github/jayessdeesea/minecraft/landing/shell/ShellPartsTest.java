@@ -240,20 +240,32 @@ class ShellPartsTest {
         assertFalse(ThreadDumps.isJvm(Optional.empty()));
     }
 
+    /**
+     * Quiet 3 s is a stall: six times the half-second pause between this test's writes, so a loaded machine stretching
+     * each pause does not reach it. The cap is far past the run, twelve pauses at the least, even with each one
+     * stretched to near the stall limit.
+     */
+    private static final VerifyWatch.Limits WRITING = new VerifyWatch.Limits(Duration.ofSeconds(3),
+            Duration.ofSeconds(60), Duration.ofMillis(50));
+
     /** One that keeps writing past the stall limit and then exits is Exited, its looks seeing the log grow. */
     @Test
     void aVerifyThatKeepsWritingPastTheStallLimitIsNotEnded() {
         List<Long> sizes = new java.util.concurrent.CopyOnWriteArrayList<>();
-        // six native pauses of about half a second: past the 1 s stall limit in all, under it each, under the 4 s cap
-        Verifier.Run run = verifier("i=0; while [ $i -lt 6 ]; do echo line $i >> \"$VERIFY_LOG\"; i=$((i + 1)); "
-                + "\"${SystemRoot:-$SYSTEMROOT}/System32/PING.EXE\" -n 1 -w 100 192.0.2.1 > /dev/null; done; "
-                + "echo '[INFO] BUILD SUCCESS' >> \"$VERIFY_LOG\"", FAST, dir.resolve("verify.log"))
-                .run(dir, FAST.cap(), Map.of(), w -> sizes.add(w.bytes()));
+        // a line, then a native pause of about half a second, for twelve pauses - past the stall limit in time the
+        // watcher sees, a frozen machine's included - and until the shell's whole-second clock reaches twice the stall
+        // limit, past it however short a pause
+        long until = WRITING.stall().multipliedBy(2).toSeconds();
+        Verifier.Run run = verifier("SECONDS=0; i=0; while [ $i -lt 12 ] || [ $SECONDS -lt " + until + " ]; do "
+                + "echo line $i >> \"$VERIFY_LOG\"; i=$((i + 1)); "
+                + "\"${SystemRoot:-$SYSTEMROOT}/System32/PING.EXE\" -n 1 -w 100 192.0.2.1 > /dev/null; "
+                + "done; echo '[INFO] BUILD SUCCESS' >> \"$VERIFY_LOG\"", WRITING, dir.resolve("verify.log"))
+                .run(dir, WRITING.cap(), Map.of(), w -> sizes.add(w.bytes()));
         assertEquals(new VerifyEnd.Exited(0), run.end(), sizes.toString());
-        assertTrue(run.took().compareTo(Duration.ofSeconds(1)) > 0, "it ran past the stall limit: " + run.took());
+        assertTrue(run.took().compareTo(WRITING.stall()) > 0, "it ran past the stall limit: " + run.took());
         assertEquals("[INFO] BUILD SUCCESS", run.lines().getLast());
         assertTrue(sizes.stream().distinct().count() > 3, "the looks saw it grow: " + sizes);
-        assertTrue(run.longestQuiet().compareTo(Duration.ofSeconds(1)) < 0, run.longestQuiet().toString());
+        assertTrue(run.longestQuiet().compareTo(WRITING.stall()) < 0, run.longestQuiet().toString());
     }
 
     /** One that writes forever is ended at its cap, Capped - however busy. */
