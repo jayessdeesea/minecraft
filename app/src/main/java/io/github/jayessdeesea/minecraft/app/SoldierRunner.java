@@ -221,8 +221,6 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
     /** What the experiment lock said at the last squad cycle - squad loop only. */
     private ExperimentLock.State lastLock = ExperimentLock.State.FREE;
 
-    /** How far above or below the depot the flatten's grove may lie. */
-    static final int GROVE_RISE = 4;
     private static final long SQUAD_PERIOD_MILLIS = 1000;
     /** Squad cycles in a row a soldier is stranded before a squadmate is sent: about 20 seconds. */
     static final int STRANDED_REPORTS = 20;
@@ -850,7 +848,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
     private final Setbacks<BlockPos> farmCellsFailed =
             new Setbacks<>(Farmer.PASS_OVER_TICKS, 16L * Farmer.PASS_OVER_TICKS);
     /** How many cells the flood that finds a farm's walkable ground may expand: the ground within some 50 blocks. */
-    private static final int FARM_REACH_BUDGET = 40_000;
+    static final int FARM_REACH_BUDGET = 40_000;
     /** The camp's farm ground by water, as the foothold last measured it: kept by squads short of food. */
     private volatile FarmPlan campFarm;
     /** The camp's tree chunk, within 64 blocks: its grove (operator, 2026-11-21: the renewables close by). */
@@ -2952,142 +2950,33 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
     /** Raw ore a smelter draws at a time: a stack, one furnace load. */
     static final int SMELT_DRAW = 64;
 
-    /**
-     * The cells of the grove's grid within {@link #TREE_FARM_RADIUS} of {@code centre} a sapling could go
-     * in once what grows over them is cut: soil under, no water, near the centre's height.
-     */
-    private int groveGround(BlockPos centre) {
-        int cells = 0;
-        for (int x = centre.x() - TREE_FARM_RADIUS; x <= centre.x() + TREE_FARM_RADIUS; x++) {
-            for (int z = centre.z() - TREE_FARM_RADIUS; z <= centre.z() + TREE_FARM_RADIUS; z++) {
-                if (!TreeFarm.onGrid(x, z)) {
-                    continue;
-                }
-                for (int y = centre.y() + 4; y >= centre.y() - 4; y--) {
-                    if (world.isWater(x, y, z)) {
-                        break;
-                    }
-                    if (world.isSoil(x, y - 1, z) && !world.isFarmland(x, y - 1, z) && !world.isSolid(x, y, z)) {
-                        cells++;
-                        break;
-                    }
-                    if (world.isSolid(x, y - 1, z) && !world.isLog(x, y - 1, z) && world.leaves(x, y - 1, z).isEmpty()) {
-                        break; // ground that isn't soil
-                    }
-                }
-            }
-        }
-        return cells;
-    }
-
     /** How often a grove not yet sited is sought again, its ground cleared meanwhile. */
     static final long GROVE_RESITE_MILLIS = 120_000;
 
-    /**
-     * The keep's grove: a {@link TreeFarm} near its depot, on the nearest ground with room for one
-     * - a ring round the depot's stand searched outward, west first, away from the keep - clear of
-     * the slab and its borrow pits, the depot, the mine's head, the farm and the camp. Sited once;
-     * what grows in it is the grove working. Empty with nowhere near to plant.
-     */
+    /** The keep's grove ({@link KeepGrove}), the ground to clear for one kept in the keep's state when there's none. */
     private Optional<TreeFarm> siteKeepGrove(Workshop depot) {
-        List<Box> avoid = new ArrayList<>();
-        Flatten site = chainOfCommand.flatten();
-        avoid.add(new Box(site.minX() - GROVE_KEEP_CLEAR, Integer.MIN_VALUE, site.minZ() - GROVE_KEEP_CLEAR,
-                site.maxX() + GROVE_KEEP_CLEAR, Integer.MAX_VALUE, site.maxZ() + GROVE_KEEP_CLEAR));
-        avoid.add(around(depot.stand().x(), depot.stand().z(), Workshop.CHEST_REACH + 2));
+        List<BlockPos> stairHeads = new ArrayList<>();
+        List<BlockPos> farmCells = new ArrayList<>();
         for (SquadState other : squadStates.values()) {
             if (other.stairs != null) {
-                avoid.add(around(other.stairs.head().x(), other.stairs.head().z(), 6));
+                stairHeads.add(other.stairs.head());
             }
             if (other.farm != null) {
-                other.farm.plot().forEach(c -> avoid.add(around(c.x(), c.z(), 3)));
+                farmCells.addAll(other.farm.plot());
             }
         }
-        BlockPos camp = campGround;
-        if (camp != null) {
-            avoid.add(around(camp.x(), camp.z(), WALL_RADIUS + 6));
-        }
-        int[][] ways = {{-1, 0}, {-1, -1}, {-1, 1}, {0, -1}, {0, 1}, {1, -1}, {1, 1}, {1, 0}};
-        // Walked to from the depot, not climbed: live, the grove went on a hilltop past the site's
-        // bench, and its planter put a pillar up the bench's outer row to reach it, ten steps at a go,
-        // each of them the site's highest ground while it stood.
-        Set<BlockPos> walkable = Pathfinder.reachable(world, depot.stand(), GROVE_RINGS * GROVE_RING + TREE_FARM_RADIUS + 4, FARM_REACH_BUDGET);
-        TreeFarm best = null;
-        int bestScore = Integer.MAX_VALUE;
-        // Why each ring's site was passed over, said with "nowhere": a grove that never sites is a wood
-        // supply that never grows (live, field350-365, the keep had none and nothing said why).
-        Map<String, Integer> passedOver = new java.util.TreeMap<>();
-        // The nearest site walked to whose trees keep it from being a grove: cleared by the wood party
-        // (operator, 2026-11-17: we can clear an area for a grove as well).
-        BlockPos toClear = null;
-        int toClearCells = 0;
-        for (int r = GROVE_RING; r <= GROVE_RINGS * GROVE_RING; r += GROVE_RING / 2) {
-            for (int[] way : ways) {
-                int cx = depot.stand().x() + way[0] * r, cz = depot.stand().z() + way[1] * r;
-                Box plot = around(cx, cz, TREE_FARM_RADIUS + 2);
-                if (avoid.stream().anyMatch(a -> overlaps(a, plot))) {
-                    passedOver.merge("kept clear", 1, Integer::sum);
-                    continue;
-                }
-                Optional<BlockPos> surface = TerrainSurveyor.surface(world, cx, cz, chainOfCommand.flatten().floor() + 60);
-                Optional<TreeFarm> sited = surface.flatMap(ground -> TreeFarm.site(world, ground, TREE_FARM_RADIUS));
-                String why = surface.isEmpty() ? "no ground" : sited.isEmpty() ? "no plot" : sited.get().plot().size() < GROVE_MIN_CELLS ? "too small"
-                        : !(walkable.contains(sited.get().centre().offset(0, 1, 0)) || walkable.contains(sited.get().centre())) ? "not walked to"
-                        : sited.get().centre().y() - depot.stand().y() > GROVE_RISE ? "over the depot" : null;
-                if (why != null) {
-                    passedOver.merge(why, 1, Integer::sum);
-                }
-                // The one whose ground could hold a grove once its trees are down: the most cells of the
-                // grove's grid with soil under them and no water - not the nearest. Live (field376), the
-                // site cleared lay by the farm's water, five of its cells water, and could never be one.
-                if (("no plot".equals(why) || "too small".equals(why))
-                        && (walkable.contains(surface.get()) || walkable.contains(surface.get().offset(0, 1, 0)))
-                        && surface.get().y() - depot.stand().y() <= GROVE_RISE) {
-                    int could = groveGround(surface.get());
-                    if (could >= GROVE_MIN_CELLS && could > toClearCells) {
-                        toClear = surface.get();
-                        toClearCells = could;
-                    }
-                }
-                Optional<TreeFarm> grove = sited.filter(g -> g.plot().size() >= GROVE_MIN_CELLS)
-                        .filter(g -> walkable.contains(g.centre().offset(0, 1, 0)) || walkable.contains(g.centre()))
-                        // And not over the depot: one on a hill is walked to from the depot, but
-                        // climbed to from the dig - live, the planter pillared the bench's outer row
-                        // from the level up to a grove 13 blocks over it. Below it, walked down to, it's
-                        // as good: live (field350-364), the keep had no grove at all, every ring's
-                        // ground 6 under the depot's stand at y=75 (operator, 2026-11-17: the area round -49, 69, -15 a grove).
-                        .filter(g -> g.centre().y() - depot.stand().y() <= GROVE_RISE);
-                if (grove.isPresent()) {
-                    int score = groveScore(grove.get(), r);
-                    if (score < bestScore) {
-                        best = grove.get();
-                        bestScore = score;
-                    }
-                }
-            }
-        }
-        keepState.groveToClear = best == null ? toClear : null;
-        if (best == null) {
+        KeepGrove.Sited sited = KeepGrove.site(world, depot.stand(), chainOfCommand.flatten(), stairHeads, farmCells, campGround);
+        keepState.groveToClear = sited.groveToClear();
+        if (sited.grove().isEmpty()) {
             LOG.warn("[Keep] no grove round the depot's stand at {}: the sites passed over - {}, {} cells walkable from it{}",
-                    depot.stand(), passedOver, walkable.size(), toClear == null ? "" : " - the wood party clears " + toClear + " for one");
+                    depot.stand(), sited.passedOver(), sited.walkableCells(),
+                    sited.groveToClear() == null ? "" : " - the wood party clears " + sited.groveToClear() + " for one");
         }
-        return Optional.ofNullable(best);
+        return sited.grove();
     }
 
-    /** How far out from the depot the keep's grove is first looked for, and the steps out from there. */
-    static final int GROVE_RING = 16;
-    /**
-     * Fewest cells the keep's grove is sited with: groves of what the ground holds, several of them, sought
-     * farther out (operator, 2026-11-17) - live (field350-418), no site within 64 of the depot held 16, and the
-     * keep had no grove at all. It had been 16 (operator, 2026-11-14: 16 or more trees growing).
-     */
-    static final int GROVE_MIN_CELLS = 8;
-    /** How many {@link #GROVE_RING}s out the keep's grove is sought: 96 blocks. */
-    static final int GROVE_RINGS = 6;
     /** The world's sea level: water's top at y=62, the ground beside it at 63. */
     static final int SEA_LEVEL = 63;
-    /** Half the side of the square round the keep's centre its grove keeps out of: the slab and its borrow pits. */
-    static final int GROVE_KEEP_CLEAR = 12;
 
     /** A builder's standard share of a level, the crew sized from it: one builder to a level of 24 blocks or fewer. */
     static final int BLOCKS_A_BUILDER = 24;

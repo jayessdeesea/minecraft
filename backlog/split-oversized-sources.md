@@ -38,8 +38,11 @@ first three passes, in that order:
    (food, dirt, makings, stash, stone, logs, wheat, string, metal) and whether and what a trip stores. Left in the runner: the
    dump and empty branches, the fitting itself, and the orders put to the depositor.
 5. **The keep's wood party**, out of the runner (`app.KeepWood`, 2026-11-26): who cuts and who plants, what it is fed, where it
-   cuts and the known tree. Left in the runner: siting the grove (`siteKeepGrove`, `groveGround`) and the foresters' and
-   cutters' orders; the lock is still the caller's, `FlattenWork#planLock`.
+   cuts and the known tree. Left in the runner: the foresters' and cutters' orders; the lock is still the caller's,
+   `FlattenWork#planLock`.
+6. **Siting the keep's grove**, out of the runner (`app.KeepGrove`, 2026-11-29): the ring searched for the ground, what it keeps
+   clear of, why a site is passed over and the site to clear. The runner gathers what is to be kept clear of and logs the
+   `[Keep] no grove` line.
 
 And with each file passed through, its comments cut down to the rule and its reason (docs/conventions.md, "A comment
 is the rule and its reason").

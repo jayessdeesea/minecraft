@@ -16,7 +16,7 @@ reached through a dot (`Digger.Progress`) is the outer type's. A main class no r
 name in `AREAS` that names no class as stale.
 
 <!-- generated:totals -->
-357 test files: 329 test classes and 28 support classes; 61090 lines of tests against 70504 of main code, 491 main classes in 14 layers once each cycle is taken as one.
+358 test files: 330 test classes and 28 support classes; 61347 lines of tests against 70560 of main code, 492 main classes in 14 layers once each cycle is taken as one.
 <!-- /generated:totals -->
 
 ## The hierarchy
@@ -42,24 +42,24 @@ tiers above it, not on those below, except within a cycle and along the edges "T
 <!-- generated:tiers -->
 | Tier | Area | Main classes | Main lines | Own test classes | Test lines | Test classes reaching it |
 |---|---|---|---|---|---|---|
-| Foundations | values | 18 | 825 | 5 | 245 | 219 |
-| Foundations | contract | 14 | 1305 | 7 | 448 | 186 |
-| Foundations | wire | 96 | 4812 | 31 | 2215 | 115 |
-| Foundations | world-model | 11 | 2406 | 7 | 774 | 150 |
-| Foundations | telemetry | 10 | 328 | 2 | 88 | 87 |
-| Getting about | navigation | 14 | 2506 | 11 | 3413 | 120 |
-| Getting about | movement | 10 | 1577 | 3 | 368 | 111 |
-| Fighting | combat | 12 | 1439 | 16 | 2167 | 195 |
-| Trades | dig-build | 14 | 4964 | 13 | 4790 | 62 |
-| Trades | craft | 8 | 1980 | 6 | 1056 | 56 |
-| Trades | stores-supply | 14 | 3636 | 10 | 1372 | 51 |
-| Trades | food-farm | 17 | 3608 | 21 | 5099 | 117 |
-| Trades | wood | 4 | 776 | 5 | 661 | 122 |
-| The soldier | soldier | 4 | 1185 | 14 | 3396 | 60 |
-| Command | squad | 18 | 2478 | 20 | 4019 | 150 |
-| Command | platoon | 28 | 3241 | 21 | 4260 | 131 |
-| Command | model | 13 | 1736 | 5 | 976 | 43 |
-| Garrison shell | garrison-shell | 103 | 22858 | 76 | 10218 | 102 |
+| Foundations | values | 18 | 825 | 5 | 245 | 220 |
+| Foundations | contract | 14 | 1305 | 7 | 448 | 187 |
+| Foundations | wire | 96 | 4812 | 31 | 2215 | 116 |
+| Foundations | world-model | 11 | 2406 | 7 | 774 | 151 |
+| Foundations | telemetry | 10 | 328 | 2 | 88 | 88 |
+| Getting about | navigation | 14 | 2506 | 11 | 3413 | 121 |
+| Getting about | movement | 10 | 1577 | 3 | 368 | 112 |
+| Fighting | combat | 12 | 1439 | 16 | 2167 | 196 |
+| Trades | dig-build | 14 | 4964 | 13 | 4790 | 63 |
+| Trades | craft | 8 | 1980 | 6 | 1056 | 57 |
+| Trades | stores-supply | 14 | 3636 | 10 | 1372 | 52 |
+| Trades | food-farm | 17 | 3608 | 21 | 5099 | 118 |
+| Trades | wood | 4 | 776 | 5 | 661 | 123 |
+| The soldier | soldier | 4 | 1185 | 14 | 3396 | 61 |
+| Command | squad | 18 | 2478 | 20 | 4019 | 151 |
+| Command | platoon | 28 | 3241 | 21 | 4260 | 132 |
+| Command | model | 13 | 1736 | 5 | 976 | 44 |
+| Garrison shell | garrison-shell | 104 | 22914 | 77 | 10475 | 103 |
 | Landing queue | landing | 83 | 8844 | 51 | 9960 | 50 |
 | Test harness | simulator | 0 | 0 | 4 | 196 | 0 |
 | Test harness | suite | 0 | 0 | 1 | 344 | 0 |
@@ -75,22 +75,22 @@ many name it directly.
 <!-- generated:key -->
 | Class | Area | Layer | Test classes reaching it | Naming it directly |
 |---|---|---|---|---|
-| `Pathfinder` | navigation | 3 | 98 | 14 |
-| `Footing` | navigation | 4 | 62 | 3 |
-| `Clearing` | navigation | 3 | 98 | 4 |
-| `Mover` | movement | 7 | 55 | 0 |
-| `Gait` | movement | 6 | 55 | 1 |
-| `Body` | movement | 5 | 56 | 0 |
-| `DeterministicSoldier` | soldier | 8 | 55 | 15 |
-| `Contact` | combat | 5 | 58 | 2 |
-| `Hardness` | world-model | 1 | 118 | 8 |
-| `Digger` | dig-build | 5 | 60 | 5 |
-| `Miner` | dig-build | 5 | 60 | 2 |
-| `Farmer` | food-farm | 7 | 45 | 3 |
-| `Forester` | wood | 8 | 41 | 1 |
-| `DrillSquadLeader` | squad | 7 | 40 | 7 |
-| `DrillPlatoonLeader` | platoon | 7 | 38 | 2 |
-| `SoldierRunner` | garrison-shell | 11 | 37 | 12 |
+| `Pathfinder` | navigation | 3 | 99 | 14 |
+| `Footing` | navigation | 4 | 63 | 3 |
+| `Clearing` | navigation | 3 | 99 | 4 |
+| `Mover` | movement | 7 | 56 | 0 |
+| `Gait` | movement | 6 | 56 | 1 |
+| `Body` | movement | 5 | 57 | 0 |
+| `DeterministicSoldier` | soldier | 8 | 56 | 15 |
+| `Contact` | combat | 5 | 59 | 2 |
+| `Hardness` | world-model | 1 | 119 | 8 |
+| `Digger` | dig-build | 5 | 61 | 5 |
+| `Miner` | dig-build | 5 | 61 | 2 |
+| `Farmer` | food-farm | 7 | 46 | 3 |
+| `Forester` | wood | 8 | 42 | 1 |
+| `DrillSquadLeader` | squad | 7 | 41 | 7 |
+| `DrillPlatoonLeader` | platoon | 7 | 39 | 2 |
+| `SoldierRunner` | garrison-shell | 11 | 38 | 12 |
 <!-- /generated:key -->
 
 ## Tangles
@@ -98,7 +98,7 @@ many name it directly.
 The cycles in the main code. Each is a set of classes that can only be understood, and tested, together.
 
 <!-- generated:cycles -->
-- 34 classes (app): `CampGround`, `CampMineSites`, `ChainOfCommand`, `ChestStand`, `DayGuardrails`, `DayWorkRules`, `Engineer`, `FarmMissions`, `FlattenMeasures`, `FlattenWork`, `FlattenWorks`, `KeepWood`, `KeptGround`, `MineSiteBook`, `MineSites`, `NightRules`, `OperatorChat`, `OperatorOrdersReceived`, `OperatorTraces`, `PhaseBook`, `PlacementAudit`, `RequestTracking`, `ScoutMissions`, `SiteGeometry`, `SoldierErrands`, `SoldierRequests`, `SoldierRunner`, `SquadCommand`, `SquadState`, `StatusBoard`, `SupplyTrips`, `TemplateGround`, `TreeFelling`, `WoodsBook`
+- 35 classes (app): `CampGround`, `CampMineSites`, `ChainOfCommand`, `ChestStand`, `DayGuardrails`, `DayWorkRules`, `Engineer`, `FarmMissions`, `FlattenMeasures`, `FlattenWork`, `FlattenWorks`, `KeepGrove`, `KeepWood`, `KeptGround`, `MineSiteBook`, `MineSites`, `NightRules`, `OperatorChat`, `OperatorOrdersReceived`, `OperatorTraces`, `PhaseBook`, `PlacementAudit`, `RequestTracking`, `ScoutMissions`, `SiteGeometry`, `SoldierErrands`, `SoldierRequests`, `SoldierRunner`, `SquadCommand`, `SquadState`, `StatusBoard`, `SupplyTrips`, `TemplateGround`, `TreeFelling`, `WoodsBook`
 - 8 classes (command): `Flatten`, `Keep`, `PlatoonSergeant`, `ProductionLevels`, `Renewable`, `SquadStatus`, `Stockpile`, `Subsistence`
 - 7 classes (command): `Act`, `Activity`, `Decision`, `ForceEvent`, `Incident`, `OrderEvent`, `Status`
 - 6 classes (landing): `Bounce`, `Faulted`, `MergeOutcome`, `Placement`, `PushOutcome`, `VerifyOutcome`
@@ -167,7 +167,7 @@ it is a level reading one above its own.
 | Trades | 41 | 4 | 1 | 8 | - | 1 | - | 12978 |
 | The soldier | 11 | 1 | - | 1 | - | 1 | - | 3396 |
 | Command | 35 | - | 2 | 7 | - | 2 | - | 9255 |
-| Garrison shell | 69 | - | 2 | - | 1 | 4 | - | 10218 |
+| Garrison shell | 70 | - | 2 | - | 1 | 4 | - | 10475 |
 | Landing queue | 51 | - | - | - | - | - | - | 9960 |
 | Test harness | 1 | - | 3 | - | - | - | 1 | 540 |
 <!-- /generated:kinds -->
@@ -478,7 +478,7 @@ the server's rule its own way.
 
 ### Garrison shell
 
-#### garrison-shell (76)
+#### garrison-shell (77)
 
 | Test | Kind | Lines | Tests | Slow | Subject |
 |---|---|---|---|---|---|
@@ -510,6 +510,7 @@ the server's rule its own way.
 | [FlightRecorderTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/FlightRecorderTest.java) | unit/table | 80 | 4 |  | FlightRecorder |
 | [FoodLedgerTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/FoodLedgerTest.java) | unit/table | 100 | 5 |  | FoodLedger |
 | [IdleWatchTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/IdleWatchTest.java) | unit/table | 75 | 5 |  | IdleWatch |
+| [KeepGroveTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/KeepGroveTest.java) | unit/table | 257 | 15 |  | KeepGrove |
 | [KeptGroundTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/KeptGroundTest.java) | unit/table | 248 | 13 |  | KeptGround |
 | [LadderOrdersTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/LadderOrdersTest.java) | unit/table | 49 | 3 |  | LadderOrders |
 | [LedgerTest](../app/src/test/java/io/github/jayessdeesea/minecraft/app/LedgerTest.java) | unit/table | 48 | 3 |  | Ledger |

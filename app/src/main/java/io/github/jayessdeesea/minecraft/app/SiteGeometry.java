@@ -154,17 +154,6 @@ final class SiteGeometry {
         return Order.Dig.of(road.toCut().stream().map(b -> new Cell(b.x(), b.y(), b.z())).toList());
     }
 
-    /**
-     * How a grove site ranks, lowest best (operator, 2026-11-14: tree farms on flat ground, ideally
-     * at sea level): its cells' rise from lowest to highest counts most, then how far its middle is
-     * off sea level, then how far it is from the depot, {@code ring} blocks.
-     */
-    static int groveScore(TreeFarm grove, int ring) {
-        int low = grove.plot().stream().mapToInt(BlockPos::y).min().orElseThrow();
-        int high = grove.plot().stream().mapToInt(BlockPos::y).max().orElseThrow();
-        return 8 * (high - low) + Math.abs(grove.centre().y() - (SEA_LEVEL + 1)) + ring / 8;
-    }
-
     /** A staircase as kept on disk: its head, its last step, and - once run on - its main tunnel's end. */
     static Staircase keptStairs(List<BlockPos> kept, boolean well) {
         return Staircase.kept(kept.get(0), kept.get(1), kept.size() == 3 ? Optional.of(kept.get(2)) : Optional.empty(), well);

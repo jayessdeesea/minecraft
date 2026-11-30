@@ -111,6 +111,13 @@ putting a kind up keeps at it along the line - the next cell from where it stand
   groves; the keep's grove planted only by its building crew's wood party (`PlatoonSergeant.woodParty`), none while
   the keep has nothing to build. A grove sited for a camp the force has left is given up for the camp's nearest
   (field630: foresters walked 200 to 330 blocks to one at (-30, -73)).
+- **What a grove's ground is, said one way** (refactor pass at 1265): two of the keep's grove's assumptions
+  disagree with what the code does, and which is meant is to be settled, its rows first.
+  - `KeepGrove.groveGround`'s doc counts a grid cell "a sapling could go in once what grows over them is cut", but
+    its test is `!world.isSolid(x, y, z)`: a trunk's log on the cell leaves it out, and only a crown overhead is
+    looked through.
+  - `TreeFarm.planted` counts a log at `y + 1` as the cell's tree, so a site with trunks standing over its cells
+    comes out a grove already planted, not a site for the wood party to clear (`KeepGrove.Sited.groveToClear`).
 - 16 to 32 trees growing at once, so wood is never short (operator, 2026-11-14).
 - Who works a grove, and the standing rule that puts a spare squad on planting (`DayGuardrails`), are
   backlog/authority-and-missions.md's (steps 4 and 5).
