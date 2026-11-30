@@ -34,7 +34,8 @@ docker compose exec ollama ollama pull qwen3:14b       # once - ~9 GB into the o
   on `127.0.0.1:8123` only. The app applies its schema at its first send; run with
   `--minecraft.telemetry.store=none` and it sends nothing. `tools/ops/telemetry.sh <name> [param=value ...]` runs
   one of the queries in `tools/ops/telemetry/`, e.g. `time-on-task hours=8`; each, with its parameters, is a row of
-  "The telemetry queries" in § 3. A run started by hand, not by `deploy.sh`, is
+  "The telemetry queries" in § 3, and the watch's assertions under `tools/ops/telemetry/assert/` follow it there. A run
+  started by hand, not by `deploy.sh`, is
   `by-hand-<its start, UTC, e.g. 20261127T163000Z>`. `TelemetryLiveIT` checks the sink against a scratch store
   given as `-Dtelemetry.url=` (its javadoc has the `docker run`), never this one - it moves the tables' TTL; with no
   URL it's skipped.
@@ -435,6 +436,23 @@ head comment of each file is its own doc. `run` is a run's name (`runs.log`), `u
 | `taken-off` | `run` | Which taskings were taken off unfinished, how many as churn, how many stalled? |
 | `time-on-task` | `hours` | How long was each soldier on each activity? |
 | `unknown-blocks` | `run` | Which blocks of no known break time were dug? |
+
+**The watch's assertions** are queries of the same store under `tools/ops/telemetry/assert/` that return rows only
+when they fail - `page/death`, `page/fault`, `page/sink-stopped`, and `live`, the control - each given `run`,
+`started`, `since`, `at` and `soldiers` (the contract: `assert/README.md`), so one can be run by hand:
+`TELEMETRY_FORMAT=JSONEachRow telemetry.sh assert/page/death run=<run> "started=<UTC>" "since=<UTC>" "at=<UTC>"
+soldiers=<n>`, each time as `2026-11-29 10:00:00.000`. `AssertionFixturesTest` runs each against its fixtures in
+clickhouse-local, in Docker - Docker Desktop must be up for the quick tier and the verify.
+
+**The scheduled watch.** A desktop-app scheduled task (`.claude/launcher.md`: its cron, model and prompt) runs
+`sh C:/mc-worktrees/launcher/tools/ops/launch.sh` every 30 minutes - the garrison watch's pass
+(docs/watches/garrison.md, "A run from the schedule"). Its worktree is made once by hand, beside the deploy's:
+`git worktree add --detach C:/mc-worktrees/launcher origin/main`; `launch.sh` keeps it at `origin/main` and refuses it
+dirty or on a branch. Each pass is a line of `C:/mc-state/garrison/watch/passes.log` - its time, the run, its commit,
+`quiet`, `young` or `page` with what was found - or `error` and why, for a pass that couldn't be made - and
+`stale: fetch failed` when the fetch was. `watch-pass.sh` takes
+`GARRISON_RUNS`, `WATCH_STATE`, `GARRISON_STATUS_URL`, `WATCH_STATUS_RETRY`, `WATCH_MAIN_CHECKOUT` and
+`TELEMETRY_URL` to run against another garrison and store (`WatchPassTest`).
 
 A soldier rejoins where it last logged out, so a squad that last ran a scenario starts on the
 arena; `spreadplayers` puts them back on the ground. `minecraft.yield-to-experiments` stands the

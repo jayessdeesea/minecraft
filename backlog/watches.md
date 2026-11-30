@@ -1,7 +1,8 @@
 ---
-status: ready
+status: in-progress
 priority: P1
 depends-on: [landing-queue]
+stream: claude/compassionate-hugle-3805d5
 ---
 
 # Watches on a clock that spin off work
@@ -92,7 +93,119 @@ profile and refactor passes fire on the commit count.
     garrison-checker brief's unattended chat probe are retired in the same change that schedules the watch
     (Question 4).
 
+## In the field
+| Signal | Read from | Expect | Window | Revert when |
+|---|---|---|---|---|
+| A launcher run each scheduled slot | `C:/mc-state/garrison/watch/passes.log` | a line a run: quiet with live rows read, young, or a page naming what it found | a day | none: the watch is how the field is read |
+| A death or fault met | `telemetry.sh deaths`, `faults` against the watch's findings | each one a finding at the next launcher run | a week | a death or fault the store holds and no finding names |
+| No session for nothing | the scheduled task's runs | a session only for a new or doubled fingerprint, under the one cap | a week | a session started on a quiet run |
+
+## Proven
+3. proven for the PAGE set (`death`, `fault`, `sink-stopped`) and the control `live`: `AssertionFixturesTest`, in
+   clickhouse-local from the app's schema files, a case each assertion flags and one it passes, none reading the clock,
+   each flagged row the six columns. The DIG set waits on L2.
+4. proven for the PAGE set: `WatchPassTest` - quiet only with `/status` answering a soldier on, every query answered,
+   the control's rows read and no row; the store down, the garrison down or listing no soldier, a query refused and no
+   rows read of a run past 3 minutes each a PAGE; a young run no finding.
+
 ## Notes
+
+### The scheduled watch that pages, and the landings after it - the design (2026-11-29)
+
+By `designer` (Opus), from the operator's words of 2026-11-29: the garrison is unwatched, no `/loop` running, so a
+minimal scheduled watch that pages lands first, the rest after. The operator's answers are Questions 7 to 14. Ran:
+V001-V008 unedited in `docker run --rm -i clickhouse/clickhouse-server:26.8.36.3 clickhouse local --multiquery`
+(accepted whole, 3.5 to 4.3 s); the assertions below against fixtures there and read-only against the live store.
+
+#### Readings
+- **The run digs its own brief; it starts no other session.** A scheduled run is already a session and nothing in one
+  starts another; "a fresh session only for a finding" holds because the run has loaded only the fixed prompt and one
+  command's output. A quiet run prints nothing and ends; one that prints a brief is that finding's session, under the
+  cap from then. It hands tracing to `field-tracer` and `garrison-checker` (CLAUDE.md, Delegating).
+- Done when 7 and 12 wait for landing 5: until then a launcher session's brief forbids `POST /chat` and any order.
+- A hand-started `/loop` is outside the cap and the lock until Pacing is retired.
+- **Garrison down** includes a garrison that answers with no soldier listed.
+- **TTL eats old fixtures**: a row dated in the past is dropped by the tables' TTL within seconds in clickhouse-local,
+  so every fixture is dated `2099-01-01` and its rows relative to that.
+- `telemetry.sh` sends a GET, which ClickHouse serves read-only: nothing run through it writes.
+
+#### C1: the PAGE assertions, their fixtures, the launcher, a report-only pass - built
+What it is now lives with it: the pass in docs/watches/garrison.md ("A run from the schedule"), the assertions' contract
+in `tools/ops/telemetry/assert/README.md`, the task's prompt in `.claude/launcher.md`, the worktree, the passes log and
+the parameters in DEVELOPMENT.md. What C2 changes of it: `watch-pass.sh` is replaced by the module's pass, the window
+by `pass.json`'s watermark, the restart's spacing by the ledger, and a standing finding is reported once a doubling.
+
+#### C2: module `launcher` - fingerprints, the one cap, the session lock, the dig brief
+Shaped as `landing`: a pure package, a `shell` package, Jackson, a shaded jar, purity by ArchUnit; depends on no module
+and none on it (Question 11). Java because the fingerprint, cap and lock are decisions with rows over JSON state, and
+the dispatcher will share the cap.
+
+| Path | Holds | Writer |
+|---|---|---|
+| `C:/mc-state/launcher/sessions.jsonl` | the one cap's ledger, shared with the dispatcher: `Started{token, at, source, severity, keys}`, `Ended{token, at, how}` | the launch command, under `launch.lock` |
+| `C:/mc-state/launcher/launch.lock` | an OS file lock while one launch command runs | whoever runs it |
+| `C:/mc-state/garrison/watch/pass.json` | the last pass: `at` (the next `since`), run, `fullSetAt`, verdict | the pass, temp then move |
+| `C:/mc-state/garrison/watch/findings.json` | fingerprint to `Finding` | the pass |
+| `C:/mc-state/garrison/watch/passes.log` | a line a pass (Question 14) | the pass |
+| `C:/mc-state/garrison/watch/briefs/<token>.md` | each brief as printed | the pass |
+
+The session lock is the ledger's open `Started` younger than `SessionCap.STALE` (3 hours), not a file. A stale one is
+closed by the next pass (`Ended{how: stale}`) and its findings are due again, the brief saying the first died, never a
+third time. Write order at a brief: `Started`, then findings and pass, then print - a crash leaves a lock that goes
+stale, never a lost page.
+
+Value types (`launcher`, records): `Run(name, started, commit, pid)`; `Severity {PAGE, DIG}`; `Row(unit, cause, n,
+first, last, evidence)`; `Answer(assertion, severity, outcome ROWS|NO_ANSWER|REFUSED, rows, said)`; `Observed(at, run,
+soldiers?, statusRows?, answers)`; `Fingerprint(assertion, unit, cause)`; `Finding(print, severity, firstSeen,
+firstRun, firstCommit, lastSeen, count, dugAtCount, session?, staleRetries)` - `firstRun` and `firstCommit` name a
+deploy as suspect; `Window(since, at, fullSet)`; `Verdict(QUIET|UNPROVEN|KNOWN|HELD|BRIEF, line, brief?, findings,
+append)`. No singleton: directories, the status URL and the clock are `WatchPass`'s constructor arguments; queries an
+injected `Queries`.
+
+`Watch.window`: no pass before - since the run's start, full set; else since the last pass's `at`, the gap read
+however long; `fullSetAt` 4 hours or more before - full set.
+
+`Findings.fold`: new - count `n`, `dugAtCount` 0; held - count + `n`; a PAGE unseen 4 hours (`EXPIRY_PAGE`) dropped,
+new when it returns; a standing probe + 1 a pass. `Findings.due`: `dugAtCount == 0 || count >= 2 * dugAtCount`.
+
+`SessionCap.admit(ledger, severity, now)`, `SPACING` 29 min, a rolling 24 hours, `MOST` 8, `RESERVE` 2, `STALE` 3 h:
+
+| Ledger | Asks | Answer |
+|---|---|---|
+| empty | DIG | allow |
+| a `Started` 10 min ago, open | PAGE | held: one at a time |
+| a `Started` 3 h 1 min ago, open | any | stale, closed by the caller; allow |
+| the last started 20 min ago, ended | DIG | spacing |
+| the same | PAGE | allow: a PAGE skips the spacing |
+| 6 in 24 hours | DIG | reserve |
+| 6 in 24 hours | PAGE | allow |
+| 8 in 24 hours | PAGE | cap |
+| 8, the oldest 24 h 1 min ago | PAGE | allow |
+| a dispatcher's `Started` among them | any | counted the same |
+
+`Watch.decide` composes them: quiet with live rows is QUIET, nothing appended; the store or `/status` unanswered, the
+sink stopped, an assertion refused - BRIEF at PAGE, never QUIET; a due finding while a session is open, or past the
+cap - HELD, counted, not marked dug; a dug finding not doubled - KNOWN; two due in one pass - one BRIEF with both. A
+brief sets `dugAtCount = count`, `session = token`, appends `Started`, token `w-<at, compact UTC>`. `Briefs.text`: the
+fingerprint and its rule; the rows fenced as data; the run and the suspect deploy; other open findings; "follow
+docs/watches/garrison.md, steps 1 to 4 and 9, for this finding"; the shadow rule (file the cause in the watch log and a
+backlog item, build, deploy and order nothing, save Question 9's restart) - a line a later commit removes on the
+operator's word; its last line `sh C:/mc-worktrees/launcher/tools/ops/launch.sh done <token> "<what was found>"`.
+
+C2 goes alone in the queue (a `pom.xml`); it registers a module as the local branch `objectives-commit1` does, so the
+second to land rebases.
+
+#### The landings after
+| # | Landing | Waits on |
+|---|---|---|
+| L2 | Done when 6, `assert/dig/`: `stuck` (`activity` x, y, z, `held_ms`, guarding a negative `held_ms`), `churning` (`activity.returned`), `task-overdue` (`order_event` `stalled`, or given with no `done` past an age), `idle-with-work-open` (its gap stated until a mission's work is beside the store), `disconnect-repeat`, `table-silent`; `EXPIRY_DIG` 9 hours | force-telemetry's queries as they reach main |
+| L3 | Done when 2: a session's spend - `launch.sh spend <token> <agent> <tokens>` to `C:/mc-state/launcher/spend.jsonl`, pure `Spend.left` against 1.5M, in the brief and asked before each agent | whether a session can read its own count; else written at `done` |
+| L4 | Done when 5: `Finding.fixedBy` (`launch.sh fixed <key> <sha>`), not due while the running commit lacks it; a finding first seen after a deploy and clearly worse gives step 8's revert; `STALE` from the longest session the ledger shows, under 3 h 30 min | L3, the shadow week |
+| L5 | Done when 1, 7, 12: Pacing, Stopping's pass counts and the orders through `POST /chat` leave docs/watches/garrison.md; `.claude/loop.md` and its row go; the canary goes from step 8, CLAUDE.md, docs/development-lifecycle.md and the garrison-checker brief with its unattended chat probe; step 8's reading of landed items stays; the watch log moves under `watch/`; the shadow line leaves the brief | L2, L4, the operator's word on the shadow week |
+| later | Done when 8 to 11 | L5 |
+
+The dispatcher joins by `launch.sh` asking `objectives`' command for its candidate and passing it to
+`SessionCap.admit`: objective-lifecycle's commit 7 becomes "the dispatcher as a source of the launcher".
 
 ### With the telemetry stream
 This item waits on backlog/force-telemetry.md's tables as each lands. The store is that item's: its tables, schema,
@@ -401,6 +514,27 @@ No step changes what the force does.
    knownFailure rows that now pass, tests nothing else needs, the slowest - a design to ask for once the garrison
    watch's assertions run. Recommended. `returns-to: design`. `answer:` the recommendation (operator, 2026-11-28, in the
    deployment-pipeline session, told it: "answer Q5 and Q6 too") - Done when 8.
+7. The launcher's cadence: every scheduled run is a session, quiet or not. (a) every 30 minutes, 48 a day; (b) hourly.
+   Recommended (a), hourly if the first day's measured cost passes 1M tokens. `returns-to: build`. `answer:` "Every
+   30 min (Recommended)" (operator, 2026-11-29).
+8. The model the launcher task is saved with, the quiet runs' and the dig's: (a) Sonnet, tracing handed to
+   `field-tracer` and `garrison-checker`; (b) Opus. Recommended (a). `returns-to: build`. `answer:` "Sonnet
+   (Recommended)" (operator, 2026-11-29).
+9. The garrison down during the shadow week: (a) one `deploy.sh`, by step 7's rule, then report, a restart that doesn't
+   bring it back being "Stopping"; (b) report only. Recommended (a). `returns-to: build`. `answer:` "Yes, one deploy
+   (Recommended)" (operator, 2026-11-29).
+10. Docker in every verify, for the fixture tests: (a) accept - a red with Docker down names it and is landed again -
+    and a backlog item for the queue to take that red as its own fault; (b) a clickhouse binary in WSL, a second pin.
+    Recommended (a). `returns-to: build`. `answer:` "Accept + backlog item (Recommended)" (operator, 2026-11-29) -
+    backlog/landing-docker-down.md.
+11. A module `launcher` as the one cap's home, the dispatcher its second source (amending objective-lifecycle's commit
+    7). Recommended; taken by the stream as the designer's recommendation (2026-11-29).
+12. A question waiting unanswered holds a DIG session, never a PAGE, once `objectives`' item reader is on main.
+    Recommended; taken by the stream (2026-11-29).
+13. A fingerprint's unit for the PAGE set: a death by squad, key and killer; a fault by its signature across the force;
+    unseen four hours, new when it returns. Recommended; taken by the stream (2026-11-29).
+14. A quiet run's line goes in `C:/mc-state/garrison/watch/passes.log`; `watch-log.md` keeps sessions' entries, so 48
+    lines a day don't bury them. Recommended; taken by the stream (2026-11-29).
 
 ## History
 - 2026-11-26 design: the detector design, by `designer`, in Notes.
@@ -409,3 +543,6 @@ No step changes what the force does.
   and a token cap, in the watch-docs stream.
 - 2026-11-28 answered: Questions 1 to 6; the item `ready`. A PAGE skips the spacing, and a watch fix that misses the
   obvious-defect test rides with a deploy but starts none (operator, 2026-11-28).
+- 2026-11-29 taken up: stream claude/compassionate-hugle-3805d5. The operator: the garrison is unwatched today, no `/loop` running - a minimal scheduled watch that pages lands first, then the four-hour set and the rest of Done when.
+- 2026-11-29 design: the scheduled watch that pages and the landings after, by `designer`, in Notes; Questions 7 to 10 answered by the operator, 11 to 14 taken as recommended.
+- 2026-11-30 submission 1, C1 (the PAGE assertions, their fixtures, the launcher, a report-only pass), from branch claude/compassionate-hugle-3805d5 after a2bd0f7f: two review rounds, F2's doc narrowed; a deploy that fails before runs.log, a session dying after its pass line and a misnamed run paging every pass left to C2.

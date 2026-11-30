@@ -9,6 +9,7 @@ rules. What is wired for Claude Code alone lives under `.claude/` and is listed 
 |---|---|---|
 | Backlog pass | `.claude/skills/work-on-backlog/` | The procedure of [backlog/README.md](backlog/README.md), as a skill. |
 | Garrison watch | `.claude/loop.md` | What a bare `/loop` runs: points at [docs/watches/garrison.md](docs/watches/garrison.md) and the goals file. `/loop` with a prompt ignores it, so that prompt names both. |
+| Launcher | `.claude/launcher.md` | The scheduled task that runs a pass of the garrison watch every 30 minutes, `tools/ops/launch.sh` in its own worktree: its cron, model and prompt word for word. |
 | `refactor-implementer` | `.claude/agents/` | Writes one behaviour-preserving refactor in its own worktree; never commits. |
 | `field-tracer` | `.claude/agents/` | Read-only: one symptom, live or in a failed simulation, down to its cause and the test that would pin it. |
 | `equivalence-reviewer` | `.claude/agents/` | Read-only: looks for the input that breaks what a diff claims - no change of behaviour, or the rule it states. |
@@ -51,9 +52,10 @@ rules. What is wired for Claude Code alone lives under `.claude/` and is listed 
 - The orchestrating session reads agents' summaries, never their diffs or logs whole; a task of its own goes to a session
   of its own with a written brief, which lands its own change: one landing in flight a worktree, their order the queue's.
 - Models (operator, 2026-11-25): the session that orchestrates runs on Opus; `refactor-implementer`, `adversary-tester`
-  and a symptom's first `field-tracer` on Sonnet; `behaviour-implementer` on Opus; `equivalence-reviewer` on the top
-  model for a change of behaviour (on Opus for a refactor, above), and so a second trace of a symptom the first didn't
-  explain, `designer`, or the design of a new rule, as an agent with a written brief (`model: fable`).
+  and a symptom's first `field-tracer` on Sonnet; a launcher run on Sonnet (operator, 2026-11-29);
+  `behaviour-implementer` on Opus; `equivalence-reviewer` on the top model for a change of behaviour (on Opus for a
+  refactor, above), and so a second trace of a symptom the first didn't explain, `designer`, or the design of a new
+  rule, as an agent with a written brief (`model: fable`).
   For now the top model's agents run on Opus, set in their files, until the operator restores it (operator,
   2026-11-27: tokens short).
   One task a session, from the operator's words, a written brief or a backlog item, ending by [docs/conventions.md, "Retiring a stream"](docs/conventions.md#retiring-a-stream).

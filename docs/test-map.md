@@ -175,6 +175,12 @@ it is a level reading one above its own.
 A sim is filed under the area of its subject, or of its name's prefix (`THEMES` in the script) where no class shares
 its name: `MineSimulationTest` counts under the trades, not the shell whose runner it drives.
 
+Three unit/table tests run what isn't Java. `AssertionFixturesTest` (garrison shell) runs the watch's assertions,
+`tools/ops/telemetry/assert/`, against their fixtures in clickhouse-local, one `docker run` of compose.yaml's ClickHouse
+image, its tables made from the app's schema files: the quick tier and the verify need Docker Desktop up.
+`ScriptsTest` and `WatchPassTest` (landing queue; `WatchPassTest` slow) run the scripts of `tools/ops/` as sh runs
+them, against fakes on the PATH or a garrison and a store of the test's own on loopback.
+
 `bot`'s fakes and `SimServer` are two models of the server, one per tier. Neither is checked against the other, or
 against the real server, so where both answer for the same thing - a chest's window, a slot's contents - each writes
 the server's rule its own way.

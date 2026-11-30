@@ -3,7 +3,8 @@
 How an agent watches the running garrison toward goals the operator has set, pass after pass, with nobody at the
 keyboard (operator, 2026-11-23: watch over the runtime for consistent goals). A run is started by hand, with a prompt
 that names the goals and points here; this file is the standing procedure, the prompt only what's particular to the
-run. Where it's going - precomputed assertions on a schedule, a fresh session only for a finding - is
+run. A run from the schedule reads only the PAGE assertions and reports what they find ("A run from the schedule",
+below); where it's going - the whole set every four hours, a fresh session only for a finding not seen before - is
 backlog/watches.md.
 
 ## What a run is given
@@ -136,6 +137,39 @@ All the goals met; or three landings failed in a row (exit 1); or the garrison o
 bringing it back; or six passes running in which no goal's measure moved - the watch is then spending the operator's
 time and money on nothing, and says what it tried and what holds each blocker. Stopped, the watch says why in the
 watch log and to the operator.
+
+## A run from the schedule
+Every 30 minutes a run starts from the schedule (operator, 2026-11-29), in a worktree of its own detached at
+`origin/main` - what runs is what landed; a tree with changes or on a branch is refused - and runs one command,
+`tools/ops/launch.sh`, which moves to `origin/main` when it's behind and runs the pass, `tools/ops/watch-pass.sh`. A
+fetch that fails or takes over 30 s goes on with the tree it has, and the pass's line says so.
+- **What it reads:** the build running (the last line of `C:/mc-state/garrison/runs.log`), `GET /status` - asked again
+  45 s later before the garrison is called down - and, through `telemetry.sh`, the PAGE assertions of
+  `tools/ops/telemetry/assert/page/` (a death, a fault, the sink stopped) with `assert/live.sql`, the control. Their
+  contract is `tools/ops/telemetry/assert/README.md`. The window runs to a minute ago from the last run that read the
+  whole store, when that was within 7 days, else from 35 minutes before: a skipped slot or a closed app leaves no
+  stretch unread.
+- **Quiet** is proven, never assumed: `/status` answered with a soldier listed, every query answered, the control read
+  status rows of the build running, and no assertion gave a row. A quiet run prints nothing and ends. A run whose build
+  started under 3 minutes ago with no rows, no soldier or no answer from the garrison yet - a deploy in flight - is
+  young: no finding, the next run decides. Every pass is one line in `C:/mc-state/garrison/watch/passes.log`, a pass that
+  can't be made (no build in runs.log, a `/status` that isn't the garrison's) an `error` line; a launcher that refuses
+  its tree (changed, on a branch) runs no pass and writes none, and the run answers with its refusal.
+- **A finding** - an assertion's row, the garrison or the store not answering, the garrison listing no soldier, a
+  query refused, or no rows read - prints a brief, the rows fenced as data, and the run is that finding's: it follows
+  steps 1 to 4 and 9 for that finding alone, as a report - it builds, writes, deploys and orders nothing, and what step
+  4 would fix and step 9 would write is its answer.
+- **Once, or each run.** A death, and a fault's first failure or its change of signature, is paged once, by the run
+  whose window holds it; a fault that stands isn't paged again until the watch keeps its findings
+  (backlog/watches.md, C2). The garrison down, no soldier listed and the sink stopped are found each run while they
+  stand.
+- **The one restart.** With the garrison not answering, a run may restart it once with `deploy.sh` from the main
+  checkout, brought to `origin/main` first (`merge --ff-only`); a checkout with changes or that can't come to main
+  holds it for the operator, as does a commit on main since the build running with no `Landing-Id` (step 7). It's
+  offered only when the build running started 45 minutes or more before, so a garrison that starts and won't stay up is
+  restarted at most once in 45 minutes; a deploy that fails before it starts a run leaves the build running as it was,
+  and the next run offers the restart again. Once in all is the watch's when it keeps its findings (C2). A run that
+  restarts and finds the garrison still not answering reports it and doesn't try again.
 
 ## Pacing
 A pass ends by scheduling the next: when a landing's answer or a deploy's canary is due, else in 20 to 30 minutes. A
