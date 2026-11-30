@@ -23,10 +23,10 @@ CANTCOs each on one reason ("no floor under step 22 ... not floored: 24 blocks p
   (`DayWorkRules.answers`), as the squad leader's answer - the police call's dig among them.
 
 ## Done when
-- A `TaskRegisterTest` row: a CANTCO raised on the task before isn't filed against the new one.
-- A `MineSimulationTest` scenario: a stair stopped over a hollow it can't floor - today it loops; after, the soldier's
-  CANTCO is counted with `[Retry]`, the squad waits at the head and its CANTCO reaches the platoon leader (decision
-  1), and no task is CANTCO'd on another's reason.
+- A `MineSimulationTest` scenario: a stair stopped over a hollow it can't floor - today it loops; after, the squad waits
+  at the head and its CANTCO reaches the platoon leader (decision 1), and no task is CANTCO'd on another's reason.
+- A soldier's CANTCO on a measured task the world doesn't bear out is relieved as a STALLED one is, a `relieved` row
+  each (decisions 10, 12).
 - Live: `tools/ops/soldier.sh <name>` shows no CANTCO reason filed against two tasks.
 
 ## Notes
@@ -39,13 +39,13 @@ first row known, `ANSWERED_WHILE_IT_STANDS_KNOWN`, for commit 3); `MinerTest`'s 
 (commit 2 adds the kind); and `MineSimulationTest.aStairStoppedOverAHollowItCantFloorWaitsAtTheHeadAndSaysSo`, 50 sim
 minutes, the cutter waiting at the head already, its squad's CANTCO to the platoon leader known for commit 2
 (`HOLLOW_SQUAD_CANTCO_KNOWN`) and its `[Retry]` for commit 4 (`HOLLOW_RETRY_KNOWN`). Rows 1-3 of 4a, today-wrong, come
-with commit 1, written failing and flipped there. The sim can't show the misfiling half: it has no camp, so no
-`PoliceCall` hands a cutter a dig - rows 1-3 pin it.
+with commit 1. Commit 1 (4a, R-own) is on main: `TaskRegister` holds a member's CANTCO with the task it was raised on,
+rows 1-3 pass, and a tasking carrying another's CANTCO is judged by the world (stalled if what's left doesn't
+fall). The sim can't show the misfiling half: it has no camp, so no `PoliceCall` hands a cutter a dig - rows 1-3 pin
+it.
 
-Open before commit 2 (review of commit 0, round 2): under decision 1 the stop reaches the platoon leader as the squad's
-CANTCO, but nothing in the design says what sends it - §5 names only the shaft test and the stairs' report gate, and §1.6
-and §6 say no change to `SquadCommand`, where `[X -> PL] CANTCO` is sent. Commit 2 goes back to `designer` for that
-first.
+Commit 2 is redesigned for decision 1 (designer, 2026-11-29): 2a, 2b, 2c and 2d under "Commit 2, redesigned" below, which
+replaces the design's commit 2 wherever they differ.
 
 Decided (operator, 2026-11-28):
 1. A stair stopped over a hollow it can't floor: the squad waits at the head and says so up the chain, as mining.md
@@ -60,6 +60,19 @@ Decided (operator, 2026-11-28):
 5. A request is answered only once its CANTCO has cleared under a changed order.
 6. The register's rule now; `Report.Cantco` typed by its work is left to one-home.md A2.
 7. The police call to a soldier held at the stairs is a row of mining.md, not this change.
+8. A step over a cave with no more than 4 blocks carried (UNFLOORED) goes up as the squad's CANTCO, as a hollow does:
+   nothing in the squad's drills brings a stopped cutter blocks (operator, 2026-11-29).
+9. After a restart a squad whose register row reads CANTCO is put back on its step: `ObjectiveBook.squadOn` reads
+   CANTCO rows too - its own commit after 2b, as it changes restarts for every squad CANTCO (operator, 2026-11-29).
+10. A soldier's CANTCO is relieved on the STALLED clock: its own CANTCO, on a task the squad measures, what's left not
+    fallen in `VERIFY_MILLIS` - never on a first cycle, never on an unmeasured task (gather, cut the mine) (operator,
+    2026-11-29). Decision 3 read so.
+11. The mine sim's `mine/hollow-retry` row and the Done-when's "counted with `[Retry]`" retire: a stopped stair is the
+    squad's to tell (2b), not a relief count's (operator, 2026-11-29).
+12. A relief, STALLED or CANTCO, is a `relieved` order_event row on its tasking (reason stalled|cantco, times, why,
+    left) and `[Retry]` at the fourth running and each doubling; no log line (operator, 2026-11-29).
+13. A relief on a task its gate doesn't hold (a recovery stair named "dig the camp's ground", "lay the farm's ground")
+    writes its row; no `taken_off` follows (operator, 2026-11-29).
 
 ### Design: a cut that stops, and a CANTCO that is its own work's
 
@@ -264,3 +277,97 @@ line. Detector 7's count of one CANTCO repeated stays the check that this held.
 6. Report ownership: (a) the register's rule and the one gate at the stairs' line now, the typed work on
    `Report.Cantco` left in A2; (b) the typed work first. **Recommend (a).**
 7. The police call to a soldier held at the stairs: (a) a backlog row; (b) into this change. **Recommend (a).**
+
+### Commit 2, redesigned
+
+Designer run, 2026-11-29, against 021ec912. What sends a squad's CANTCO today is `SquadCommand.give`, saying
+`squadLeader.report()`; `DrillSquadLeader` never reads a soldier's work CANTCO, and the mine sim's squad leader is a
+scripted model whose CANTCO is empty - so the stop comes from the shell, whatever decides for the squad.
+`SquadCommand.report()` is already more than the squad leader's (a held base, `noneFree`), and its readers wake the
+platoon leader once on the turn into CANTCO (`ChainOfCommand.onSitreps`, `newCantco()`) and put the register row in
+CANTCO (`ObjectiveBook.sitrep`). `DrillPlatoonLeader` reads no report: woken, its rules give the squad the step it holds
+(`FarmMissions.guarded`) and an equal objective is held with no OPORD - the squad waits, as decision 1 asks.
+
+Types:
+- `bot/supply/MineStop { FLOODED(closes), HOLLOW, UNFLOORED }`, with `said(why)` (the one home of "can't cut the
+  staircase further: "), `closing(crew)` and `word(crew)`.
+- `Miner.Progress.Stopped(MineStop kind, int step, String why)`: `step` is the cut's index, as `Working(step, steps)`'s;
+  a miner waiting behind reports `Working` at step 1, so "the stairs went on" needs the step. Sites: the closed-stairs
+  return and the water-or-lava return FLOODED; the step over a cave `flooring.isEmpty() ? UNFLOORED : HOLLOW`. Typing
+  the first two FLOODED answers as today's match on "water or lava beside step" does: the "no floor" hazard reaches
+  only the third.
+- `command/WorkStop(Objective on, int step, String why)` and `sealed Word { Stopped(step, why); CutTo(step); None }`:
+  the squad's work stopped where its drills can't go on, on the objective it was met on. Held in
+  `SquadCommand.stopped`, memory, till the stairs pass that step or another objective is given. No static.
+
+Rows:
+- `MineStop.closing(crew)`, the first closing stop's why, crew order kept: [] and [Working] empty; [FLOODED W] W;
+  [HOLLOW] and [UNFLOORED] empty (decisions 1, 8); [Working, FLOODED W] W.
+- `MineStop.word(crew)`: any closing stop -> None (the shaft's own path says it); else the first stop ->
+  Stopped(step, said(why)), outranking a miner waiting behind; else the furthest Working step, Done as MAX -> CutTo;
+  else None.
+- `WorkStop.next(held, current, on, word)` and `said(held, next) = next present and != held` (O the mine objective,
+  O' another): 1 none/O/O/Stopped(11,R) -> (O,11,R), said; 2 held, Stopped(11,R) again -> held, silent; 3 the words'
+  count changed -> held, silent; 4 CutTo(0), a miner behind -> held; 5 CutTo(11) -> held; 6 CutTo(12) or MAX -> none;
+  7 None, nobody on the stairs -> held; 8 held on O, current O', a stale cycle on O -> none; 9 none, current O', word
+  on O -> none; 10 held on O, current O', Stopped(3,R3) on O' -> (O',3,R3), said; 11 none after 6, Stopped(20,R20) ->
+  new, said.
+
+Shell:
+- `SquadCommand` (+~25): `volatile Optional<WorkStop> stopped`, written under the monitor that guards `objective`;
+  `workStopped(on, word)` computes next and said under it, and outside it, when said, journals `orders.cantco(name,
+  why, now)` and radios `"[" + name + " -> PL] CANTCO: " + why`. `receiveObjective`: a different objective clears
+  `stopped` under the same monitor (O, O', O can't leave a stale stop). `report()`: after the base and `noneFree`
+  returns, `Cantco(why)` while `stopped` is on the current objective; `give()` keeps reading `squadLeader.report()`, so
+  no CANTCO is said twice.
+- `ChainOfCommand.workStopped(squad, on, word)` (+4).
+- `SoldierRunner`, net zero, only the shaft's test and the stairs' report lines, never `register()` or the scheduler:
+  the shaft's `blockedBy` becomes `MineStop.closing(crewCut)` (2a, -1); `chainOfCommand.workStopped(squadName, o,
+  MineStop.word(crewCut))` after it, `o` the cycle's own objective (2b, +1); the stairs' report says
+  `MineStop.said(why)` (2b) and only while "cut the mine" is the soldier's task, from `SoldierState.tasked` (2c, in
+  place, under 200 characters, fully qualified names so no import line).
+- MinerTest in place (990 lines): the kind asserted through `assertInstanceOf(...).kind()` at the three FLOODED rows,
+  the hollow row (HOLLOW) and the four-blocks row (UNFLOORED); `closing` and `word` rows in a new `MineStopTest`.
+
+| # | What | Kind | Tests | Risk |
+|---|---|---|---|---|
+| 2a | `MineStop`, `Stopped(kind, step, why)`, the shaft's test reads the kind | refactor | MinerTest kinds, `closing` rows, every sim unchanged | none if FLOODED's equivalence holds; reviewer on Opus |
+| 2b | `WorkStop`: the squad's CANTCO on a stop that doesn't close the shaft, said once, held in its report | behaviour | WorkStopTest 1-11, `word` rows, SquadCommandTest (one radio line and one row, a repeat silent, another objective clears, given back and stopped again said again); the sim's `mine/hollow-squad-cantco` flips | a mine sim meeting a hollow wakes its platoon leader and its row reads CANTCO |
+| 2c | the stairs' stop said only while the mine is the soldier's task | behaviour | commit 1's rows pin the register half; `soldier.sh` live | can be held alone |
+| 2d | `ObjectiveBook.squadOn` reads CANTCO rows (decision 9) | behaviour | an ObjectiveBookTest row | every squad CANTCO across a restart |
+
+Docs with 2b: docs/echelons/squad-leader/decisions.md, a paragraph on the squad's stop (said once, held till the stairs
+pass the step or another objective; the cutter waits at the head; only water or lava closes the shaft);
+docs/echelons/platoon-leader/decisions.md, "its squad leader's CANTCO" -> "its squad's CANTCO - its squad leader's, or
+its work stopped (`command.WorkStop`)", woken by it, by rules it gives the squad the step it holds; backlog/mining.md,
+the stair that says so up the chain, deleted as built; backlog/one-home.md A2, the "water or lava beside step" match
+struck (with 2a). The wake's words "a CANTCO from X's squad leader" stay: telemetry's trigger.
+
+### Commit 4, redesigned
+
+Designer run, 2026-11-29, after a build of 4b (local `held/cantco-relief`, e9b1c300, superseded) relieved a CANTCO on
+its first cycle while the work was still falling, and broke five squad sims. Today only a measured tasking is relieved
+(STALLED needs `best`); a CANTCO now stands in for a working report on that clock (decision 10), so a routine's retry
+that works, squadmates working a shared list, and a first-cycle CANTCO keep the soldier on the task.
+
+- 4a (refactor): `TaskRegister.Relief(Tasking tasking, String why)` with `done()`, and `relieve(now)` over STALLED and
+  DONE; `register()`'s loop reads it, still the silent two-argument `failed`; runner -1. Rows 1, 8, 9 below; every sim
+  unchanged.
+- 4b (behaviour): CANTCO on the STALLED clock; `Setbacks.failed(key, now, why)` for both kinds (`[Retry]` at the fourth
+  running and each doubling); `OrderEvent.Event.RELIEVED` and `OrderEvents.relieved(unit, relief, times, now)`, a row on
+  the tasking's id (reason stalled|cantco, params left, times, why); the leaving is the next cycle's `taken_off`; runner
+  +1 (net zero over 4a and 4b, only `register()`'s loop). `mine/hollow-retry` retires (decision 11). An OrderEventsTest
+  row.
+- `relieve(now)` rows: 1 dig STALLED -> (dig, "stalled: the world shows no progress"); 2 dig own CANTCO, left fell 30 s
+  ago -> none; 3 the same at 120 000 ms since the last fall -> relieved on its reason (119 999 -> none); 4 a CANTCO on
+  its first cycle, at 0 and 60 s -> none; 5 wall CANTCO, falling each cycle -> none; 6 gather STONE CANTCO, unmeasured
+  -> none; 7 the mine's own CANTCO at 10 min -> none; 8 dig UNDER_WAY carrying the mine's CANTCO, 120 s no fall -> via
+  STALLED; 9 wall DONE -> done; 10 light(n) CANTCO 120 s -> relieved; 11 Ivy STALLED and Kate CANTCO -> both.
+- Docs with 4b: docs/military-doctrine.md §4's STALLED paragraph (a CANTCO the world bears out is acted on too; a
+  `relieved` row, `[Retry]` at the fourth; an unmeasured task never relieved, a stopped stair the squad's);
+  docs/architecture.md's tasking-life list gains "relieved"; docs/conventions.md retry rung 1 (`SquadState.relieved`);
+  `SquadState.relieved`'s javadoc.
+- Found, not in this change: the gate names a farmer's fill "fill the camp's ground" while the register names it "lay
+  the farm's ground"; `SquadState.relieved` is unsalted, so soldiers relieved on one cycle come back in step, against
+  rung 1; any relief off "dig the keep" sends a soldier to work that changes the farm next door
+  (`FarmMissionSimulationTest.aTreeFarmBuiltBesideAFarmLeavesTheFarmAsItWas` under the held build) - a tracer's.

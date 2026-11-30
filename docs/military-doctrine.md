@@ -142,7 +142,11 @@ measures it (cells to dig or fill, wall blocks, torches). The report is
 trusted and verified: a soldier reporting work while what's left hasn't fallen in 2 minutes is
 a `stalled` row of its tasking's life (`force.order_event`) and the tasking marked STALLED, until progress shows
 again, a `resumed` row.
-A CANTCO is held open on its tasking. A tasking ends done when what's left reaches 0 - or when its
+A CANTCO is held open on the tasking it was raised on: the same report still standing after the soldier is
+given other work isn't the new tasking's, which is judged by the world as a working one is - STALLED if what's left
+doesn't fall, and a task that measures nothing is never stalled. The register tells it by the report's reason, so the
+same reason raised afresh on the new task, with no other report shown to the register between, reads as still
+standing. A tasking ends done when what's left reaches 0 - or when its
 soldier moves off a task that now measures 0, as when the last log falls - or is counted as taken
 off unfinished. Ended taskings are counted in the dawn review and forgotten; what's still open is
 listed. A STALLED finding is acted on: the squad takes the soldier off that task (digging,

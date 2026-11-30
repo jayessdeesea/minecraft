@@ -15,8 +15,14 @@ import java.util.function.Supplier;
  * It trusts the report and verifies it: a member that reports working while what's left hasn't
  * fallen in {@link #VERIFY_MILLIS} is a finding, the tasking STALLED - live, a soldier reported
  * stockpiling all night at a chest that wasn't there. A CANTCO is held open against its tasking
- * until the tasking changes. A tasking done is counted for the dawn review and then forgotten;
- * the sites a task leaves are the operations map's to keep (backlog/operations-map.md).
+ * until the tasking changes, and belongs to the work it was raised on: the same report still standing after the member
+ * is given other work isn't the new tasking's - a member's report can still be the one made under the task before, and
+ * filed on the next it makes a CANTCO of work never tried. Such a report is no evidence either way, so the tasking is
+ * judged by the world as a working one is, and one that measures nothing is never stalled. Told by the report's value,
+ * its reason: the same reason raised afresh on the new task, with no other report shown between (a member with no
+ * tasking is shown none), reads as still standing, a limit a CANTCO typed by its work would lift
+ * (backlog/one-home.md A2). A tasking done is counted for the dawn review and then forgotten; the sites a task leaves
+ * are the operations map's to keep (backlog/operations-map.md).
  *
  * <p>Pure: the caller passes the time, and the ids of the taskings it gives. Not thread-safe; the squad loop keeps one
  * per squad.
@@ -76,7 +82,13 @@ public final class TaskRegister {
         }
     }
 
+    /** The CANTCO a member's tasking stood in, and the task it was raised on. */
+    private record Held(Report.Cantco report, String task) {
+    }
+
     private final Map<String, Tasking> open = new LinkedHashMap<>();
+    /** By member: its CANTCO and the task it was raised on, held till the member reports anything else. */
+    private final Map<String, Held> held = new LinkedHashMap<>();
     /** Taskings ended unfinished within {@link #CHURN_MILLIS} since last taken. */
     private int churned;
 
@@ -124,7 +136,16 @@ public final class TaskRegister {
                 t = new Tasking(ids.get(), who, a.task(), now, State.UNDER_WAY, a.report(), a.left(), now);
                 changes.add(new Change.Given(t));
             }
-            open.put(who, next(t, a, now, changes));
+            Held h = held.get(who);
+            if (h != null && !h.report().equals(a.report())) {
+                held.remove(who);
+                h = null;
+            }
+            Tasking next = next(t, a, h == null || h.task().equals(a.task()), now, changes);
+            if (next.state() == State.CANTCO && next.report() instanceof Report.Cantco c) {
+                held.put(who, new Held(c, next.task()));
+            }
+            open.put(who, next);
         });
         return changes;
     }
@@ -140,7 +161,8 @@ public final class TaskRegister {
         return done;
     }
 
-    private static Tasking next(Tasking t, Assignment a, long now, List<Change> changes) {
+    /** {@code t} after this cycle's {@code a}; {@code ownReport} false when its CANTCO was raised on another task. */
+    private static Tasking next(Tasking t, Assignment a, boolean ownReport, long now, List<Change> changes) {
         if (t.state() == State.DONE) {
             return t;
         }
@@ -153,9 +175,9 @@ public final class TaskRegister {
         State state;
         if (a.left().isPresent() && a.left().getAsInt() == 0) {
             state = State.DONE;
-        } else if (a.report() instanceof Report.Cantco) {
+        } else if (ownReport && a.report() instanceof Report.Cantco) {
             state = State.CANTCO;
-        } else if (Progress.working(a.report()) && best.isPresent() && now - bestAt >= VERIFY_MILLIS) {
+        } else if ((!ownReport || Progress.working(a.report())) && best.isPresent() && now - bestAt >= VERIFY_MILLIS) {
             state = State.STALLED;
         } else if (t.state() == State.STALLED && bestAt != now) {
             state = State.STALLED; // stalled until what's left falls, not until the report changes
@@ -165,7 +187,7 @@ public final class TaskRegister {
         Tasking next = new Tasking(t.id(), t.who(), t.task(), t.given(), state, a.report(), best, bestAt);
         if (state == State.DONE) {
             changes.add(new Change.Done(next));
-        } else if (state != t.state() && a.report() instanceof Report.Cantco(String reason)) {
+        } else if (state == State.CANTCO && state != t.state() && a.report() instanceof Report.Cantco(String reason)) {
             changes.add(new Change.Cantco(next, reason));
         } else if (state != t.state() && state == State.STALLED) {
             changes.add(new Change.Stalled(next, now - bestAt));

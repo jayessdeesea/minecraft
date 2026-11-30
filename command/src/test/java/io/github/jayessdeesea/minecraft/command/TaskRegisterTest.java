@@ -170,6 +170,69 @@ class TaskRegisterTest {
         return new TaskRegister.Assignment("dig the camp's ground", report, OptionalInt.of(1));
     }
 
+    /**
+     * Row 1. Today: [TakenOff S-1 CANTCO, Given S-2 dig the camp's ground, Cantco S-2 <STAIRS>] - the mine's CANTCO
+     * filed against the dig, and the dig CANTCO.
+     */
+    @Test
+    void aCantcoRaisedOnTheTaskBeforeIsntFiledAgainstTheNewOne() {
+        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
+
+        List<String> changes = update(5_000, "Ivy", dig(new Report.Cantco(STAIRS)));
+
+        assertTrue(changes.stream().noneMatch(c -> c.startsWith("Cantco S-2")), changes.toString());
+        assertEquals(TaskRegister.State.UNDER_WAY, register.of("Ivy").orElseThrow().state());
+    }
+
+    /** Row 2. Today: no change, the dig CANTCO. */
+    @Test
+    void theTaskBeforesCantcoStillStandingLeavesTheNewTaskUnderWay() {
+        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
+        update(5_000, "Ivy", dig(new Report.Cantco(STAIRS)));
+
+        assertEquals(List.of(), update(10_000, "Ivy", dig(new Report.Cantco(STAIRS))));
+        assertEquals(TaskRegister.State.UNDER_WAY, register.of("Ivy").orElseThrow().state());
+    }
+
+    /** Row 3. Today: no change - the dig was CANTCO already, on the mine's reason. */
+    @Test
+    void aCantcoOfTheNewTasksOwnIsFiledAgainstIt() {
+        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
+        update(5_000, "Ivy", dig(new Report.Cantco(STAIRS)));
+
+        List<String> changes = update(10_000, "Ivy", dig(new Report.Cantco("3 tries in a row failed to dig")));
+
+        assertEquals(List.of("Cantco S-2 3 tries in a row failed to dig"), changes);
+        assertEquals(TaskRegister.State.CANTCO, register.of("Ivy").orElseThrow().state());
+    }
+
+    /** A dig carrying the mine's CANTCO is judged by the world, as a working one is: what's left not falling is a stall. */
+    @Test
+    void aTaskingCarryingAnotherTasksCantcoIsStalledWhenWhatsLeftDoesntFall() {
+        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
+        update(5_000, "Ivy", dig(new Report.Cantco(STAIRS)));
+
+        List<String> changes = update(5_000 + TaskRegister.VERIFY_MILLIS, "Ivy", dig(new Report.Cantco(STAIRS)));
+
+        assertEquals(List.of("Stalled S-2 " + TaskRegister.VERIFY_MILLIS), changes);
+        assertEquals(TaskRegister.State.STALLED, register.of("Ivy").orElseThrow().state());
+    }
+
+    /** The same dig with what's left falling stays under way. */
+    @Test
+    void aTaskingCarryingAnotherTasksCantcoStaysUnderWayWhileWhatsLeftFalls() {
+        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
+        update(5_000, "Ivy", digLeft(5, new Report.Cantco(STAIRS)));
+        update(100_000, "Ivy", digLeft(4, new Report.Cantco(STAIRS)));
+
+        assertEquals(List.of(), update(5_000 + TaskRegister.VERIFY_MILLIS, "Ivy", digLeft(4, new Report.Cantco(STAIRS))));
+        assertEquals(TaskRegister.State.UNDER_WAY, register.of("Ivy").orElseThrow().state());
+    }
+
+    private static TaskRegister.Assignment digLeft(int left, Report report) {
+        return new TaskRegister.Assignment("dig the camp's ground", report, OptionalInt.of(left));
+    }
+
     /** Row 4. Holds before and after: back on the mine, its CANTCO is the mine's. */
     @Test
     void backOnTheTaskItCameFromTheCantcoIsFiledThere() {
