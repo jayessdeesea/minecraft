@@ -795,43 +795,27 @@ class MinerTest {
     }
 
     /**
-     * A cutter at the head of a deep mine, its stand at the bottom: walked down the stairs a leg at a time, not
-     * sent the whole way in one search. Live (field458-463), Eli at the head stood a night "no route" to his
-     * level 118 blocks down.
+     * The level's second cutter on stairs cut short of its branch, the branch's stand open far below: sent to no tunnel,
+     * whatever "no route" it reports - it waits behind the stairs' cutter while they're cut on, and on their top steps,
+     * a step each by its place in its level's crew, once they've stopped.
      */
     @Test
-    void aCutterFarUpItsStairsIsWalkedDownThemALegAtATime() {
-        Staircase stairs = new Staircase(HEAD, GROUND - 40);
-        BlockPos top = stairs.step(0);
-        BlockPos bottom = stairs.step(stairs.steps() - 1);
-        Position soldier = new Position(top.x() + 0.5, top.y(), top.z() + 0.5);
-        Position stand = new Position(bottom.x() + 0.5, bottom.y(), bottom.z() + 0.5);
-
-        Position leg = Miner.byTheStairs(stairs, soldier, stand);
-
-        BlockPos twelve = stairs.step(Miner.STAIRS_LEG);
-        assertEquals(new Position(twelve.x() + 0.5, twelve.y(), twelve.z() + 0.5), leg, "the step a leg down");
-        assertEquals(stand, Miner.byTheStairs(stairs, new Position(bottom.x() + 0.5, bottom.y() + 1, bottom.z() + 0.5), stand),
-                "beside it: the stand itself");
-        // Its next leg from the step it reached goes on the same way, not back: live (field466), cutters were sent
-        // a leg down and back up each tick, all night.
-        Position next = Miner.byTheStairs(stairs, leg, stand);
-        BlockPos twentyFour = stairs.step(2 * Miner.STAIRS_LEG);
-        assertEquals(new Position(twentyFour.x() + 0.5, twentyFour.y(), twentyFour.z() + 0.5), next, "the next leg on, not back");
-    }
-
-    /** A cutter on the surface far from its mine, its stand down in the mine: to the stairs' head first, not straight down. */
-    @Test
-    void aCutterOffItsStairsAndFarOverItsStandGoesToTheStairsHeadFirst() {
-        Staircase stairs = new Staircase(HEAD, GROUND - 40);
-        BlockPos top = stairs.step(0);
-        BlockPos bottom = stairs.step(stairs.steps() - 1);
-        Position stand = new Position(bottom.x() + 0.5, bottom.y(), bottom.z() + 130.5); // the gallery's far end
-        Position overIt = new Position(bottom.x() + 0.5, top.y() + 1, bottom.z() + 130.5); // on the surface above it
-
-        assertEquals(new Position(top.x() + 0.5, top.y(), top.z() + 0.5), Miner.byTheStairs(stairs, overIt, stand), "the head, the way down");
-        Position inTheGallery = new Position(bottom.x() + 0.5, bottom.y(), bottom.z() + 60.5);
-        assertEquals(stand, Miner.byTheStairs(stairs, inTheGallery, stand), "down in the gallery: the stand itself");
+    void aBranchMinerIsntSentPastStairsThatStopShortOfItsBranch() {
+        StoppedStairs mine = new StoppedStairs();
+        Staircase stairs = mine.stairs;
+        Position soldier = StoppedStairs.centre(stairs.step(StoppedStairs.CUT - 1));
+        for (Optional<Miner.Progress.Stopped> stop : List.of(Optional.<Miner.Progress.Stopped>empty(), Optional.of(new Miner.Progress.Stopped("no floor")))) {
+            Miner miner = new Miner("Gus", StoppedStairs.idle(), new Inventory());
+            Miner.Progress progress = null;
+            for (int tick = 0; tick < 2 * Miner.UNREACHABLE_TICKS; tick++) {
+                progress = miner.tick(soldier, mine.world(), stairs, true, Optional.of(stairs.share(1, 2)), 1, new HashSet<>(), stop);
+                miner.unreachable(soldier, "no route");
+            }
+            BlockPos wait = stop.isEmpty() ? stairs.step(StoppedStairs.CUT - Miner.WAIT_BEHIND) : stairs.step(0);
+            assertEquals(Optional.of(StairsWalk.byTheStairs(stairs, soldier, StoppedStairs.centre(wait))), miner.standAt(),
+                    stop.isEmpty() ? "behind the cutter" : "on the top step, its place's, a leg at a time");
+            assertEquals(new Miner.Progress.Working(0, stairs.cuts().size()), progress);
+        }
     }
 
     /**

@@ -1930,7 +1930,7 @@ that breaks one is a step back):**
    given up are the level's, one set for its crew, kept for that level only: a main tunnel given up, the
    strips whose roots it never reached are no work to wait for, and the level reads done as far as it goes
    (live, field460-461, Dana gave hers up and Fran waited all night on it). A cutter on its mine's
-   stairs whose stand is far along them walks there a leg of 12 steps at a time (`Miner.byTheStairs`):
+   stairs whose stand is far along them walks there a leg of 12 steps at a time (`StairsWalk.byTheStairs`):
    live, Eli at the head stood a night "no route" to his level 118 blocks down a thousand-step stair. One off its
    stairs and far over its stand - on the surface, the mine under it - goes to the stairs' head first (live,
    field511, Eli up from a restart walked in circles over a branch 42 under him, the stairs 135 blocks off).
@@ -1992,7 +1992,11 @@ prepared to mine; live, three with none and two of the farm squad stood the nigh
 the cutters queued behind them, and the night's ore was 0 of 16) - until the main tunnel is cut through - started from
 a root its cutter still stood on, two stood on one cell - and the mine is worked out only when
 every cutter's share is. Live, four squads' cutters each worked the whole mine and stood on one
-another.
+another. A cutter above a step of its stairs not yet cut is given no tunnel, kept or new - nothing under the cut is in
+its reach: it waits behind the cut while the stairs are cut on, and once they've stopped, on their top steps, a step
+each by its place in its level's crew (`StairsWalk.way`). The stop goes up as the stairs cutter's CANTCO; the crew waiting says it once in the
+log and raises none of its own, and its wait gives up no tunnel to a "no route". One already under the cut keeps its
+branch.
 
 ## 17. The lodgment
 

@@ -26,7 +26,7 @@ squad's state, recomputed every squad cycle.
 | 11 | `PLACING` (`Builder`) | Fills a structure the engineer laid out, cell by cell, standing where each needs. | `Order.Place` ([orders](orders.md)). |
 | 12 | `DEPOSITOR` (`Depositor`) | Takes a full load to the stockpile chest. | A full load of logs or cobblestone. |
 | 13 | `HANDOVER` (`Handover`) | Throws logs, food or a spare weapon to a squadmate. | Cross-levelling ([§ 13](../../military-doctrine.md#13-cross-leveling)). |
-| 14 | `MINER` (`Miner`) | Cuts the spiral staircase a step at a time, mining ore beside it. | `MINE`: the squad's first soldier with a pickaxe ([§ 16](../../military-doctrine.md#16-mining-down)). |
+| 14 | `MINER` (`Miner`) | Cuts the spiral staircase a step at a time, mining ore beside it. A cutter above a step of its stairs not yet cut is sent to no tunnel: it waits on the stairs behind the cut, or once the stairs have stopped on their top steps, a step each by its place in its level's crew (`StairsWalk.way`). | `MINE`: the squad's first soldier with a pickaxe ([§ 16](../../military-doctrine.md#16-mining-down)). |
 | 15 | `CLEARER` (`Clearer`, `Digger`) | Digs every block of its box: trees from the foot up, ground from the top down. | `Order.Dig` ([orders](orders.md), [§ 15](../../military-doctrine.md#15-securing-the-camp)). |
 | 16 | `FILLER` (`Filler`, `Builder`) | Fills the open cells of its box, lowest first. | `Order.Fill`. Out of blocks, an `Order.Gather` of SOIL instead. |
 | 17 | `MASON` (`Mason`) | Builds the wall round a camp. | `FORTIFY` ([§ 15](../../military-doctrine.md#15-securing-the-camp)). Out of blocks, it digs dirt first (`GATHERER`). |

@@ -157,6 +157,12 @@ some other way - found at y=5..55 under the chunk beside - and a hasty workshop 
 - The shaft's mouth is the chunk's middle, in its template: its cells kept clear of workshops and chests, and the head
   not done till its first steps are cut, so a head with no hole is seen.
 - A stair that can't be cut says so up the chain, and the squad waits at the head - it doesn't go down elsewhere.
+  Built: its crew is sent to no tunnel below the stop and waits on the stairs' top steps (`StairsWalk.way`). Left: the
+  squad's own CANTCO to the platoon leader (backlog/cantco-register.md, decision 1); a miner below the stop by height
+  but not joined to its level - fallen into the hollow - is read as through and sent to its branch's open stand by
+  legs into rock, "no route" each cycle (`StairsWalk.way` asks height only; whether to hold it, and how, is the
+  operator's); two levels' crews on one head wait on the same steps, place being per level; a stop that comes and goes
+  (the cutter bridges, then runs out) moves the crew between behind the cut and the top steps, a line each time.
 - A soldier held at the stairs' head is given no police call's step to take back: it can't leave the head to dig it,
   and the step passed over sends it back to the stairs (`PoliceCall`; backlog/cantco-register.md, decision 7).
 - Eval: a mineshaft mission over a cave a block under its slab - the stair cut through it, floored, its squad down it.

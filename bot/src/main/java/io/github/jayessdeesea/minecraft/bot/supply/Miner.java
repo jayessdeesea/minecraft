@@ -94,60 +94,9 @@ public final class Miner {
     public synchronized Optional<Position> standAt() {
         Staircase stairs = lastStairs;
         Position soldier = lastSoldier;
-        return Optional.ofNullable(standAt).map(stand -> stairs == null || soldier == null ? stand : byTheStairs(stairs, soldier, stand));
+        return Optional.ofNullable(standAt).map(stand -> stairs == null || soldier == null ? stand : StairsWalk.byTheStairs(stairs, soldier, stand));
     }
 
-    /**
-     * Where to walk for {@code stand}: itself, or - the cutter on its mine's stairs, the stand far along them -
-     * the step {@link #STAIRS_LEG} on toward it, one leg at a time. Live (field458-463), Eli at the mine's head
-     * stood all night with "no route" to his level 118 blocks down a thousand-step stair: one search can't
-     * plan that, a dozen steps it can.
-     */
-    static Position byTheStairs(Staircase stairs, Position soldier, Position stand) {
-        if (Math.abs(stand.y() - soldier.y()) <= STAIRS_LEG
-                && Math.hypot(stand.x() - soldier.x(), stand.z() - soldier.z()) <= 2 * STAIRS_LEG) {
-            return stand;
-        }
-        int on = nearestStep(stairs, soldier);
-        if (on < 0 || stepDistance(stairs.step(on), soldier) > ON_THE_STAIRS) {
-            // Off them and far over its stand - on the surface, the mine under it - to the stairs' head first, the
-            // way down: live (field511), Eli, up from a restart at the farm, was sent straight for a branch 42 under his
-            // feet at its far end, the stairs 135 blocks off, and walked in circles over it, "no route" all morning.
-            BlockPos head = stairs.step(0);
-            return soldier.y() - stand.y() > STAIRS_LEG ? new Position(head.x() + 0.5, head.y(), head.z() + 0.5) : stand;
-        }
-        // Toward the stand's own place on the stairs, by step - not by height: a long stair runs flat along its
-        // level, and live (field466), its cutters were sent a leg down, then back up, each tick, all night.
-        int to = nearestStep(stairs, stand);
-        if (Math.abs(to - on) <= STAIRS_LEG) {
-            return stand;
-        }
-        int k = to > on ? on + STAIRS_LEG : on - STAIRS_LEG;
-        BlockPos leg = stairs.step(k);
-        return new Position(leg.x() + 0.5, leg.y(), leg.z() + 0.5);
-    }
-
-    /** The index of {@code stairs}' step nearest {@code at}; -1 for none. */
-    private static int nearestStep(Staircase stairs, Position at) {
-        int nearest = -1;
-        double best = Double.MAX_VALUE;
-        for (int k = 0; k < stairs.steps(); k++) {
-            double d = stepDistance(stairs.step(k), at);
-            if (d < best) {
-                best = d;
-                nearest = k;
-            }
-        }
-        return nearest;
-    }
-
-    private static double stepDistance(BlockPos step, Position at) {
-        return Math.hypot(step.x() + 0.5 - at.x(), step.z() + 0.5 - at.z()) + Math.abs(step.y() - at.y());
-    }
-
-    /** Steps a leg down or up the stairs, and how far from them a cutter is still on them. */
-    static final int STAIRS_LEG = 12;
-    static final double ON_THE_STAIRS = 6;
     /** The stairs and where it stood at its last tick - for {@link #standAt}'s legs. */
     private Staircase lastStairs;
     private Position lastSoldier;
@@ -325,6 +274,15 @@ public final class Miner {
      */
     public synchronized Progress tick(Position soldier, WorldView world, Staircase stairs, boolean free, Optional<Set<Integer>> share, int place,
                                       Set<Integer> crewBlocked) {
+        return tick(soldier, world, stairs, free, share, place, crewBlocked, Optional.empty());
+    }
+
+    /**
+     * As {@link #tick(Position, WorldView, Staircase, boolean, Optional, int, Set)}, {@code stairsStop} the level's stairs'
+     * stop as their cutter last said it, empty while they're cut on: walled off by them, it waits on their top steps.
+     */
+    public synchronized Progress tick(Position soldier, WorldView world, Staircase stairs, boolean free, Optional<Set<Integer>> share, int place,
+                                      Set<Integer> crewBlocked, Optional<Progress.Stopped> stairsStop) {
         String level = stairs.head() + "/" + stairs.bottom();
         if (crewBlocked != null) {
             blocked = crewBlocked;
@@ -362,41 +320,52 @@ public final class Miner {
             waiting.clear(); // blocks again: the tunnels that waited on them are cut on
             blocklessTicks = 0;
         }
+        // Above a step of its stairs not cut, no tunnel is in its reach, a branch kept or not: it waits (StairsWalk.way). Not
+        // the stairs' own cutter, as before: its next cut is their first step not cut.
+        StairsWalk.Way way = head.isPresent() || share.filter(mine -> !mine.contains(-1)).isEmpty() ? StairsWalk.Way.THROUGH
+                : StairsWalk.way(stairs, world, soldier, stairsStop.isPresent());
         while (head.isEmpty()) {
             Set<Integer> skipped = new HashSet<>(blocked);
             skipped.addAll(waiting);
             share.ifPresent(mine -> cuts.stream().map(Staircase.Cut::tunnel).filter(t -> !mine.contains(t)).forEach(skipped::add));
             // Its branches only once the main tunnel's cut through, by the first: started from a root
-            // the main tunnel's cutter still stands on, two stood on one cell.
-            boolean mainOpen = !blocked.contains(0) && share.filter(mine -> !mine.contains(0)).isPresent()
-                    && notReached(world, cuts.stream().filter(c -> c.tunnel() <= 0).toList(), Set.of());
+            // the main tunnel's cutter still stands on, two stood on one cell. Walled off, it's given none to start.
+            boolean mainOpen = way == StairsWalk.Way.THROUGH && mainOpen(world, cuts);
             OptionalInt held = OptionalInt.empty();
             int kept = keptTunnel;
-            if (kept > 0 && !blocked.contains(kept) && !waiting.contains(kept)) {
+            if (way == StairsWalk.Way.THROUGH && kept > 0 && !blocked.contains(kept) && !waiting.contains(kept)) {
                 Set<Integer> others = cuts.stream().map(Staircase.Cut::tunnel).filter(t -> t != kept).collect(Collectors.toSet());
                 held = firstUncut(world, cuts, others);
             }
             // The main tunnel still being cut: its branches whose roots it has passed, clear of where it's cutting -
             // not every one waiting on the whole of it. Live (field454-457), seven miners waited all night on one
             // cutter's main tunnel, two nights of 5 ore of 16 (backlog/mining.md).
-            next = held.isPresent() ? held : mainOpen ? clearOfTheMain(world, cuts, skipped) : firstUncut(world, cuts, skipped);
+            // Walled off - its share holds no step, every tunnel of it past the stairs' cut - it's given none.
+            next = way != StairsWalk.Way.THROUGH ? OptionalInt.empty() : held.isPresent() ? held
+                    : mainOpen ? clearOfTheMain(world, cuts, skipped) : firstUncut(world, cuts, skipped);
             // The main tunnel given up, a strip whose root it never reached is no work to wait for: the level's done
             // as far as it goes, and the mine moves on.
             List<Staircase.Cut> reachable = blocked.contains(0) ? cuts.stream().filter(c -> c.tunnel() <= 0 || standOpen(world, c)).toList() : cuts;
-            if (next.isEmpty() && share.isPresent() && (mainOpen || notReached(world, reachable, skipped))) {
+            // Walled off, it waits while its share has work left, as it would through them; with none left it's done, as below.
+            if (next.isEmpty() && share.isPresent() && (mainOpen || notReached(world, reachable, skipped)
+                    || way != StairsWalk.Way.THROUGH && mainOpen(world, cuts))) {
                 // Its tunnels' roots not cut to yet: it waits at the landing once the stairs are down;
                 // before, on the stairs a few steps behind the one cutting, down the mine with it - at
                 // the head, its squad waited on it at the top by night.
                 breacher.stop();
+                standingTunnel = Integer.MIN_VALUE; // a wait holds no tunnel: no route to its stand gives none up
                 OptionalInt step = firstUncut(world, cuts.stream().filter(c -> c.tunnel() < 0).toList(), Set.of());
                 int behind = Math.max(0, place - 1);
                 // The last step is where the main tunnel's cutter starts from: the waiting stand above it.
                 int k = step.isEmpty() ? stairs.steps() - 2 - behind : step.getAsInt() - WAIT_BEHIND - behind;
-                BlockPos wait = k >= 0 ? stairs.step(k) : stairs.head();
+                BlockPos wait = way == StairsWalk.Way.AT_THE_HEAD ? StairsWalk.atTheHead(stairs, step.orElse(stairs.steps()), place)
+                        : k >= 0 ? stairs.step(k) : stairs.head();
                 standAt = new Position(wait.x() + 0.5, wait.y(), wait.z() + 0.5);
                 // Why, once a wait: live (field460), eight waited all night at step 1, two to a level, and the
                 // log didn't say on what.
-                String why = (mainOpen ? "the main tunnel not cut through" : "its tunnels' roots not reached") + ", stairs "
+                String why = (way == StairsWalk.Way.AT_THE_HEAD ? "the stairs stopped - " + stairsStop.orElseThrow().why()
+                        : way == StairsWalk.Way.BEHIND_THE_CUTTER ? "the stairs not cut down to its tunnels"
+                        : mainOpen ? "the main tunnel not cut through" : "its tunnels' roots not reached") + ", stairs "
                         + (step.isEmpty() ? "cut" : "uncut from step " + (step.getAsInt() + 1)) + ", waiting for blocks " + waiting
                         + ", given up " + blocked;
                 if (!why.equals(waitSaid)) {
@@ -422,7 +391,7 @@ public final class Miner {
                 // done and the squad holds the top. Live, working it from the top kept the squad's
                 // task open, and its soldiers were ordered to the bottom 54 blocks down by a route
                 // that failed: an hour and more of "no route" CANTCO a day.
-                next = soldier.y() <= stairs.bottom() + PROSPECT_FROM ? prospect(world, stairs, cuts) : OptionalInt.empty();
+                next = way == StairsWalk.Way.THROUGH && soldier.y() <= stairs.bottom() + PROSPECT_FROM ? prospect(world, stairs, cuts) : OptionalInt.empty();
                 if (next.isEmpty()) {
                     stop();
                     return new Progress.Done();
@@ -806,6 +775,12 @@ public final class Miner {
     private static boolean standOpen(WorldView world, Staircase.Cut cut) {
         BlockPos stand = cut.stand();
         return !world.isSolid(stand.x(), stand.y(), stand.z()) && !world.isSolid(stand.x(), stand.y() + 1, stand.z());
+    }
+
+    /** Whether the main tunnel its share leaves to the first cutter is still to cut, stairs and all, and not given up. */
+    private boolean mainOpen(WorldView world, List<Staircase.Cut> cuts) {
+        return !blocked.contains(0) && share.filter(mine -> !mine.contains(0)).isPresent()
+                && notReached(world, cuts.stream().filter(c -> c.tunnel() <= 0).toList(), Set.of());
     }
 
     private static boolean notReached(WorldView world, List<Staircase.Cut> cuts, Set<Integer> skipped) {

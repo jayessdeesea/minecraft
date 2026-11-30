@@ -6636,7 +6636,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                     Miner.Progress cut = miner.tick(status.position(), world, stairs,
                             free && !threatened && armourer.standAt().isEmpty(), Optional.of(mineShare(name, stairs)),
                             Math.max(0, mineCrew(stairs).indexOf(name)), levelsBlocked.computeIfAbsent(stairs.head() + "/" + stairs.bottom(),
-                                    k -> ConcurrentHashMap.newKeySet()));
+                                    k -> ConcurrentHashMap.newKeySet()), io.github.jayessdeesea.minecraft.bot.supply.StairsWalk.stopOf(mineCrew(stairs), stairsProgress));
                     stairsProgress.put(name, cut); miner.takeOreLeft().forEach(left -> oreNotes.note(left, name)); // ore its pickaxe gets nothing from, left and noted (app.OreNotes)
                     if (cut instanceof Miner.Progress.Working(int step, int steps)) {
                         stairsCut.accumulateAndGet(Math.min(step, stairs.steps()), Math::max);

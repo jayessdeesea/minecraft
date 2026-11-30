@@ -1,5 +1,7 @@
 package io.github.jayessdeesea.minecraft.app;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.supply.Staircase;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry;
@@ -129,6 +131,63 @@ static void assertMinedToTheIron(SimServer server) {
                 + server.log.stream().filter(e -> e.contains("Dana")).limit(12).toList() + "; at " + server.position("Dana"));
         assertTrue(server.log.stream().anyMatch(e -> e.startsWith("Dana dug") && e.endsWith(",40") && e.matches(".* at -?\\d+,6[0-3],40")),
                 "its top cut at the surface: " + server.log.stream().filter(e -> e.startsWith("Dana dug")).reduce((x, y) -> y).orElse("none"));
+    }
+
+    /** The mine's stairs the sim sites at x=4 z=4 on flat ground, and the step they stop over a hollow at. */
+    static final Staircase STOPPED = Staircase.well(0, 0, GROUND + 1, 16);
+    static final int STOP = 20;
+
+    /**
+     * Flat, with a hollow under step {@link #STOP} of the mine's stairs too wide for anything to bridge, sealed in the
+     * rock, and an open pocket at the level's bottom where branch 2 starts.
+     */
+    static int stoppedOverAHollow(int x, int y, int z) {
+        int floor = STOPPED.step(STOP).y() - 1;
+        BlockPos root = STOPPED.cuts().stream().filter(c -> c.tunnel() == 2).findFirst().orElseThrow().stand();
+        boolean hollow = x >= 2 && x <= 13 && z >= 2 && z <= 13 && y <= floor && y > floor - 10;
+        boolean pocket = x == root.x() && z == root.z() && y >= root.y() && y <= root.y() + 1;
+        return hollow || pocket ? SimServer.AIR : flat(x, y, z);
+    }
+
+    /**
+     * Four with pickaxes on MINE, two to a level, the stairs stopped over a hollow nothing bridges and branch 2's stand
+     * open below: the level's second cutter (Bob: a level's places go by name, Alice and Bob the first level's) is sent
+     * to no tunnel past the stop, waits on the stairs above it, and nobody reports "no route".
+     */
+    @Test
+    void aBranchCrewAboveStairsThatStopShortWaitsOnThem() throws IOException {
+        SimClock clock = new SimClock();
+        SimServer server = new SimServer(clock, MineSimulationTest::stoppedOverAHollow, 1000);
+        SimSquad.of(clock, server, new Roster("Alpha:Alice,Bob,Carol,Dana"))
+                .orders(s -> new Objective("Cut the mine down to the iron", new Position(4, 16, 4),
+                "Stone and iron for the camp", new Objective.Task.Mine())).leaderAt(new Position(4, GROUND + 1, 4)).home("")
+                .kit(List.of(new int[]{36, SimServer.ITEM_STONE_PICKAXE, 1}, new int[]{37, SimServer.ITEM_WOODEN_SWORD, 1},
+                        new int[]{38, SimServer.ITEM_BREAD, 16}))
+                .build(state).runner.run();
+
+        clock.advance(10 * 60_000);
+
+        List<JsonNode> statuses = new ArrayList<>();
+        for (String line : Files.readAllLines(Path.of("target", "sim", "aBranchCrewAboveStairsThatStopShortWaitsOnThem.log"))) {
+            if (line.contains("[Event] {\"table\":\"status\"")) {
+                statuses.add(new ObjectMapper().readTree(line.substring(line.indexOf('{'))).get("row"));
+            }
+        }
+        int stop = STOPPED.step(STOP).y();
+        List<String> noRoute = statuses.stream().filter(r -> r.get("report").asText().startsWith("Cantco[reason=no route"))
+                .map(r -> r.get("unit").asText()).toList();
+        assertEquals(List.of(), noRoute, "nobody's \"no route\"");
+        List<JsonNode> bob = statuses.stream().filter(r -> r.get("unit").asText().equals("Bob")).toList();
+        List<String> below = bob.stream().map(r -> r.get("order_said").asText()).filter(o -> o.matches("MoveTo \\(-?\\d+, -?\\d+, -?\\d+\\)")
+                && Integer.parseInt(o.split("[(), ]+")[2]) < stop).distinct().toList();
+        assertEquals(List.of(), below, "Bob never ordered below the stop at y=" + stop);
+        assertEquals(List.of(), bob.stream().map(r -> r.get("report").asText()).filter(r -> r.startsWith("Cantco")).distinct().toList(),
+                "Bob raises no CANTCO: the stop is Alice's to say");
+        // Alice stopped, Bob - place 1 of the first level - waits on its first step, as StairsWalk.atTheHead has it.
+        PlayerPosition at = server.position("Bob");
+        BlockPos first = STOPPED.step(0);
+        assertTrue(Math.floor(at.x()) == first.x() && Math.floor(at.z()) == first.z() && Math.abs(at.y() - first.y()) < 1,
+                "Bob on the stairs' first step " + first + ", not at " + at);
     }
 
     @Test

@@ -1,0 +1,51 @@
+{
+  "why": "The (-2,-2) mineshaft's stairs stopped at the step at y=40 over a hollow under it. Gus, the level's second cutter with branches only, was sent from y=43 down legs of the stairs into the uncut rock past the stop toward branch 2's open stand far below, and reported 'no route' every 15 s from his first minute (77 CANTCOs in field752, 38 in ten minutes of field753). The ground is Liam's kept at the same stand and goal on 2026-11-27, the stairs stopped at the same step: Gus's own wasn't kept.",
+  "world": "worlds/stopped-stairs-gus-field753.json",
+  "soldier": "Gus",
+  "at": [
+    -24.5,
+    43.0,
+    -22.5
+  ],
+  "kit": [
+    {
+      "slot": 36,
+      "id": 1035,
+      "count": 1,
+      "item": "stone_sword"
+    },
+    {
+      "slot": 37,
+      "id": 1037,
+      "count": 1,
+      "item": "stone_pickaxe"
+    },
+    {
+      "slot": 38,
+      "id": 1067,
+      "count": 64,
+      "item": "bread"
+    },
+    {
+      "slot": 9,
+      "id": 62,
+      "count": 52,
+      "item": "cobblestone"
+    },
+    {
+      "slot": 10,
+      "id": 55,
+      "count": 64,
+      "item": "dirt"
+    }
+  ],
+  "goal": [
+    -24.5,
+    31.0,
+    -22.5
+  ],
+  "correct": "never sent past the stairs' stop: waits on the stairs above it. Blocked on the harness: it replays a walk to the goal, and with the mine's rule the goal is never given - the case wants Gus's own order kept with it (cut the mine), as the live record doesn't yet hold",
+  "radius": 1.5,
+  "withinMinutes": 5,
+  "knownFailure": true
+}
