@@ -146,6 +146,56 @@ static void assertMinedToTheIron(SimServer server) {
                 ? SimServer.WATER : flat(x, y, z)));
     }
 
+    /** Flat, with a cavern six deep under the whole site at y=46..51: wider and deeper than a stair's bridge reaches. */
+    static int hollowUnderTheStairs(int x, int y, int z) {
+        return x >= -24 && x <= 32 && z >= -24 && z <= 32 && y >= GROUND - 17 && y <= GROUND - 12 ? SimServer.AIR : flat(x, y, z);
+    }
+
+    /** Not fixed yet: a squad whose stairs stopped over a hollow says nothing up the chain. Commit 2 of backlog/cantco-register.md. */
+    private static final boolean HOLLOW_SQUAD_CANTCO_KNOWN = true;
+    /** Not fixed yet: the cutter's CANTCO isn't counted, so no [Retry] is said. Commit 4 of backlog/cantco-register.md. */
+    private static final boolean HOLLOW_RETRY_KNOWN = true;
+
+    /**
+     * A stair stopped over a hollow it can't floor, cobblestone carried (operator, 2026-11-28, decision 1): the squad waits
+     * at the head and says so up the chain - its CANTCO reaches the platoon leader - and the cutter's CANTCO is counted
+     * with [Retry], which takes the reliefs at 5, 10 and 20 min, so 50 minutes are run. Live (field749), two cutters stood
+     * on one such stop for 11 hours, said to nobody. That no task but the mine is CANTCO'd on the stairs' reason is
+     * vacuous here: no camp, so no police call hands a cutter a dig and no other task is given - the misfiling is
+     * TaskRegisterTest's rows.
+     */
+    @Test
+    void aStairStoppedOverAHollowItCantFloorWaitsAtTheHeadAndSaysSo() throws IOException {
+        SimClock clock = new SimClock();
+        SimServer server = new SimServer(clock, MineSimulationTest::hollowUnderTheStairs, 1000);
+        Roster roster = new Roster("Alpha:Alice,Bob,Carol,Dana");
+        ChainOfCommand chain = new ChainOfCommand(scripted(s -> new Objective("Cut the mine down to the iron", new Position(4, 16, 4),
+                "Stone and iron for the camp", new Objective.Task.Mine())), squadLeader(new Position(4, GROUND + 1, 4)),
+                SquadLeaderPrompts.read(new ClassPathResource("prompts/squad-leader-system-prompt.md"),
+                        new ClassPathResource("prompts/squad-leader-user-prompt.md")), roster, false, clock);
+        new SoldierRunner(chain, new OperatorOrders(""), "", roster, false, "", state.toString())
+                .simulated(clock, server.connector(new PlayerPosition(0.5, GROUND + 1, 0.5), List.of(
+                        new int[]{36, SimServer.ITEM_STONE_PICKAXE, 1}, new int[]{37, SimServer.ITEM_WOODEN_SWORD, 1},
+                        new int[]{38, SimServer.ITEM_BREAD, 16}, new int[]{9, SimServer.ITEM_COBBLESTONE, 64})))
+                .run();
+
+        clock.advance(50 * 60_000);
+
+        List<String> log = Files.readAllLines(Path.of("target", "sim", "aStairStoppedOverAHollowItCantFloorWaitsAtTheHeadAndSaysSo.log"));
+        String stop = "can't cut the staircase further: no floor under step 12";
+        List<String> cantcos = log.stream().filter(l -> l.contains("\"table\":\"order_event\"") && l.contains("\"event\":\"cantco\"")).toList();
+        assertTrue(cantcos.stream().anyMatch(l -> l.contains("\"unit\":\"Alice\"") && l.contains("\"kind\":\"cut the mine\"")
+                && l.contains("\"reason\":\"" + stop) && l.contains("nothing solid")), "the stairs stopped over the hollow: " + cantcos);
+        assertEquals(GROUND + 1, server.position("Alice").y(), 0.5, "the cutter waits at the head");
+        assertEquals(List.of(), cantcos.stream().filter(l -> l.contains("\"echelon\":\"soldier\"") && !l.contains("\"kind\":\"cut the mine\"")
+                && l.contains("can't cut the staircase")).toList(), "no task CANTCO'd on the stairs' reason");
+        List<String> upTheChain = log.stream().filter(l -> l.contains("[Alpha -> PL] CANTCO") && l.contains("can't cut the staircase")).toList();
+        KnownFailure.eval("mine/hollow-squad-cantco", !upTheChain.isEmpty(), HOLLOW_SQUAD_CANTCO_KNOWN,
+                upTheChain.size() + " CANTCO(s) on the stop from Alpha to the platoon leader");
+        List<String> retries = log.stream().filter(l -> l.contains("[Retry]") && l.contains("can't cut the staircase")).toList();
+        KnownFailure.eval("mine/hollow-retry", !retries.isEmpty(), HOLLOW_RETRY_KNOWN, retries.size() + " [Retry] line(s) on the stop");
+    }
+
     /** As live: nobody carries a pickaxe. Each has logs to make one, and the squad has to before it can mine. */
     @Test
     void aSquadWithNoPickaxeMakesOneAndCutsTheMine() {

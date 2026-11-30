@@ -154,4 +154,52 @@ class TaskRegisterTest {
         assertEquals(2, minted, "none for a tasking taken off");
         assertTrue(register.of("Dana").isEmpty(), "off the register once off the task");
     }
+
+    // The CANTCO register's rows (backlog/cantco-register.md, design 4a): Ivy's staircase stopped, and she's handed a
+    // step of ground while her report still says the stairs' stop. Rows 4-6 hold before and after; rows 1-3, a CANTCO
+    // filed against the work it was raised on (R-own), come with commit 1, and the relief rows (4b) with commit 4.
+
+    private static final String STAIRS =
+            "can't cut the staircase further: no floor under step 22, not floored: 24 blocks put under it already";
+
+    private static TaskRegister.Assignment mine(Report report) {
+        return new TaskRegister.Assignment("cut the mine", report, OptionalInt.empty());
+    }
+
+    private static TaskRegister.Assignment dig(Report report) {
+        return new TaskRegister.Assignment("dig the camp's ground", report, OptionalInt.of(1));
+    }
+
+    /** Row 4. Holds before and after: back on the mine, its CANTCO is the mine's. */
+    @Test
+    void backOnTheTaskItCameFromTheCantcoIsFiledThere() {
+        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
+        update(5_000, "Ivy", dig(new Report.Cantco(STAIRS)));
+
+        List<String> changes = update(10_000, "Ivy", mine(new Report.Cantco(STAIRS)));
+
+        assertTrue(changes.contains("Cantco S-3 " + STAIRS), changes.toString());
+        assertEquals(TaskRegister.State.CANTCO, register.of("Ivy").orElseThrow().state());
+    }
+
+    /**
+     * Row 5. Holds before and after: a report that cleared between raises is held no longer, so raised again on the new
+     * task it's the new task's.
+     */
+    @Test
+    void aCantcoClearedAndRaisedAgainOnTheNewTaskIsFiledThere() {
+        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
+        update(5_000, "Ivy", dig(new Report.Working("dig", 1)));
+
+        List<String> again = update(10_000, "Ivy", dig(new Report.Cantco(STAIRS)));
+
+        assertEquals(List.of("Cantco S-2 " + STAIRS), again);
+    }
+
+    /** Row 6. Holds before and after: with no tasking before, nothing is held and the CANTCO is the dig's. */
+    @Test
+    void aCantcoWithNoTaskingBeforeIsFiledOnItsTasking() {
+        assertEquals(List.of("Given S-1 dig the camp's ground", "Cantco S-1 " + STAIRS), update(0, "Ivy", dig(new Report.Cantco(STAIRS))));
+        assertEquals(TaskRegister.State.CANTCO, register.of("Ivy").orElseThrow().state());
+    }
 }

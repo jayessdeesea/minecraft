@@ -34,6 +34,19 @@ The design, its rows and commit sequence: "Design" below (2026-11-26); its decis
 and 3 touch only `command`, `bot` and tests; 2 and 4 edit `SoldierRunner` (the dead-well test, the stairs report line,
 `register()`'s relief loop) and are sequenced after the parallel-flattens work there lands. `SoldierRunner` net zero.
 
+Commit 0's rows are on main: `TaskRegisterTest` rows 4-6 (they hold before and after); `SoldierRequestsTest` (4d, its
+first row known, `ANSWERED_WHILE_IT_STANDS_KNOWN`, for commit 3); `MinerTest`'s hollow rows on `Stopped` and its `why`
+(commit 2 adds the kind); and `MineSimulationTest.aStairStoppedOverAHollowItCantFloorWaitsAtTheHeadAndSaysSo`, 50 sim
+minutes, the cutter waiting at the head already, its squad's CANTCO to the platoon leader known for commit 2
+(`HOLLOW_SQUAD_CANTCO_KNOWN`) and its `[Retry]` for commit 4 (`HOLLOW_RETRY_KNOWN`). Rows 1-3 of 4a, today-wrong, come
+with commit 1, written failing and flipped there. The sim can't show the misfiling half: it has no camp, so no
+`PoliceCall` hands a cutter a dig - rows 1-3 pin it.
+
+Open before commit 2 (review of commit 0, round 2): under decision 1 the stop reaches the platoon leader as the squad's
+CANTCO, but nothing in the design says what sends it - §5 names only the shaft test and the stairs' report gate, and §1.6
+and §6 say no change to `SquadCommand`, where `[X -> PL] CANTCO` is sent. Commit 2 goes back to `designer` for that
+first.
+
 Decided (operator, 2026-11-28):
 1. A stair stopped over a hollow it can't floor: the squad waits at the head and says so up the chain, as mining.md
    states - it doesn't go down elsewhere. Not the design's recommendation: its commit 2 is revised so `MineStop.HOLLOW`
@@ -76,9 +89,10 @@ Paths: `app/`, `bot/`, `command/` are each module's `src/main/java/io/github/jay
    CANTCO'd tasking never becomes STALLED either.
 4. **The stop has no kind.** `Miner` makes `Stopped(String)` at 442 and 486 (water or lava) and 502 (a step over a cave:
    no blocks to floor it, or `whyNotBridgeable`). `SoldierRunner:4701-4703` closes the shaft only on
-   `why.contains("water or lava beside step")` (backlog/one-home.md A2 names this match). The path it feeds already does
-   what is wanted: a mission's shaft PAUSED with why and its squad freed (`FarmMissions.minePaused` 291, `MinePauses`),
-   else dead well and the camp's or keep's mine moved on (`deadWell`, `mineDriedUp` 3482), `[Outcome] ... SHORT`.
+   `why.contains("water or lava beside step")` (backlog/one-home.md A2 names this match). The path it feeds - a mission's
+   shaft PAUSED with why and its squad freed (`FarmMissions.minePaused` 291, `MinePauses`), else dead well and the
+   camp's or keep's mine moved on (`deadWell`, `mineDriedUp` 3482), `[Outcome] ... SHORT` - stays water's and lava's
+   only (decision 1).
 5. **Requests.** `SoldierRequests.track` 30-34 answers a request when the order differs while the same CANTCO stands (a
    phantom's contact order does it), then raises it again: "answered in 1 s", and a fresh 60 s ALARM each round.
 6. `SquadCommand.onSitrep` 282-310 asks the squad leader on a new soldier CANTCO only. Under rules
@@ -91,8 +105,9 @@ Paths: `app/`, `bot/`, `command/` are each module's `src/main/java/io/github/jay
 #### 2. The rules this builds
 
 - **R-own. A CANTCO is filed against the work it was raised on, never the tasking that followed.** (Work is named.)
-- **R-stop. A cut that stops for good closes its shaft at once, by kind:** water or lava, or a hollow its bridge can't
-  floor. A mission's shaft is PAUSED with why; any other is a dead well and its mine moves on. Said once, `[Outcome]`.
+- **R-stop. A cut that stops for good is told by kind:** water or lava closes its shaft at once - a mission's PAUSED
+  with why, any other a dead well and its mine moves on, said once, `[Outcome]`; a hollow its bridge can't floor
+  doesn't (decision 1): the squad waits at the head and its CANTCO reaches the platoon leader.
 - **R-count. A tasking in CANTCO is relieved as a STALLED one is,** left alone longer each time, the count said each time.
 - **R-answer. An order that changes while the same CANTCO stands hasn't answered it.**
 
@@ -100,7 +115,7 @@ Paths: `app/`, `bot/`, `command/` are each module's `src/main/java/io/github/jay
 
 | Type | Home | Holds | Lives |
 |---|---|---|---|
-| `MineStop { FLOODED, HOLLOW, UNFLOORED }` + `boolean closes()` (FLOODED, HOLLOW) | new `bot/supply/MineStop.java` (Miner is 990 lines) | why a cut stopped, as a kind | a value |
+| `MineStop { FLOODED, HOLLOW, UNFLOORED }` + `boolean closes()` (FLOODED only, decision 1) | new `bot/supply/MineStop.java` (Miner is 990 lines) | why a cut stopped, as a kind | a value |
 | `Miner.Progress.Stopped(MineStop kind, String why)` | `bot/supply/Miner.java:57` | the words stay for the log | per tick |
 | `TaskRegister.Held(Report.Cantco report, String task)` (private) in `Map<String, Held> held` by member | `command/TaskRegister.java` | the CANTCO a member holds and the task it was raised on | memory, per squad's register (`SquadState.register`), till the member's report differs |
 | `TaskRegister.Relief(String who, String task, String why, boolean done)` | `command/TaskRegister.java` | what the shell acts on | a value |
@@ -128,7 +143,7 @@ the member's report isn't equal to it. Equality of the whole report value - noth
 | 2 | ... dig+Cantco(R) again | (held open) | still UNDER_WAY |
 | 3 | ... dig+Cantco("3 tries in a row failed ...") | filed (state was CANTCO: silent) | "CANTCO on dig the camp's ground: 3 tries..." |
 | 4 | ... back: mine+Cantco(R) | "CANTCO on cut the mine: R" | the same - it's the mine's |
-| 5 | mine+Cantco(R); dig+Working; mine+Cantco(R) | filed twice | filed twice (held cleared between) |
+| 5 | mine+Cantco(R); dig+Working; dig+Cantco(R) | filed on the dig | filed on the dig (held cleared between) |
 | 6 | dig+Cantco(R) with no tasking before | filed | filed (nothing held) |
 
 Row 1 is the failing row asked for: `aCantcoRaisedOnTheTaskBeforeIsntFiledAgainstTheNewOne`.
@@ -148,7 +163,7 @@ Row 1 is the failing row asked for: `aCantcoRaisedOnTheTaskBeforeIsntFiledAgains
 | Stopped | closes | What the squad loop does (existing path, 4718-4723) |
 |---|---|---|
 | FLOODED | yes | as today |
-| HOLLOW (24 tries spent, or nothing to build from) | yes | mission's shaft PAUSED with why; else dead well, `[Outcome] blocked ... SHORT`, next site |
+| HOLLOW (24 tries spent, or nothing to build from) | no (decision 1) | the cutter waits at the head; the squad's CANTCO on the stairs' reason reaches the platoon leader |
 | UNFLOORED (no more than 4 blocks carried) | no | stays a CANTCO; 4b counts and says it |
 
 `MinerTest`: kind asserted at 279, 300, 309 (FLOODED); new rows from `aStepOverACaveIsFlooredAndTheStairsGoOn` (392):
@@ -191,16 +206,17 @@ Build after the locked worktree's `SoldierRunner` edits land; commits 0, 2 and 5
 
 | # | What | Kind | Size | Tests | Risk |
 |---|---|---|---|---|---|
-| 0 | Rows with today's answers: `TaskRegisterTest` 1-6; new `SoldierRequestsTest` 4d; `MinerTest` hollow rows (on `why`); `MineSimulationTest.aStairStoppedOverACaveItCantFloor...` | tests only | ~150 | they pass on today's wrong answers, each marked with the commit that flips it | whether `SimServer`'s world can hold a hollow a step can't bridge - not checked; `aMineObjectiveBesideAPondIsCutClearOfTheWater` (148) shows the world is editable |
+| 0 | Rows with today's answers: `TaskRegisterTest` 1-6; new `SoldierRequestsTest` 4d; `MinerTest` hollow rows (on `why`); `MineSimulationTest.aStairStoppedOverAHollowItCantFloorWaitsAtTheHeadAndSaysSo` | tests only | ~150 | they pass on today's wrong answers, each marked with the commit that flips it | whether `SimServer`'s world can hold a hollow a step can't bridge - not checked; `aMineObjectiveBesideAPondIsCutClearOfTheWater` (148) shows the world is editable |
 | 1 | Carried CANTCO (4a) | behaviour, `command` only | +25 | rows 1-3 flip | none in the shell |
-| 2 | `MineStop`; the shaft closes on HOLLOW (4c); 6998 gate | behaviour | +25, runner 0 | MinerTest kinds; the sim flips: mine paused or dead within a cycle of the stop, no soldier CANTCO at the end | a hollow met in other mine sims now ends the mine there instead of standing |
+| 2 | `MineStop`; only FLOODED closes the shaft, a HOLLOW stop goes up as the squad's CANTCO (4c, decision 1); 6998 gate | behaviour | +25, runner 0 | MinerTest kinds; the sim's `mine/hollow-squad-cantco` flips: the cutter waits at the head and the squad's CANTCO on the stairs' reason reaches the platoon leader | a hollow met in other mine sims now sends a squad CANTCO up where it stood silent |
 | 3 | Requests (4d) | behaviour | -4 | 4d flips; `RequestLedgerTest` unchanged | dawn review's answer counts fall |
 | 4 | Relief on CANTCO (4b) | behaviour | +15, runner 0 | 4b rows; every squad sim | widest: a soldier CANTCO'd on a dig, a wall, a stone wall or lights now leaves it 5 min (10, 20, 40). A sim that passed with soldiers waiting out a CANTCO may run long. Own commit so it can be held alone |
 
-The sim scenario (commit 0, today's answer; flipped by 2): a squad on MINE at a site with a void under step k wider and
-deeper than the bridge reaches, cobblestone carried. Today: after the stop, N sim-minutes on, the objective is still
-MINE, no `[Outcome]`, the head not in the dead wells, the cutter's report `Cantco`. After: `[Outcome] the mine at ... is
-blocked`, the head a dead well (or the mission's row PAUSED), no `Cantco` among the squad's reports.
+The sim scenario (commit 0; flipped by 2 and 4): a squad on MINE at a site with a void under step k wider and deeper than
+the bridge reaches, cobblestone carried, 50 sim-minutes. Holding before and after: the cutter waits at the head. Today
+nothing goes up from the squad and the cutter's CANTCO is uncounted. After (decision 1): the squad's CANTCO on the
+stairs' reason reaches the platoon leader (commit 2), the shaft not closed, and the cutter's CANTCO counted with
+`[Retry]` (commit 4).
 
 Reviewer: top model (behaviour); two rounds at most.
 
@@ -210,13 +226,12 @@ Reviewer: top model (behaviour); two rounds at most.
   CANTCO is held open on the tasking it was raised on: the same report still standing after the soldier is given other
   work isn't the new tasking's. A STALLED or CANTCO finding is acted on: ..." and, in the requests paragraph, after
   "changes the order it was about": "- once the CANTCO has cleared; an order that changes while it stands answers nothing".
-- docs/echelons/platoon-leader/decisions.md:183-184 - "Its stairs stopped - water or lava beside a step, a hollow under a
-  step its miner can't floor, a step flooded since it was cut, a danger area - the mission is PAUSED".
+- docs/echelons/platoon-leader/decisions.md:183-184 - "Its stairs stopped - water or lava beside a step, a step flooded since it was cut, a danger area - the mission is PAUSED".
 - docs/conventions.md, the retry ladder, rung 1: add "`SquadState.relieved`: a soldier taken off a task it stalled or
   CANTCO'd on".
 - backlog/mining.md ~158-160: delete "A stair that can't be cut says so up the chain ..."; the bottom-up fill stays.
 - backlog/one-home.md A2: strike `"water or lava beside step" (Miner -> SoldierRunner)`; "no floor" inside `Miner` stays.
-- `MinePauses`' class comment: "water or lava it couldn't block, a hollow it couldn't floor, a danger area".
+- `MinePauses`' class comment: unchanged - a hollow pauses nothing (decision 1).
 
 #### 9. The detectors' seam
 

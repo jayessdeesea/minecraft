@@ -374,11 +374,8 @@ class MinerTest {
                 cave.add(c.feet().offset(0, -down, 0));
             }
         }
-        Inventory inventory = new Inventory();
-        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{IntStream.range(0, 4096)
-                .filter(id -> ItemClassRegistry.nameOf(id).equals(Optional.of("cobblestone"))).findFirst().orElseThrow(), 64});
 
-        assertInstanceOf(Miner.Progress.Done.class, dig(stairs, 60000, inventory));
+        assertInstanceOf(Miner.Progress.Done.class, dig(stairs, 60000, carrying(64)));
 
         assertTrue(branch.subList(2, 4).stream().allMatch(c -> placed.contains(c.feet().offset(0, -1, 0))), "the gap floored: " + placed);
         assertTrue(dug.containsAll(branch.getLast().cells()), "and the branch cut to its end");
@@ -396,14 +393,53 @@ class MinerTest {
         for (int down = 1; down <= 3; down++) {
             cave.add(over.feet().offset(0, -down, 0));
         }
-        Inventory inventory = new Inventory();
-        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{IntStream.range(0, 4096)
-                .filter(id -> ItemClassRegistry.nameOf(id).equals(Optional.of("cobblestone"))).findFirst().orElseThrow(), 64});
 
-        assertInstanceOf(Miner.Progress.Done.class, dig(stairs, 60000, inventory));
+        assertInstanceOf(Miner.Progress.Done.class, dig(stairs, 60000, carrying(64)));
 
         assertTrue(placed.contains(over.feet().offset(0, -1, 0)), "the gap under the step floored: " + placed);
         assertTrue(dug.containsAll(steps.getLast().cells()), "and the stairs cut to the bottom");
+    }
+
+    /**
+     * A step over a hollow nothing bridges - no solid within two blocks of the gap - stops the stairs. Today's answer,
+     * told by its words; commit 2 of backlog/cantco-register.md types it {@code Stopped(HOLLOW)}.
+     */
+    @Test
+    void aStepOverAHollowNothingBridgesStopsTheStairs() {
+        Staircase stairs = new Staircase(HEAD, GROUND - 6);
+        BlockPos gap = stairs.cuts().stream().filter(c -> c.tunnel() < 0).toList().get(3).feet().offset(0, -1, 0);
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                for (int dy = 0; dy <= 2; dy++) {
+                    cave.add(gap.offset(dx, -dy, dz));
+                }
+            }
+        }
+
+        Miner.Progress progress = dig(stairs, 60000, carrying(64));
+
+        assertInstanceOf(Miner.Progress.Stopped.class, progress);
+        assertTrue(((Miner.Progress.Stopped) progress).why().contains("nothing solid within two blocks"), progress.toString());
+    }
+
+    /** With no more than {@link Miner#FLOOR_RESERVE} blocks carried, the step over a cave stops: today's answer, typed {@code UNFLOORED} by commit 2. */
+    @Test
+    void aStepOverACaveWithFourBlocksCarriedStopsTheStairs() {
+        Staircase stairs = new Staircase(HEAD, GROUND - 6);
+        BlockPos gap = stairs.cuts().stream().filter(c -> c.tunnel() < 0).toList().get(3).feet().offset(0, -1, 0);
+        IntStream.range(0, 3).forEach(down -> cave.add(gap.offset(0, -down, 0)));
+
+        Miner.Progress progress = dig(stairs, 60000, carrying(Miner.FLOOR_RESERVE));
+
+        assertInstanceOf(Miner.Progress.Stopped.class, progress);
+        assertTrue(((Miner.Progress.Stopped) progress).why().contains("no more than 4 blocks carried"), progress.toString());
+    }
+
+    private static Inventory carrying(int cobblestone) {
+        Inventory inventory = new Inventory();
+        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{IntStream.range(0, 4096)
+                .filter(id -> ItemClassRegistry.nameOf(id).equals(Optional.of("cobblestone"))).findFirst().orElseThrow(), cobblestone});
+        return inventory;
     }
 
     /**
@@ -475,9 +511,7 @@ class MinerTest {
         List<Staircase.Cut> branch = stairs.cuts().stream().filter(c -> c.tunnel() == 1).toList();
         BlockPos gap = branch.get(2).feet().offset(0, -1, 0);
         cave.add(gap);
-        Inventory inventory = new Inventory();
-        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{IntStream.range(0, 4096)
-                .filter(id -> ItemClassRegistry.nameOf(id).equals(Optional.of("cobblestone"))).findFirst().orElseThrow(), Miner.FLOOR_RESERVE});
+        Inventory inventory = carrying(Miner.FLOOR_RESERVE);
         Miner miner = new Miner("Alice", session, inventory);
         Position soldier = new Position(0.5, GROUND, 0.5);
         for (int tick = 0; tick < 60000; tick++) {
