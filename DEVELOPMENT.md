@@ -361,15 +361,14 @@ the newest file (`tail -f`). Every line carries the app's PID, which is how a ru
 (`run-log.sh`); what the JVM itself prints - a crash, a failure before the log is up - is in
 `GARRISON_RUNS/garrison-console.log`.
 
-The log lines to read first (deaths, contacts and alerts are rows of the telemetry, below; so is each spell a soldier
-stands still past a 10 s pause, a `still` span of `force.activity` saying whose it is - under orders, the soldier's,
-at work, in contact, or without work while the squad has a task, the chain of command's (`app.StoodStill`) - and the
-day's soldier-seconds under orders and without work are in the dawn review): `[Productivity]`, an errand -
-any routine's spell with a soldier's hands - that walked 40 blocks or more for 3 items or fewer, with where it started
-and the farthest it went, the place whose distance it paid for; and `[Errand]`, every ten minutes each routine's spells,
-blocks and items a spell (`app.ErrandLedger`), the day's in the dawn review with the trips that most often didn't
-pay and how far out each went; `[AAR]`, each dawn's review of the
-day before (§ 17); `[Scoreboard]`, that day's score beside the day before's; and `[Ledger]`, every ten minutes
+The log lines to read first (deaths, contacts, alerts and errands are rows of the telemetry, below; so is each spell a
+soldier stands still past a 10 s pause, a `still` span of `force.activity` saying whose it is - under orders, the
+soldier's, at work, in contact, or without work while the squad has a task, the chain of command's (`app.StoodStill`) -
+and the day's soldier-seconds under orders and without work are in the dawn review): `[AAR]`, each dawn's review of the
+day before (§ 17), the day's errands among it - each routine's spells with a soldier's hands, and the trips that most
+often didn't pay, 40 blocks or more walked for 3 items or fewer, and how far out each went (`app.ErrandLedger`; each
+spell a `hands` row of `force.activity`, read by `errands` and `unpaid`); `[Scoreboard]`, that day's score beside the
+day before's; and `[Ledger]`, every ten minutes
 what each kind of act was planned to take against what it took - a route's ticks a step planned; a farmer's crop-ticks a crop - each ripe crop of its plot a tick, over those brought in:
 how long one stands ripe - and cell-ticks a cell sown, each bare cell a tick while it carries seeds - the same line the
 squad simulation logs, so the two can be set side by side (`app.Ledger`; backlog/simulator-fidelity.md); and
@@ -417,6 +416,7 @@ head comment of each file is its own doc. `run` is a run's name (`runs.log`), `u
 | `death-before` | `hours` | Who died, and what were the five minutes before each death? |
 | `deaths` | `run` | Who died, when, killed by what, where, and after what fall? |
 | `disconnects` | `run` | Which soldiers were disconnected, why, how often? |
+| `errands` | `hours` | Each routine's spells with the hands: blocks and items a spell, how many didn't pay, blocks an item, and what was used up, by item? |
 | `faults` | `run` | Each fault's life: failed, its alarms, recovered? |
 | `idle` | `hours` | Who stood idle - seconds under orders, without work, and on no task beside them - in how many spells? |
 | `idle-before` | `hours`, `seconds`, `run` (`''` every run), `unit` (`''` every unit) | For each idle spell, the tasking and squad order before it, who gave them, and what became of that tasking? |
@@ -436,6 +436,7 @@ head comment of each file is its own doc. `run` is a run's name (`runs.log`), `u
 | `taken-off` | `run` | Which taskings were taken off unfinished, how many as churn, how many stalled? |
 | `time-on-task` | `hours` | How long was each soldier on each activity? |
 | `unknown-blocks` | `run` | Which blocks of no known break time were dug? |
+| `unpaid` | `hours` | Who walked 40 blocks or more for 3 items or fewer, in which routine: how often, how far a trip, and the last one's start, farthest point, how far out and when? |
 
 **The watch's assertions** are queries of the same store under `tools/ops/telemetry/assert/` that return rows only
 when they fail - `page/death`, `page/fault`, `page/sink-stopped`, and `live`, the control - each given `run`,

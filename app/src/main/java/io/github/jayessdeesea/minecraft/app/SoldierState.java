@@ -58,6 +58,17 @@ final class SoldierState {
     private long stillEmittedTo;
     /** The tasking the spell stood still began under, or its whose last changed under - its tick writes and reads. */
     private Optional<TaskRegister.Tasking> stillOrder = Optional.empty();
+    /** The routine with its hands at its tick's last reading, and the tasking it held as that routine took them - its tick writes and reads. */
+    private Optional<Hands.Routine> handsHeld = Optional.empty();
+    private Optional<TaskRegister.Tasking> handsUnder = Optional.empty();
+    /** When its tick first reached it - its first reading, or a spell ended before that - or none yet: its tick writes and reads. */
+    private long began = Long.MIN_VALUE;
+    /**
+     * A spell with the hands begun this long or less before the state {@link #began} began on its first tick - the ledger
+     * reads the tick before the state does, milliseconds apart; one begun earlier was begun under the connection before
+     * this one, which a reconnect - the loss noticed, the join - ends seconds before.
+     */
+    static final long FIRST_TICK_MILLIS = 1_000;
 
     SoldierState(String name, String squad) {
         this.name = name;
@@ -84,6 +95,11 @@ final class SoldierState {
     void observe(ForceJournal journal, long now, SoldierStatus status, Optional<Hands.Routine> hands, List<Incident.Note> contacts) {
         Optional<TaskRegister.Tasking> on = tasked;
         at = status.position();
+        began = began == Long.MIN_VALUE ? now : began;
+        if (!hands.equals(handsHeld)) { // a routine took its hands, or let them go: the tasking a spell with them began under (#hands)
+            handsHeld = hands;
+            handsUnder = on;
+        }
         contacts.forEach(note -> journal.record(new Incident(stamp(journal, now, on), note)));
         boolean first = activity.now().isEmpty();
         long died = diedAt.getAndSet(-1);
@@ -192,6 +208,35 @@ final class SoldierState {
     /** {@code note}, what befell it at {@code now} - an alert, a disconnect - stamped as its own. */
     void incident(ForceJournal journal, long now, Incident.Note note) {
         journal.record(new Incident(stamp(journal, now), note));
+    }
+
+    /**
+     * {@code errand}, a spell of a routine with its hands, ended at {@code now} as {@code status} reports it: one
+     * {@link Activity.Kind#HANDS} row, from the spell's start, stamped with the tasking it held when the spell began - the
+     * tick ends a spell (ErrandLedger.tick) before it observes the routine that has its hands next - its walk, what it
+     * moved and used up, where from and out to, and whether it paid in its detail. A spell begun before this state began -
+     * open across a reconnect, the ledger outliving the connection - writes no row: its start, its walk and its tasking
+     * are the last connection's, and the jump to where it rejoined. Its tick's.
+     */
+    void hands(ForceJournal journal, long now, ErrandLedger.Errand errand, SoldierStatus status) {
+        began = began == Long.MIN_VALUE ? now : began;
+        if (errand.since() < began - FIRST_TICK_MILLIS) {
+            return;
+        }
+        Map<String, Object> detail = new HashMap<>();
+        detail.put("walked", errand.walked());
+        detail.put("moved", errand.moved());
+        detail.put("changes", errand.changes());
+        detail.put("used", errand.used());
+        detail.put("from", List.of(errand.from().x(), errand.from().y(), errand.from().z()));
+        detail.put("farthest", List.of(errand.farthest().x(), errand.farthest().y(), errand.farthest().z()));
+        detail.put("out", errand.out());
+        detail.put("unpaid", errand.unpaid());
+        detail.put("transfer", errand.transfer());
+        String next = errand.next().toLowerCase(Locale.ROOT);
+        journal.record(new Activity(stamp(journal, now, handsUnder), Activity.Kind.HANDS, errand.routine().toLowerCase(Locale.ROOT), errand.since(),
+                errand.since(), Activity.EndedBy.CHANGE, next, false, status.report().getClass().getSimpleName(),
+                status.order().getClass().getSimpleName(), ErrandLedger.FREE.equals(errand.next()) ? "" : next, errand.at(), detail));
     }
 
     /**

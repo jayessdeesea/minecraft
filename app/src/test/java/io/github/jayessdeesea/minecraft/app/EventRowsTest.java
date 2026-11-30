@@ -1,14 +1,20 @@
 package io.github.jayessdeesea.minecraft.app;
 
+import io.github.jayessdeesea.minecraft.bot.Hands;
 import io.github.jayessdeesea.minecraft.command.Condition;
 import io.github.jayessdeesea.minecraft.command.Kit;
+import io.github.jayessdeesea.minecraft.command.Order;
 import io.github.jayessdeesea.minecraft.command.Position;
+import io.github.jayessdeesea.minecraft.command.Report;
+import io.github.jayessdeesea.minecraft.command.SoldierStatus;
+import io.github.jayessdeesea.minecraft.command.TimeOfDay;
 import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
 import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
 import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
+import io.github.jayessdeesea.minecraft.command.telemetry.RecordedEvents;
 import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
 import io.github.jayessdeesea.minecraft.command.telemetry.Status;
 import org.junit.jupiter.api.Test;
@@ -72,6 +78,30 @@ class EventRowsTest {
         assertEquals("under orders", row.values().get("activity").asText());
         assertEquals("ended", row.values().get("next").asText());
         assertEquals("{\"unit\":\"Alpha/2\"}", row.values().get("detail").asText());
+    }
+
+    /** A spell with the hands is a row of kind hands, one the spell: its walk, its pack and where it went its detail, as JSON the queries read. */
+    @Test
+    void aHandsSpellIsARowOfKindHands() {
+        RecordedEvents events = new RecordedEvents();
+        ForceJournal journal = new ForceJournal(events, () -> Optional.of(new TimeOfDay(6_000, true)));
+        SoldierState alice = new SoldierState("Alice", "Alpha");
+        SoldierStatus moving = new SoldierStatus("Alice", new Position(1.5, 64, -2.5), new Order.Idle(), new Report.Moving(), Optional.empty());
+        alice.observe(journal, at("2026-11-27T11:59:05.250Z"), moving, Optional.of(Hands.Routine.DEPOSITOR), List.of()); // the spell begins under this state
+        alice.hands(journal, at("2026-11-27T12:00:05.250Z"), new ErrandLedger.Errand("Alice", "DEPOSITOR", "FARMER", at("2026-11-27T11:59:05.250Z"),
+                new Position(0, 64, 0), new Position(30, 64, 40), new Position(1.5, 64, -2.5), 102.5, 64, Map.of("cobblestone", -64), Map.of(), true, false,
+                Optional.empty()), moving);
+        EventRows.Row row = EventRows.row(events.of(Activity.class).getFirst(), "field801");
+        assertEquals("activity", row.table());
+        assertEquals("hands", row.values().get("kind").asText());
+        assertEquals("depositor", row.values().get("activity").asText());
+        assertEquals("2026-11-27T11:59:05.250Z", row.values().get("started").asText());
+        assertEquals(60_000, row.values().get("held_ms").asLong(), "the spell's length");
+        assertEquals("change", row.values().get("ended_by").asText());
+        assertEquals("farmer", row.values().get("next").asText());
+        assertEquals("farmer", row.values().get("hands").asText());
+        assertEquals("{\"changes\":{\"cobblestone\":-64},\"farthest\":[30.0,64.0,40.0],\"from\":[0.0,64.0,0.0],\"moved\":64,\"out\":50.0,"
+                + "\"transfer\":true,\"unpaid\":false,\"used\":{},\"walked\":102.5}", row.values().get("detail").asText());
     }
 
     /** The wall clock stepped back during the span: its end before its start, recorded as it was - not clamped. */

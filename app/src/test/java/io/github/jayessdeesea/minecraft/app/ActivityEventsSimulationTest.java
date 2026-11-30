@@ -106,6 +106,7 @@ class ActivityEventsSimulationTest {
         Map<String, Long> still = stillSpansAreWellFormed(events);
         assertTrue(still.getOrDefault("under orders", 0L) > 0 && still.getOrDefault("at work", 0L) > 0,
                 "soldiers stood still under orders and at work, so the spans were checked: " + still);
+        handsSpellsAreOneWellFormedRowEach(events.recorded().of(Activity.class));
 
         assertEquals(0, events.unwritable(), "every event written as its line");
         List<String> log = Files.readAllLines(Path.of("target", "sim", scenario + ".log"));
@@ -116,6 +117,7 @@ class ActivityEventsSimulationTest {
         assertEquals(events.recorded().all().size(), log.stream().filter(l -> l.contains("[Event] {\"table\":")).count(),
                 "and each event of any kind");
         assertFalse(log.stream().anyMatch(l -> l.contains("[Register]") || l.contains("[Verify]")), "a tasking's life is events, not lines");
+        assertFalse(log.stream().anyMatch(l -> l.contains("[Errand]") || l.contains("[Productivity]")), "a spell with the hands is a row, not a line");
         Set<String> spanOrders = bySoldier.values().stream().flatMap(List::stream).map(a -> a.stamp().orderId()).filter(id -> !id.isEmpty())
                 .collect(Collectors.toSet());
         Set<String> taskings = events.recorded().of(OrderEvent.class).stream().filter(e -> e.event() == OrderEvent.Event.ISSUED
@@ -149,6 +151,31 @@ class ActivityEventsSimulationTest {
             }
         }
         return bySoldier.values().stream().flatMap(List::stream).collect(Collectors.groupingBy(Activity::activity, Collectors.counting()));
+    }
+
+    /**
+     * Each spell with the hands is one row, at its end: from the spell's start, ended by a change to what came next - the
+     * routine the next row is of, or free - its walk, its pack and whether it paid in its detail.
+     */
+    private static void handsSpellsAreOneWellFormedRowEach(List<Activity> all) {
+        Map<String, List<Activity>> bySoldier = all.stream().filter(a -> a.kind() == Activity.Kind.HANDS).collect(Collectors.groupingBy(a -> a.stamp().unit()));
+        assertFalse(bySoldier.isEmpty(), "the squad's routines' spells, a row each");
+        for (List<Activity> spells : bySoldier.values()) {
+            for (int i = 0; i < spells.size(); i++) {
+                Activity spell = spells.get(i);
+                assertEquals(spell.started(), spell.from(), "one row a spell, from its start: " + spell);
+                assertTrue(spell.from() <= spell.stamp().ts(), spell.toString());
+                assertEquals(Activity.EndedBy.CHANGE, spell.endedBy(), spell.toString());
+                assertFalse(spell.activity().isEmpty() || spell.next().isEmpty(), spell.toString());
+                assertEquals(ErrandLedger.FREE.equals(spell.next()) ? "" : spell.next(), spell.hands(), "the routine its hands went to: " + spell);
+                assertEquals(Set.of("walked", "moved", "changes", "used", "from", "farthest", "out", "unpaid", "transfer"), spell.detail().keySet());
+                assertEquals(ErrandLedger.unpaid(((Number) spell.detail().get("walked")).doubleValue(), ((Number) spell.detail().get("moved")).intValue()),
+                        spell.detail().get("unpaid"), spell.toString());
+                if (i > 0 && !ErrandLedger.FREE.equals(spells.get(i - 1).next())) {
+                    assertEquals(spells.get(i - 1).next(), spell.activity(), "the spell after is of the routine the one before went to: " + spell);
+                }
+            }
+        }
     }
 
     /**

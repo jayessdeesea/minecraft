@@ -15,11 +15,11 @@ import java.util.TreeMap;
  * What each errand yields against the walk it took (operator, 2026-11-21: this is killing productivity - alerts when a
  * worker isn't meeting expectations, and why: the table not close enough, the ground to be bettered; Ned shouldn't
  * suffer in silence). Each spell a routine holds a soldier's hands for - bake, deposit, draw, harvest, hand-off, craft -
- * is accounted: the blocks walked, the seconds, and the items it moved (the inventory's change, the more of in and out). A
- * spell that walked {@link #FAR_BLOCKS} or more for {@link #LITTLE_ITEMS} or fewer is said as a {@code [Productivity]}
- * line: who, which routine, from where, to where farthest, what it moved - the farthest point being the place it walked
- * to, so the line says what moving that place nearer would save. Every {@link #SUMMARY_MILLIS} the totals by routine.
- * Pure: positions, routines, inventories and the clock handed in, lines back.
+ * is accounted: the blocks walked, and the items it moved (the inventory's change, the more of in and out) and used up.
+ * Each spell, as it ends, is an {@link Errand} back - the soldier's {@code hands} row of the telemetry
+ * (SoldierState.hands): who, which routine, from where, to where farthest, what it moved, and whether it paid
+ * ({@link #unpaid}) - the farthest point being the place it walked to, so the row says what moving that place nearer
+ * would save. Pure: positions, routines, inventories and the clock handed in, the spells ended back.
  */
 final class ErrandLedger {
 
@@ -27,8 +27,31 @@ final class ErrandLedger {
     static final double FAR_BLOCKS = 40;
     /** ...for this many items moved or fewer is a trip that didn't pay. */
     static final int LITTLE_ITEMS = 3;
-    /** How often the totals by routine are said. */
-    static final long SUMMARY_MILLIS = 10 * 60_000;
+
+    /**
+     * A spell of {@code routine} with {@code soldier}'s hands, ended as they went to {@code next} ({@link #FREE} with none):
+     * begun at {@code since} at {@code from}, out to {@code farthest}, ended at {@code at}; the blocks {@code walked}, the
+     * items {@code moved}, the pack's {@code changes} by item, what it {@code used} up by item - none for a
+     * {@code transfer}, which only moves them - whether it was {@code unpaid}, and the {@code loop} it closed, if it did.
+     */
+    record Errand(String soldier, String routine, String next, long since, Position from, Position farthest, Position at, double walked,
+                  int moved, Map<String, Integer> changes, Map<String, Integer> used, boolean transfer, boolean unpaid, Optional<String> loop) {
+
+        Errand {
+            changes = Map.copyOf(changes);
+            used = Map.copyOf(used);
+        }
+
+        /** How far out, across the ground, its farthest point was from where it began. */
+        double out() {
+            return distance(farthest, from);
+        }
+    }
+
+    /** A spell that walked {@code walked} blocks for {@code moved} items didn't pay: {@link #FAR_BLOCKS} or more for {@link #LITTLE_ITEMS} or fewer. */
+    static boolean unpaid(double walked, int moved) {
+        return walked >= FAR_BLOCKS && moved <= LITTLE_ITEMS;
+    }
 
     /** A spell under way: its routine, where it began, the walk so far, its farthest point, and what was carried at its start. */
     private static final class Spell {
@@ -50,7 +73,7 @@ final class ErrandLedger {
         }
     }
 
-    /** A routine's totals since the last summary. */
+    /** A routine's totals over the day. */
     private static final class Totals {
         int spells;
         int unpaid;
@@ -80,17 +103,13 @@ final class ErrandLedger {
      * every soldier gone to rejoin, as burnt - wood 181 logs a day.
      */
     private final Map<String, Integer> consumed = new java.util.TreeMap<>();
-    /** What was used up since the last summary, by "routine item": where the burn goes (field642: 152 logs a day, whose?). */
-    private final Map<String, Integer> usedBy = new java.util.TreeMap<>();
     /** The routines that move items between holders, not use them. */
     static final Set<String> TRANSFERS = Set.of("DEPOSITOR", "HANDOVER", "SUPPLY_RUN", "SCAVENGER");
-    private final Map<String, Totals> totals = new TreeMap<>();
     /** The day's totals by routine, for dawn's review. */
     private final Map<String, Totals> day = new TreeMap<>();
     /** The day's unpaid trips by soldier and routine, and the farthest point each walked to - the place it paid for. */
     private final Map<String, Integer> dayUnpaid = new TreeMap<>();
     private final Map<String, String> dayWhere = new HashMap<>();
-    private long saidAt = Long.MIN_VALUE;
     /**
      * Each soldier's rations as last seen with its hands free: a soldier eats between routines, so its rations falling
      * then is food used up - live (field644-645), counting only routines' spells, the burn read 2 rations a day.
@@ -123,10 +142,10 @@ final class ErrandLedger {
 
     /**
      * {@code soldier} at {@code at} and {@code now}, its hands {@code routine}'s or free, carrying {@code carried} - item
-     * name to count. Lines back: a spell that didn't pay, as it ends; the totals, when due.
+     * name to count. Back, the spell that ends at it, if one does.
      */
-    synchronized List<String> tick(String soldier, Optional<?> routine, Position at, Map<String, Integer> carried, long now) {
-        List<String> lines = new ArrayList<>();
+    synchronized List<Errand> tick(String soldier, Optional<?> routine, Position at, Map<String, Integer> carried, long now) {
+        List<Errand> ended = List.of();
         String now_ = routine.map(Object::toString).orElse(null);
         account(soldier, now_ == null ? FREE : now_, carried, now);
         Spell spell = spells.get(soldier);
@@ -140,48 +159,37 @@ final class ErrandLedger {
         if (spell != null && !spell.routine.equals(now_)) {
             spells.remove(soldier);
             int moved = moved(spell.carried, carried);
-            if (!TRANSFERS.contains(spell.routine)) {
-                spell.carried.forEach((item, before) -> {
-                    int fewer = before - carried.getOrDefault(item, 0);
-                    if (fewer > 0) {
-                        consumed.merge(item, fewer, Integer::sum);
-                        usedBy.merge(spell.routine + " " + item, fewer, Integer::sum);
-                    }
-                });
-            }
-            Totals t = totals.computeIfAbsent(spell.routine, r -> new Totals());
+            boolean transfer = TRANSFERS.contains(spell.routine), unpaid = unpaid(spell.walked, moved);
+            Map<String, Integer> used = transfer ? Map.of() : used(spell.carried, carried);
+            used.forEach((item, fewer) -> consumed.merge(item, fewer, Integer::sum));
             Totals d = day.computeIfAbsent(spell.routine, r -> new Totals());
-            for (Totals x : List.of(t, d)) {
-                x.spells++;
-                x.walked += spell.walked;
-                x.moved += moved;
-            }
+            d.spells++;
+            d.walked += spell.walked;
+            d.moved += moved;
             if (moved > LITTLE_ITEMS) {
                 unpaidRunning.remove(soldier);
             }
-            if (spell.walked >= FAR_BLOCKS && moved <= LITTLE_ITEMS) {
+            Optional<String> loop = Optional.empty();
+            if (unpaid) {
                 // Trip after trip for nothing is a loop, and said as one, once: two rules sending it back and forth.
                 if (unpaidRunning.merge(soldier, 1, Integer::sum) == LOOP_TRIPS) {
                     loops++;
-                    lines.add(String.format(Locale.ROOT, "loop: %s has walked %d trips running for nothing, the last its %s out to %s", soldier,
+                    loop = Optional.of(String.format(Locale.ROOT, "loop: %s has walked %d trips running for nothing, the last its %s out to %s", soldier,
                             LOOP_TRIPS, spell.routine, at(spell.farthest)));
                 }
-                t.unpaid++;
                 d.unpaid++;
                 String who = soldier + "'s " + spell.routine;
                 dayUnpaid.merge(who, 1, Integer::sum);
                 dayWhere.put(who, at(spell.farthest) + ", " + Math.round(distance(spell.farthest, spell.from)) + " out");
-                lines.add(String.format(Locale.ROOT, "%s's %s: %.0f blocks walked in %.0f s for %d item(s) moved%s - from %s, farthest %s, %.0f blocks out",
-                        soldier, spell.routine, spell.walked, (now - spell.since) / 1000.0, moved, changes(spell.carried, carried),
-                        at(spell.from), at(spell.farthest), distance(spell.farthest, spell.from)));
             }
+            ended = List.of(new Errand(soldier, spell.routine, now_ == null ? FREE : now_, spell.since, spell.from, spell.farthest, at, spell.walked,
+                    moved, changes(spell.carried, carried), used, transfer, unpaid, loop));
         }
         if (now_ == null) {
             int food = carried.getOrDefault("food", 0);
             Integer was = freeFood.put(soldier, food);
             if (was != null && was > food) {
                 consumed.merge("food", was - food, Integer::sum);
-                usedBy.merge("EATING food", was - food, Integer::sum);
             }
         } else {
             freeFood.remove(soldier);
@@ -189,21 +197,19 @@ final class ErrandLedger {
         if (now_ != null && !spells.containsKey(soldier)) {
             spells.put(soldier, new Spell(now_, at, now, Map.copyOf(carried)));
         }
-        if (saidAt == Long.MIN_VALUE) {
-            saidAt = now;
-        } else if (now - saidAt >= SUMMARY_MILLIS && !totals.isEmpty()) {
-            saidAt = now;
-            StringBuilder line = new StringBuilder("errands in the last " + SUMMARY_MILLIS / 60_000 + " min, by routine:");
-            totals.forEach((r, t) -> line.append(String.format(Locale.ROOT, " %s %d spells, %.0f blocks and %.1f items a spell, %d unpaid;",
-                    r, t.spells, t.walked / t.spells, (double) t.moved / t.spells, t.unpaid)));
-            totals.clear();
-            if (!usedBy.isEmpty()) {
-                line.append(" used up: ").append(usedBy);
-                usedBy.clear();
+        return ended;
+    }
+
+    /** What a spell that began carrying {@code before} and ended carrying {@code after} used up: each item it had fewer of, by how many. */
+    private static Map<String, Integer> used(Map<String, Integer> before, Map<String, Integer> after) {
+        Map<String, Integer> used = new TreeMap<>();
+        before.forEach((item, was) -> {
+            int fewer = was - after.getOrDefault(item, 0);
+            if (fewer > 0) {
+                used.put(item, fewer);
             }
-            lines.add(line.toString());
-        }
-        return lines;
+        });
+        return used;
     }
 
     /** The change in {@code soldier}'s pack since its last tick, put to the routine whose its hands were then, and the time. */
@@ -325,17 +331,18 @@ final class ErrandLedger {
         return Math.max(in, out);
     }
 
-    private static String changes(Map<String, Integer> before, Map<String, Integer> after) {
+    /** The pack's change between {@code before} and {@code after}: each item there's more or fewer of, by how many, fewer negative. */
+    private static Map<String, Integer> changes(Map<String, Integer> before, Map<String, Integer> after) {
         Map<String, Integer> all = new TreeMap<>(before);
         after.forEach((k, v) -> all.merge(k, 0, Integer::sum));
-        StringBuilder s = new StringBuilder();
+        Map<String, Integer> changes = new TreeMap<>();
         all.keySet().forEach(k -> {
             int d = after.getOrDefault(k, 0) - before.getOrDefault(k, 0);
             if (d != 0) {
-                s.append(s.isEmpty() ? " (" : ", ").append(d > 0 ? "+" : "").append(d).append(' ').append(k);
+                changes.put(k, d);
             }
         });
-        return s.isEmpty() ? "" : s.append(')').toString();
+        return changes;
     }
 
     private static double distance(Position a, Position b) {

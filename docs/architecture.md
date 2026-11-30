@@ -209,6 +209,12 @@ force reads the store to decide. A fact that is an event is not a log line.
   (`command.TaskRegister`'s changes), is taken off with a detachment stood down, and is interrupted when a fight or a
   recovery takes the soldier off it. An order
   given over the radio is still said there; what the order does after is a row, not a line of the log.
+- **A routine's spell with the hands is `hands`, an `activity` row at its end** (`app.ErrandLedger`, stamped by
+  `app.SoldierState` under the tasking held when the spell began): the blocks walked, the items moved and used up -
+  a transfer's (a deposit, a hand-over, a draw, a scavenge) used up nothing - where from, the farthest it went, and
+  whether it paid: 40 blocks or more walked for 3 items or fewer didn't (`ErrandLedger.unpaid`). Four that didn't, none
+  between moving more than 3 items, are a loop, `[Outcome] loop ... SHORT` in the log. A spell open across a
+  reconnect - the ledger outlives the connection, the soldier's state doesn't - or still open at shutdown has no row.
 - **What befalls a unit is `incident`** (`command.telemetry.Incident`): a death with the server's cause, its killer
   and the flight recorder's last seconds - the span of activity open then closed at it, `ended_by = 'death'`; a contact
   begun, changed or over, or a hurt with nothing in contact, with its hostiles, the soldier's kit and the rule that

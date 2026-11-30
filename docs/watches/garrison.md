@@ -53,8 +53,9 @@ build running is the one last deployed. A pass that finds the last one's work br
      opened and nobody on it; and one **mangled or unclear** - cut short, over-long, naming a place or a thing that
      isn't there, or reading differently at the echelon below. A dropped decision can be silent but for what the squads
      do: squads standing where the hour's order wouldn't put them are an order to follow down.
-   - **Transit against work.** `[Productivity]` says, for each spell of a routine, the blocks walked and the items moved,
-     and `[Errand]` sums them by routine every ten minutes. A routine walking more than it works - tens of blocks an
+   - **Transit against work.** `telemetry.sh errands hours=<n>` sums each routine's spells with the hands - the blocks
+     walked and the items moved and used up - and `unpaid hours=<n>` names who walked far for little, from where and
+     out to where (`app.ErrandLedger`). A routine walking more than it works - tens of blocks an
      item, spells that move nothing - is dug into like a stall, whatever its mission's count is doing: the walking is
      where the time went. The questions, each answered by an eval and not a guess (`PavingRateIT` is the pattern: the
      same job, the squad set up two ways, minutes and blocks-an-item for each): is it the pack (what it carries that

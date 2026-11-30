@@ -267,6 +267,66 @@ class SoldierStateTest {
         assertEquals("entity.minecraft.zombie", events.of(Incident.class).getFirst().note().cause());
     }
 
+    /**
+     * A spell with the hands is one row at its end: the routine, from its start, what came next, its walk and pack in its
+     * detail - stamped with the tasking held when the spell began, not one taken off or given since.
+     */
+    @Test
+    void aHandsSpellIsOneRowAtItsEndUnderTheTaskingItBeganUnder() {
+        state.tasked = Optional.of(MINE);
+        state.observe(journal, 0, MINING, MINER, NONE);
+        state.tasked = Optional.empty();
+        state.observe(journal, 10_000, MOVING, MINER, NONE);
+        ErrandLedger.Errand mined = new ErrandLedger.Errand("Alice", "MINER", ErrandLedger.FREE, 0, new Position(0, 64, 0), new Position(30, 64, 40), AT,
+                102.5, 2, Map.of("cobblestone", 2), Map.of("torch", 1), false, true, Optional.empty());
+        state.hands(journal, 20_000, mined, MOVING); // the tick ends the spell, then observes the hands free
+        state.observe(journal, 20_000, MOVING, FREE, NONE);
+        List<Activity> hands = spans().stream().filter(a -> a.kind() == Activity.Kind.HANDS).toList();
+        assertEquals(1, hands.size(), hands.toString());
+        Activity row = hands.getFirst();
+        assertEquals(new Stamp(20_000, -1, 6_000, Echelon.SOLDIER, "Alice", "Alpha", "S-7"), row.stamp(), "under the tasking it began under");
+        assertEquals("miner", row.activity());
+        assertEquals(0, row.started());
+        assertEquals(0, row.from(), "one row the spell: from its start");
+        assertEquals(Activity.EndedBy.CHANGE, row.endedBy());
+        assertEquals("free", row.next());
+        assertFalse(row.returned());
+        assertEquals("", row.hands(), "free at its end");
+        assertEquals("Moving", row.report());
+        assertEquals("Idle", row.orderKind());
+        assertEquals(AT, row.at());
+        assertEquals(Map.of("walked", 102.5, "moved", 2, "changes", Map.of("cobblestone", 2), "used", Map.of("torch", 1), "from", List.of(0.0, 64.0, 0.0),
+                "farthest", List.of(30.0, 64.0, 40.0), "out", 50.0, "unpaid", true, "transfer", false), row.detail());
+
+        state.observe(journal, 21_000, MOVING, Optional.of(Hands.Routine.DEPOSITOR), NONE);
+        state.tasked = Optional.of(MINE);
+        state.hands(journal, 30_000, new ErrandLedger.Errand("Alice", "DEPOSITOR", "MINER", 21_000, AT, AT, AT, 0, 64, Map.of("cobblestone", -64), Map.of(),
+                true, false, Optional.empty()), MINING);
+        Activity put = spans().getLast();
+        assertEquals("", put.stamp().orderId(), "begun under no tasking: given one since is the next spell's");
+        assertEquals("miner", put.next());
+        assertEquals("miner", put.hands(), "the routine its hands went to");
+    }
+
+    /**
+     * A spell open across a reconnect is the last connection's - the ledger outlives it and ends the spell on the new state's
+     * first tick, begun before the outage, its walk the jump to the rejoin - and writes no row, nor does one merged with the
+     * same routine again; one the ledger began on the state's first tick, read just before the state was, does.
+     */
+    @Test
+    void aSpellBegunBeforeThisStateBeganWritesNoRow() {
+        state.hands(journal, 90_000, new ErrandLedger.Errand("Alice", "MINER", ErrandLedger.FREE, 5_000, AT, AT, AT, 300, 0, Map.of(), Map.of(),
+                false, true, Optional.empty()), MOVING); // ended before the new state's first reading
+        state.observe(journal, 90_000, MOVING, MINER, NONE);
+        state.hands(journal, 150_000, new ErrandLedger.Errand("Alice", "MINER", ErrandLedger.FREE, 10_000, AT, AT, AT, 300, 0, Map.of(), Map.of(),
+                false, true, Optional.empty()), MOVING); // the same routine before and after the outage: one spell to the ledger
+        assertEquals(List.of(), spans().stream().filter(a -> a.kind() == Activity.Kind.HANDS).toList(), "neither spell is this state's");
+        state.hands(journal, 160_000, new ErrandLedger.Errand("Alice", "DEPOSITOR", ErrandLedger.FREE, 89_990, AT, AT, AT, 3, 64, Map.of(), Map.of(),
+                true, false, Optional.empty()), MOVING);
+        assertEquals(List.of(89_990L), spans().stream().filter(a -> a.kind() == Activity.Kind.HANDS).map(Activity::started).toList(),
+                "begun on its first tick: its own");
+    }
+
     /** A blow heard is damage at where the soldier stands: what it dealt and the health before; a heal or the first reading none. */
     @Test
     void aHealthDropIsDamage() {

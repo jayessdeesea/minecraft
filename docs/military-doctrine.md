@@ -2083,8 +2083,10 @@ class's stock - Class I the rations every soldier carries and the stockpile hold
 logs - over its day's burn. Upkeep is measured, not guessed: what's used up, not the stock's falls (a
 load put in a chest the count misses isn't burnt). The errand ledger (`app.ErrandLedger`) counts what a
 working routine's spell ends with fewer of - crafted, built, planted; a deposit, hand-over or draw only
-moves it - and rations eaten with hands free; its 10-minute `[Errand]` line says what was used up, by
-routine and item. A day's upkeep is what was used up in the last three in-game days over the time they
+moves it - and rations eaten with hands free; that count, `ErrandLedger.consumed`, is what the burn reads,
+and it counts them all. The telemetry has them in parts: each spell's `hands` row says what that spell used up, by
+item - food eaten in a RATIONS spell is that row's `used` - and `telemetry.sh errands` sums them by routine; every
+meal eaten is an `act` of kind `eat` (`soldier-acts`), hands free or not. A day's upkeep is what was used up in the last three in-game days over the time they
 span, at least one; it's kept across restarts (`burn.json` in the state directory). Its levels follow: the safety level two days of upkeep; the reorder point that and what
 burns while more is made (a day, first figures, for wheat and for wood); the stockage objective that
 and a day of the work committed - for Class IV, the logs the keep's estimate draws a day (below). At the

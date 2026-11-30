@@ -4,7 +4,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.jayessdeesea.minecraft.command.Condition;
 import io.github.jayessdeesea.minecraft.command.Kit;
+import io.github.jayessdeesea.minecraft.command.Order;
 import io.github.jayessdeesea.minecraft.command.Position;
+import io.github.jayessdeesea.minecraft.command.Report;
+import io.github.jayessdeesea.minecraft.command.SoldierStatus;
 import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
@@ -618,6 +621,56 @@ class TelemetryLiveIT {
         }
         assertEquals(List.of(-2_000L, 60_000L), query("SELECT held_ms FROM force.activity WHERE run = {run:String} ORDER BY held_ms", Map.of("run", run))
                 .stream().map(r -> r.get("held_ms").asLong()).toList());
+    }
+
+    /** {@code routine}'s spell with the hands since {@code since}, from (0, 64, 0) out to (30, 64, 40): {@code walked} for {@code moved}, {@code used} used up. */
+    private static ErrandLedger.Errand errand(String routine, long since, double walked, int moved, Map<String, Integer> used) {
+        return new ErrandLedger.Errand("Kate", routine, ErrandLedger.FREE, since, new Position(0, 64, 0), new Position(30, 64, 40), new Position(1.5, 64, -2.5),
+                walked, moved, Map.of("cobblestone", -moved), used, false, ErrandLedger.unpaid(walked, moved), Optional.empty());
+    }
+
+    /** Spells with the hands go in as rows of kind hands; errands sums them by routine, what was used up a map, and unpaid names the one that didn't pay. */
+    @Test
+    void handsSpellsGoInAndErrandsAndUnpaidReadThem() throws Exception {
+        String run = "it-" + UUID.randomUUID();
+        String kate = "Kate-" + run, routine = "ERRAND-" + run;
+        long now = System.currentTimeMillis();
+        SoldierStatus moving = new SoldierStatus(kate, new Position(1.5, 64, -2.5), new Order.Idle(), new Report.Moving(), Optional.empty());
+        try (ClickHouseSink sink = sink(run, 7)) {
+            SoldierState state = new SoldierState(kate, "Alpha");
+            ForceJournal journal = new ForceJournal(sink, Optional::empty);
+            state.observe(journal, now - 90_000, moving, Optional.empty(), List.of()); // the spells begin under this state
+            state.hands(journal, now - 60_000, errand(routine, now - 90_000, 50, 1, Map.of("bread", 1)), moving);
+            state.hands(journal, now, errand(routine, now - 30_000, 30, 79, Map.of("bread", 2, "log", 3)), moving);
+            assertInstanceOf(StoreHealth.Landed.class, sink.flush());
+            assertEquals(0, sink.lost());
+        }
+        List<JsonNode> back = query("SELECT * FROM force.activity WHERE run = {run:String} ORDER BY ts", Map.of("run", run));
+        assertEquals(List.of("hands", "hands"), back.stream().map(r -> r.get("kind").asText()).toList(), back.toString());
+        assertEquals(30_000, back.getFirst().get("held_ms").asInt(), "the spell's length");
+
+        Path queries = Path.of("..", "tools", "ops", "telemetry");
+        List<JsonNode> errands = query(Files.readString(queries.resolve("errands.sql")), Map.of("hours", "1")).stream()
+                .filter(e -> e.get("routine").asText().equals(routine.toLowerCase(java.util.Locale.ROOT))).toList();
+        assertEquals(1, errands.size(), errands.toString());
+        JsonNode e = errands.getFirst();
+        assertEquals(2, e.get("spells").asInt());
+        assertEquals(40, e.get("blocks_a_spell").asInt());
+        assertEquals(40.0, e.get("items_a_spell").asDouble());
+        assertEquals(1, e.get("unpaid").asInt());
+        assertEquals(1.0, e.get("blocks_an_item").asDouble(), "80 blocks for 80 items");
+        assertEquals(List.of("bread 3", "log 3"), e.get("used").properties().stream().map(i -> i.getKey() + " " + i.getValue().asInt()).toList(),
+                "used up, summed by item: " + e);
+
+        List<JsonNode> unpaid = query(Files.readString(queries.resolve("unpaid.sql")), Map.of("hours", "1")).stream()
+                .filter(u -> u.get("unit").asText().equals(kate)).toList();
+        assertEquals(1, unpaid.size(), unpaid.toString());
+        JsonNode u = unpaid.getFirst();
+        assertEquals(1, u.get("trips").asInt());
+        assertEquals(50, u.get("blocks_a_trip").asInt());
+        assertEquals("[0,64,0]", u.get("last_from").asText());
+        assertEquals("[30,64,40]", u.get("last_farthest").asText());
+        assertEquals(50, u.get("last_out").asInt());
     }
 
     /** A change of retention is the table's metadata only: no mutation, and the parts written before stand as they were. */

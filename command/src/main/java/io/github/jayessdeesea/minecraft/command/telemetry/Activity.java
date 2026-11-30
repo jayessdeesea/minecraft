@@ -6,8 +6,10 @@ import java.util.Map;
 
 /**
  * A span of one unit's activity, emitted closed: from {@code from} to the stamp's time. A spell of one activity is
- * its spans grouped by unit and {@code started}; a span ends at a change of activity, at least once a minute while
- * the activity holds, and at death - so a spell still going is rows already.
+ * its spans grouped by unit and {@code started}; a span of a task or of standing still ends at a change of activity,
+ * at least once a minute while the activity holds, and - a task's - at death, so a spell still going is rows already.
+ * A spell with the hands is one row, at its end ({@link Kind#HANDS}): from its start, ended by the change to what took
+ * the hands next, or {@code free}.
  *
  * <p>What a span ends on - its report, the routine holding the hands, where the unit stands - is as it was at its
  * end.
@@ -22,7 +24,7 @@ import java.util.Map;
  * @param report    the kind of report the unit gave at the span's end
  * @param orderKind the kind of order it was under at the span's end
  * @param hands     the routine holding its hands at the span's end; empty while free
- * @param detail    the rest, scalars and lists by name
+ * @param detail    the rest, by name: scalars, lists and maps
  */
 public record Activity(Stamp stamp, Kind kind, String activity, long started, long from, EndedBy endedBy, String next,
                        boolean returned, String report, String orderKind, String hands, Position at,

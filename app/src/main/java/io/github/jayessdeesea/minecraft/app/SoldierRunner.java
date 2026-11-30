@@ -6749,7 +6749,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             Optional<Hands.Routine> hands = Hands.tick(turns);
             placementAudit.routine(name, hands); gateHabits.computeIfAbsent(name, n -> new io.github.jayessdeesea.minecraft.bot.GateHabit(n, session, gatesUsed, clockwork::millis)).tick(status.position(), world, activeSoldiers.entrySet().stream().filter(e -> !e.getKey().equals(name)).map(e -> e.getValue().status().position()).toList()); // gates opened on the way, shut behind
             afterActionReview.errands.contact(name, threatened, clockwork.millis()).tick(name, hands, status.position(), state.carried = ErrandLedger.carried(inventory), clockwork.millis())
-                    .forEach(line -> { if (line.startsWith("loop")) LOG.warn("[Outcome] {} - SHORT", line); else LOG.info(line.startsWith("errands") ? "[Errand] {}" : "[Productivity] {}", line); }); // a trip's yield against its walk
+                    .forEach(e -> { state.hands(chainOfCommand.journal(), clockwork.millis(), e, status); e.loop().ifPresent(l -> LOG.warn("[Outcome] {} - SHORT", l)); }); // a spell's row
             if (flattenWorks.holds(name)) {
                 keepState.saplingsCarried.put(name, inventory.count(ItemClass.SAPLING));
                 clearer.drainTimes().forEach(t -> flattenWorks.forSoldier(name).pace.merge(name, t, LevelPace.Tally::plus));
