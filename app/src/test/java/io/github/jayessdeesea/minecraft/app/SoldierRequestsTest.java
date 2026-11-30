@@ -36,13 +36,6 @@ class SoldierRequestsTest {
         return ledger.review(10_000).stream().filter(l -> l.startsWith("  squad leader:")).findFirst().orElse("none");
     }
 
-    /**
-     * Not fixed yet: an order that changes while the same CANTCO stands is taken for its answer, and the CANTCO raised
-     * again with a fresh deadline - "answered in 1 s" at each move, and no alarm at 60 s from the first raise. Flipped
-     * by commit 3 of backlog/cantco-register.md (R-answer); delete with it.
-     */
-    private static final boolean ANSWERED_WHILE_IT_STANDS_KNOWN = true;
-
     /** An order changed while the same CANTCO stands answers nothing: raised once, still open, its alarm at 60 s. */
     @Test
     void anOrderChangedWhileTheSameCantcoStandsAnswersNothing() {
@@ -50,19 +43,10 @@ class SoldierRequestsTest {
         sitrep(FAR_B, CANTCO, 1_000);
         sitrep(A, CANTCO, 2_000);
 
-        boolean open = ledger.isOpen("soldier:Ivy");
-        int alarms = ledger.alarms(61_000).size();
-        String review = squadLeaderLine();
-        KnownFailure.check("requests/answered-while-it-stands", open && alarms == 1 && review.startsWith("  squad leader: 0 answered"),
-                ANSWERED_WHILE_IT_STANDS_KNOWN, "open " + open + ", " + alarms + " alarm(s) at 61 s, " + review.trim());
+        assertTrue(ledger.isOpen("soldier:Ivy"));
+        assertEquals(1, ledger.alarms(61_000).size());
+        assertEquals("  squad leader: 0 answered, 0 settled by themselves, 1 alarms, 1 open", squadLeaderLine());
     }
-
-    /**
-     * Not fixed yet: the order held is the last one the CANTCO stood under, not the one at the raise - so a CANTCO raised
-     * under A and cleared under far B settles by itself (after a spurious answer in 1 s at the move). Flipped by commit 3
-     * of backlog/cantco-register.md (R-answer); delete with it.
-     */
-    private static final boolean HELD_ORDER_IS_THE_LAST_KNOWN = true;
 
     /** The order held is the one at the raise: cleared under another, far off, the CANTCO was answered - once, in 5 s. */
     @Test
@@ -71,10 +55,8 @@ class SoldierRequestsTest {
         sitrep(FAR_B, CANTCO, 1_000);
         sitrep(FAR_B, new Report.Idle(), 5_000);
 
-        String review = squadLeaderLine();
-        KnownFailure.check("requests/held-order-is-the-raise", review.equals(
-                "  squad leader: 1 answered (median 5 s, longest 5 s), 0 settled by themselves, 0 alarms, 0 open"),
-                HELD_ORDER_IS_THE_LAST_KNOWN, review.trim());
+        assertEquals("  squad leader: 1 answered (median 5 s, longest 5 s), 0 settled by themselves, 0 alarms, 0 open",
+                squadLeaderLine());
     }
 
     @Test

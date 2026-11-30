@@ -30,19 +30,17 @@ CANTCOs each on one reason ("no floor under step 22 ... not floored: 24 blocks p
 - Live: `tools/ops/soldier.sh <name>` shows no CANTCO reason filed against two tasks.
 
 ## Notes
-The design, its rows and commit sequence: "Design" below (2026-11-26); its decisions are taken, above. Commits 0, 1
-and 3 touch only `command`, `bot` and tests; 2 and 4 edit `SoldierRunner` (the dead-well test, the stairs report line,
-`register()`'s relief loop) and are sequenced after the parallel-flattens work there lands. `SoldierRunner` net zero.
+The design, its rows and commit sequence: "Design" below (2026-11-26); its decisions are taken, above. 2 and 4 edit
+`SoldierRunner` (the dead-well test, the stairs report line, `register()`'s relief loop). `SoldierRunner` no larger.
 
-Commit 0's rows are on main: `TaskRegisterTest` rows 4-6 (they hold before and after); `SoldierRequestsTest` (4d, its
-first row known, `ANSWERED_WHILE_IT_STANDS_KNOWN`, for commit 3); `MinerTest`'s hollow rows on `Stopped` and its `why`
-(commit 2 adds the kind); and `MineSimulationTest.aStairStoppedOverAHollowItCantFloorWaitsAtTheHeadAndSaysSo`, 50 sim
-minutes, the cutter waiting at the head already, its squad's CANTCO to the platoon leader known for commit 2
-(`HOLLOW_SQUAD_CANTCO_KNOWN`) and its `[Retry]` for commit 4 (`HOLLOW_RETRY_KNOWN`). Rows 1-3 of 4a, today-wrong, come
-with commit 1. Commit 1 (4a, R-own) is on main: `TaskRegister` holds a member's CANTCO with the task it was raised on,
-rows 1-3 pass, and a tasking carrying another's CANTCO is judged by the world (stalled if what's left doesn't
-fall). The sim can't show the misfiling half: it has no camp, so no `PoliceCall` hands a cutter a dig - rows 1-3 pin
-it.
+On main: commit 0's rows - `TaskRegisterTest` rows 4-6, `MinerTest`'s hollow rows on `Stopped` and its `why` (commit 2
+adds the kind), and `MineSimulationTest.aStairStoppedOverAHollowItCantFloorWaitsAtTheHeadAndSaysSo`, 50 sim minutes, the
+cutter waiting at the head already, its squad's CANTCO to the platoon leader known for commit 2
+(`HOLLOW_SQUAD_CANTCO_KNOWN`) and its `[Retry]` (`HOLLOW_RETRY_KNOWN`), retired with 4b (decision 11). Commit 1 (4a,
+R-own): `TaskRegister` holds a member's CANTCO with the task it was raised on, and a tasking carrying another's CANTCO
+is judged by the world. Commit 3 (4d, R-answer): an order changed while the same CANTCO stands answers nothing
+(`SoldierRequestsTest`). The sim can't show the misfiling half: it has no camp, so no `PoliceCall` hands a cutter a dig
+- `TaskRegisterTest` rows 1-3 pin it.
 
 Commit 2 is redesigned for decision 1 (designer, 2026-11-29): 2a, 2b, 2c and 2d under "Commit 2, redesigned" below, which
 replaces the design's commit 2 wherever they differ.
@@ -73,6 +71,13 @@ Decided (operator, 2026-11-28):
     left) and `[Retry]` at the fourth running and each doubling; no log line (operator, 2026-11-29).
 13. A relief on a task its gate doesn't hold (a recovery stair named "dig the camp's ground", "lay the farm's ground")
     writes its row; no `taken_off` follows (operator, 2026-11-29).
+14. A run of reliefs ends with its work: done by anyone, the squad's measure reaching 0 (`TaskRegister.work(task)`), so
+    the same task name on new ground starts a new run (operator, 2026-11-30). The operator took "or the squad given
+    another order" too, on condition a squad's order changes much less often than the 5-minute bar; measured over 16 h of the
+    store (2026-11-29/30) it doesn't - Alpha's median gap 1.7 min, Delta's 4.3, over half of every squad's under 5 - so
+    the order is not part of it: `update` takes no `under`, and `work(task)` is the count of 0 edges alone.
+15. On a task its gate doesn't hold, the `relieved` row repeats each time the bar runs out - 0, 5, 15, 35 minutes, the
+    fourth a `[Retry]`, then every 40 - the only trace of a soldier the squad can't take off (operator, 2026-11-30).
 
 ### Design: a cut that stops, and a CANTCO that is its own work's
 
@@ -371,3 +376,23 @@ that works, squadmates working a shared list, and a first-cycle CANTCO keep the 
   the farm's ground"; `SquadState.relieved` is unsalted, so soldiers relieved on one cycle come back in step, against
   rung 1; any relief off "dig the keep" sends a soldier to work that changes the farm next door
   (`FarmMissionSimulationTest.aTreeFarmBuiltBesideAFarmLeavesTheFarmAsItWas` under the held build) - a tracer's.
+
+### 4b's run of reliefs
+
+Designer run, 2026-11-30, after 4b's second review: a run keyed `who|task` outlived its work - Ivy relieved of the
+camp's dig, Kate digs it to 0, Ivy's first stall on the next ring counted her second.
+
+- `TaskRegister` keeps, by task, how many times its measure has gone into 0 (on the edge, not each cycle at 0; an
+  absent measure is no end); `work(task)` is that count (decision 14: no order id). `doneOff` goes: moving off a task
+  that measures 0 is that edge.
+- `SquadState.reliefKey(soldier, task)` = `soldier|task|register.work(task)`, the key's one home; `relieved(...)` reads
+  it, and `SquadState.relieve(now)` owns 4b's loop, returning `Relieved(relief, times)`; the runner's loop is one line
+  (4a+4b about -8 on the runner).
+- Rows: TaskRegisterTest W1-W7 on `work()` (a 0 edge by anyone, 0 held three cycles changes once, falling no change,
+  another task's 0 no change, an absent measure no change, distinct across both); the round-1 row
+  `aTaskWorkedToDoneByMovingOffIsListedDone` becomes `work()` changing at the move-off. SquadStateTest S1 the breaking
+  input (not barred, times 1), S2 four grounds parted by 0 (times 1,1,1,1, no `[Retry]`), S3 decision 15's repeat, S5 own dig done (times 1).
+- Docs: §4's relief paragraph says a run ends with its work, done by anyone, and the ungated row repeats on the ladder;
+  docs/architecture.md's `order_event` item likewise.
+- Not covered: "lay the farm's ground" and camp-upkeep lighting have no squad measure - only the soldier's own done
+  ends their runs.

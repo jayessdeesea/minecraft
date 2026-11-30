@@ -13,13 +13,15 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Each soldier's requests to its squad leader, raised and settled from the SITREPs into the chain's
- * {@link RequestLedger} (docs/military-doctrine.md § 4): a CANTCO is answered by a different order. Thread-safe.
+ * {@link RequestLedger} (docs/military-doctrine.md § 4): a CANTCO is answered by a different order once it has cleared.
+ * An order that changes while the same CANTCO stands hasn't answered it - the squad leader's order didn't clear what
+ * the soldier couldn't do - so the request stays open from its first raise and alarms at its deadline. Thread-safe.
  */
 final class SoldierRequests {
 
     private static final Logger LOG = LogManager.getLogger(SoldierRequests.class);
 
-    /** The order each soldier held when its CANTCO went up: a different one is the squad leader's answer. */
+    /** The order each soldier held when its CANTCO went up: a different one when it clears is the squad leader's answer. */
     private final Map<String, Order> cantcoOrders = new ConcurrentHashMap<>();
 
     /** {@code sitrep}'s soldiers' CANTCOs raised, answered or settled in {@code requests} at {@code now}. */
@@ -27,11 +29,7 @@ final class SoldierRequests {
         for (SoldierStatus soldier : sitrep.soldiers()) {
             String key = "soldier:" + soldier.name();
             if (soldier.report() instanceof Report.Cantco(String reason)) {
-                Order held = cantcoOrders.putIfAbsent(soldier.name(), soldier.order());
-                if (held != null && answers(held, soldier.order())) {
-                    requests.answer(key, now).ifPresent(LOG::info);
-                    cantcoOrders.put(soldier.name(), soldier.order());
-                }
+                cantcoOrders.putIfAbsent(soldier.name(), soldier.order());
                 requests.raise(key, RequestLedger.Echelon.SQUAD_LEADER, soldier.name() + " of " + sitrep.squad(), "CANTCO: " + reason, now)
                         .ifPresent(LOG::info);
             } else if (cantcoOrders.remove(soldier.name()) instanceof Order held) {

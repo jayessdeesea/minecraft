@@ -122,7 +122,8 @@ second, to the squad leader and its drills, and to the platoon leader, which the
 both decide in that SITREP (a model in either's place waits as docs/architecture.md's latency
 section gives). Each request is
 logged when raised (`[Request] Bob of Alpha -> squad leader: CANTCO: ...`). It's answered when the
-echelon it went to changes the order it was about: the soldier's to another kind, or to a place
+echelon it went to changes the order it was about, judged once the CANTCO has cleared (an order
+that changes while it stands answers nothing): the soldier's to another kind, or to a place
 more than 4 blocks off (a formation's places shift a block or two every cycle, which answers
 nothing); the squad's objective, for a task; and only a `FARM` objective for a request for food -
 another order is logged as not answering it, and the request stays open. In the platoon leader's prompt
