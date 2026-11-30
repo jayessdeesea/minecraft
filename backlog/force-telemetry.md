@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: landed
 stream: claude/character-telemetry-infra-0fd8c6
 priority: P2
 doctrine: FM 6-0 (the unit journal and the after-action review)
@@ -45,69 +45,8 @@ as they are.
   the order it reports under - and the SITREP's per-soldier lines out of the log; the radio's SITREP stays.
 - **No spool:** a batch the store doesn't take is lost and counted. Retention starts at seven days.
 
-## What's built and what's left
-The store, its sink, `activity`, `order_event` - with the order ids and the task register's typed changes - `decision`,
-`incident`, `status` and `act` are built, with `orders_received` and its view and the `orders-received` and `never-done`
-queries, `still` spans in `activity` with the `idle`, `idle-before` and `stuck` queries, `hands` rows with `errands` and
-`unpaid`, and `[State]`, `[Register]`, `[Verify]`, the OPORD, FRAGO and squad CANTCO lines, the platoon leader's wakes,
-holds and discarding lines, `[Contact]`, `[Casualty]`, `[Alert]`, the disconnect line, `[Idle]`, `[Errand]`,
-`[Productivity]`, a fault's alarms and recovery, the SITREP's per-soldier lines, `[Dig]`, `[Place]` and the lines for a
-blow, an arrow loosed, a meal, a craft made and a take are out of the log, and backing off a lip is a contact's incident
-each try and an alert at the hold (docs/architecture.md, Telemetry).
-
-What's left, **the operator's views and queries** (the watch's assertions are backlog/watches.md's): `prediction`
-and `pace`, and `[Ledger]` out.
-Each kind's readers - `round-report.sh`, `soldier.sh`, docs/watches/garrison.md, DEVELOPMENT.md, the
-`garrison-checker` and `field-tracer` briefs, the simulation tests - move in the commit that takes its line out.
-Out of this item: the `[Mission]` lines and a mission's lifecycle, whose id belongs on the register's row
-(backlog/authority-and-missions.md); squad task spans in `activity`; naming the rule a decision fired; an act
-confirmed by the server's block or inventory update, so a refused one isn't counted.
-
-### Design for what's left (designer, 2026-11-29, on `3311ef0c`; the decisions under Questions)
-Built already for Done when 2: the deaths and their five minutes (`death-before`), time on each task (`time-on-task`)
-and blocks an hour (`blocks-an-hour`). What the four lines hold that no table does, and what replaces each:
-
-| Line | Made by | What no table holds | Replaced by |
-|---|---|---|---|
-| `[Idle]` | `app.StoodStill.second`, every 10 min | a spell stood still past 10 s, under orders or without work; a spell that ends in rest has no row | `still` spans in `activity`; `idle.sql`, `idle-before.sql`, `stuck.sql` |
-| `[Errand]`, `[Productivity]` | `app.ErrandLedger.tick` | a hands spell's walk, the items moved and used, from and farthest | `hands` rows in `activity`, one a spell at its end; `errands.sql`, `unpaid.sql` |
-| `[Ledger]` | `app.Ledger.record` | planned against took, a route trip, a harvest, a sowing | a `prediction` table; `pace.sql`. `[Fidelity]` stays a line (backlog/simulator-fidelity.md names it) |
-
-- **`still` spans:** `StoodStill.whose(handsHeld, inContact, stillMs, withoutWorkMs, unit, now)` is pure - under
-  orders, at work, in contact, without work, or none under the 10 s grace - and the dawn tally keeps its counts.
-  `SoldierState.still` turns it into spans by `ActivityTrack.spans` (a pure overload taking `changed`): a row at each
-  change of whose, at least every minute, and at moving again; `started` is the spell's true start.
-- **`hands` rows:** `ErrandLedger.tick` returns each spell ended as an `Errand` value - routine, next, since, from,
-  farthest, at, walked, moved, the pack's changes, used, transfer, `unpaid(walked, moved)`, and the loop; the
-  10-minute summary goes, `[Outcome] loop ... SHORT` and the dawn review stay.
-- **`prediction`:** `command.telemetry.Prediction(Stamp, Note(kind, planned, took, baseline))`, a `ForceEvent`; Ledger
-  returns the note, with the baseline from `BASELINES` (an unknown kind throws).
-- **Schema:** `V011` `force.prediction`. `activity` needs no change.
-- **Queries:** `idle`, `idle-before` (each spell with the tasking and
-  squad order before it, by `ASOF` join, and what became of that tasking), `stuck` (still spans but without work, and
-  `recovering`), `errands`, `unpaid`, `pace`; `table-rates` gains `prediction`.
-- **Commits, one after another** (each touches `SoldierState` and `TelemetryLiveIT`):
-
-  | # | What | Size |
-  |---|---|---|
-  | C4 | prediction and `[Ledger]` out | about 190 lines |
-
-  Every `SoldierRunner` edit is line-neutral (it is one line under its cap).
-- **Unproven on ClickHouse 26.8, for `TelemetryLiveIT` to settle:** nested `ASOF LEFT JOIN`s and `sumMap` over a
-  `Map` (each answered right in a scratch store's probe; no query of the store's uses them yet).
-- **Risks:** a view whose SELECT fails makes `order_event`'s insert answer an error, though `order_event` keeps the
-  rows and only the view's table misses them - so on 26.8, whose own default is `async_insert` on, and with it off.
-  The sink counts that table's rows lost though stored, and sends the other tables; no test fails a view (a probe on a scratch store showed it). The
-  rate of `still` and `hands` rows is read in `table-rates` after each deploy. The simulation that holds a soldier
-  still 10 s by day is not yet found; C2 may need a new scenario.
-- **Readers to move:** DEVELOPMENT.md (the `[Idle]`, `[Errand]`, `[Productivity]` and `[Ledger]` paragraph),
-  docs/architecture.md's Telemetry section, docs/watches/garrison.md's transit bullet, docs/military-doctrine.md's
-  errand line, the `garrison-checker` brief, `round-report.sh`, `soldier.sh`, StoodStillTest, ErrandLedgerTest,
-  LedgerTest and PavingRateIT. The watches stream also has a line each in backlog/watches.md and in
-  backlog/authority-and-missions.md.
-
 ## Done when
-1. `docker compose up -d` brings up the store with its schema; the garrison writes the six tables, and a squad
+1. `docker compose up -d` brings up the store with its schema; the garrison writes its tables, and a squad
    simulation writes the same events to its own sink, where a test reads them.
 2. For a day's run, the queries answer: who died in the past hour and their five minutes before; who was idle in
    the last eight hours and the orders before; who received more than x orders in y over the last z; and per
@@ -130,13 +69,25 @@ and blocks an hour (`blocks-an-hour`). What the four lines hold that no table do
    decision, incident, status and act in a simulation's sink, a death and its five minutes before);
    `PlacementAuditTest`, `FarmDutiesSimulationTest` (digs, places and takes as acts); `orders_received` filled by its
    view under user `force`, `orders-received`'s window frame taking a parameter, `never-done`, and `orders_received`'s
-   TTL following the retention, in `TelemetryLiveIT`.
+   TTL following the retention, in `TelemetryLiveIT`; `still` and `hands` rows and `prediction` round-tripped there with
+   `idle`, `idle-before`, `stuck`, `errands`, `unpaid` and `pace` (each row of `pace` against its own baseline), the
+   nested `ASOF LEFT JOIN`s and `sumMap` over a `Map` answering right on 26.8; `StoodStillTest`, `SoldierStateTest`,
+   `ErrandLedgerTest`, `LedgerTest`, `PavingRateIT` reading the rows.
 2. not proven: the queries over a day's live run - after the next deploy.
 3. not proven: the log's size - measured a day after each step lands.
 4. not proven: the live check reading the queries - round-report.sh and soldier.sh read them; a live check hasn't.
 5. not proven: a partition dropped at the retention - seen at seven days, or with `retention-days` lowered.
 
 ## Notes
+- backlog/watches.md (its `[Idle]`, `[Errand]` and `[Productivity]` lines and the detectors that take them) and
+  backlog/authority-and-missions.md (`[Idle]` as the platoon leader's measure) still read lines now gone: theirs to
+  move to `still` and `hands` rows and the `idle`, `stuck`, `errands` and `unpaid` queries.
+- Out of this item: the `[Mission]` lines and a mission's lifecycle, whose id belongs on the register's row
+  (backlog/authority-and-missions.md); squad task spans in `activity`; naming the rule a decision fired; an act
+  confirmed by the server's block or inventory update, so a refused one isn't counted.
+- A view whose SELECT fails makes `order_event`'s insert answer an error, though `order_event` keeps its rows: the
+  sink counts the view's table's rows lost and sends the other tables. The rate of `still` and `hands` rows is read in
+  `table-rates` after the deploy.
 - The dawn review (`[AAR]`, `[Scoreboard]`; `app.Scoreboard`, `app.CommandScorecard`) stays computed in the app;
   whether it becomes views is a later question.
 - Don't record what the world model holds each tick: too much, and its staleness is a separate study
@@ -193,3 +144,5 @@ and blocks an hour (`blocks-an-hour`). What the four lines hold that no table do
 - 2026-11-29: C2 landed `771b2519`. C3 (hands rows, `[Errand]`/`[Productivity]` out, `errands`, `unpaid`) submitted;
   two edges left as they are: a spell begun in a connection's last second before a sub-second rejoin keeps its
   row, and the dawn review still counts the spells a reconnect drops from the store.
+- 2026-11-30: C3 landed `217c6683`. C4 (`prediction`, `[Ledger]` out, `pace`) submitted, the item `landed`: the
+  garrison is not yet deployed with C1-C4 (its store at schema 8), so In the field and Proven 2-5 wait on that.

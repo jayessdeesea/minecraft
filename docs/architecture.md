@@ -168,7 +168,7 @@ never supposed to creep in.
 
 The events are values of `command.telemetry`. `bot` decides when a span of a soldier's activity closes
 (`bot.ActivityTrack.spans`); the shell builds the event from it (`app.SoldierState` builds the `Activity`, the
-`Incident`, the `Status` and the `Act`, `app.OrderEvents` each `OrderEvent` and `Decision`) and hands it
+`Incident`, the `Status`, the `Act` and the `Prediction`, `app.OrderEvents` each `OrderEvent` and `Decision`) and hands it
 to the force's journal (`app.ForceJournal`, one a chain of command), which stamps it - the time, the world's ticks,
 the echelon, unit and squad - and gives it to one sink, injected as `forceEvents` (`app.Telemetry`): ClickHouse in the
 garrison (`app.ClickHouseSink`, by `minecraft.telemetry.store`), memory in a test, each its own. A squad simulation's
@@ -244,6 +244,11 @@ force reads the store to decide. A fact that is an event is not a log line.
   of the orders it gave. `rule` is empty until the deciders name the rule that fired.
 - Orders received a minute are `orders_received`, a SummingMergeTree a materialized view fills from `order_event`'s
   issued rows; it counts from when it was made.
+- **What an act was planned to take against what it took is `prediction`** (`command.telemetry.Prediction`), with the
+  squad simulation's rate for its kind (`app.Ledger.BASELINES`): a route walked to its goal, its steps planned and the
+  ticks it took; a farmer's harvest and sowing, crop-ticks a crop and cell-ticks a cell. `app.Ledger` makes each note -
+  a kind with no baseline throws - and the soldier's state stamps it. `[Fidelity]` is said when a ten-minute rate is
+  more than 1.5 times off, either way.
 - **Read by queries**, `tools/ops/telemetry/<name>.sql`, run by `tools/ops/telemetry.sh` (DEVELOPMENT.md, "The
   telemetry queries").
 

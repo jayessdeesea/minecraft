@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.app;
 
+import io.github.jayessdeesea.minecraft.command.telemetry.Prediction;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -12,10 +13,11 @@ import java.util.TreeMap;
 
 /**
  * The prediction ledger (backlog/simulator-fidelity.md; operator, 2026-11-20: tell us when the simulation and the game
- * part): what each kind of act was planned to take against what it took, summed over a spell and logged as
- * {@code [Ledger]} - the same lines live and in the squad simulation, so the two rates can be set side by side. Its
- * first kind is the route: the steps a soldier's first route to a goal planned, and the ticks it took to stand there.
- * Thread-safe: every soldier's tick writes, and the spell's line goes out from whichever comes after it ends.
+ * part): what each kind of act was planned to take against what it took, each one a {@link Prediction.Note} beside the
+ * simulation's rate for its kind, for the shell to record - the same rows live and in the squad simulation, so the two
+ * rates can be set side by side. Its first kind is the route: the steps a soldier's first route to a goal planned, and
+ * the ticks it took to stand there. A ten-minute spell is summed only to say {@code [Fidelity]} when it parts from the
+ * simulation. Thread-safe: every soldier's tick writes, and the spell's check runs from whichever comes after it ends.
  */
 final class Ledger {
 
@@ -27,7 +29,7 @@ final class Ledger {
      */
     static final double FIDELITY_FACTOR = 1.5;
 
-    /** How long a spell is summed before its line goes out. */
+    /** How long a spell is summed before its divergence is checked. */
     static final long SPELL_MILLIS = 10 * 60_000;
 
     /** A spell's acts of one kind: each its planned measure and what it took. */
@@ -35,34 +37,29 @@ final class Ledger {
     private long spellFrom = Long.MIN_VALUE;
 
     /** A route walked: {@code planned} steps, {@code ticks} to stand at its goal, at {@code now}. */
-    synchronized void route(int planned, int ticks, long now) {
-        record("route", planned, ticks, now);
+    synchronized Prediction.Note route(int planned, int ticks, long now) {
+        return record("route", planned, ticks, now);
     }
 
-    /** One act of {@code kind}, planned at {@code planned}, taking {@code took}, at {@code now}. */
-    synchronized void record(String kind, double planned, double took, long now) {
+    /**
+     * One act of {@code kind}, planned at {@code planned}, taking {@code took}, at {@code now}: its note, with the
+     * simulation's rate for its kind. A kind with no baseline is a fault - it can't be set against the simulation.
+     */
+    synchronized Prediction.Note record(String kind, double planned, double took, long now) {
+        Double baseline = BASELINES.get(kind);
+        if (baseline == null) {
+            throw new IllegalArgumentException("no simulation baseline for a " + kind + ": the ledger knows " + new TreeMap<>(BASELINES).keySet());
+        }
         if (spellFrom == Long.MIN_VALUE) {
             spellFrom = now;
         }
         if (now - spellFrom >= SPELL_MILLIS) {
-            summary().forEach(line -> LOG.info("[Ledger] {}", line));
             fidelity().ifPresent(line -> LOG.warn("[Fidelity] {}", line));
             acts.clear();
             spellFrom = now;
         }
         acts.computeIfAbsent(kind, k -> new ArrayList<>()).add(new double[]{planned, took});
-    }
-
-    /**
-     * The spell so far, a line a kind: how many, what they took for each planned unit, the median and the spread
-     * between the quarter and three-quarter marks - a route's ticks a step planned.
-     */
-    synchronized List<String> summary() {
-        List<String> lines = new ArrayList<>();
-        acts.forEach((kind, list) -> rates(list).ifPresent(r -> lines.add(String.format(Locale.ROOT,
-                "%s: %d, %.2f a unit planned (median; quartiles %.2f-%.2f), %.0f planned, %.0f taken",
-                kind, list.size(), r[1], r[0], r[2], list.stream().mapToDouble(a -> a[0]).sum(), list.stream().mapToDouble(a -> a[1]).sum()))));
-        return lines;
+        return new Prediction.Note(kind, planned, took, baseline);
     }
 
     /**
@@ -92,13 +89,4 @@ final class Ledger {
     static final Map<String, Double> BASELINES = Map.of("route", io.github.jayessdeesea.minecraft.bot.Trip.FLAT_TICKS_A_STEP,
             "harvest", io.github.jayessdeesea.minecraft.bot.supply.Farmer.SIM_TICKS_A_CROP,
             "sowing", io.github.jayessdeesea.minecraft.bot.supply.Farmer.SIM_TICKS_A_SOWING);
-
-    /** The quarter, median and three-quarter marks of what each act took a unit planned, if any was planned. */
-    static Optional<double[]> rates(List<double[]> acts) {
-        double[] rates = acts.stream().filter(a -> a[0] > 0).mapToDouble(a -> a[1] / a[0]).sorted().toArray();
-        if (rates.length == 0) {
-            return Optional.empty();
-        }
-        return Optional.of(new double[]{rates[rates.length / 4], rates[rates.length / 2], rates[rates.length * 3 / 4]});
-    }
 }

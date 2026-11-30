@@ -368,12 +368,13 @@ and the day's soldier-seconds under orders and without work are in the dawn revi
 day before (§ 17), the day's errands among it - each routine's spells with a soldier's hands, and the trips that most
 often didn't pay, 40 blocks or more walked for 3 items or fewer, and how far out each went (`app.ErrandLedger`; each
 spell a `hands` row of `force.activity`, read by `errands` and `unpaid`); `[Scoreboard]`, that day's score beside the
-day before's; and `[Ledger]`, every ten minutes
-what each kind of act was planned to take against what it took - a route's ticks a step planned; a farmer's crop-ticks a crop - each ripe crop of its plot a tick, over those brought in:
-how long one stands ripe - and cell-ticks a cell sown, each bare cell a tick while it carries seeds - the same line the
-squad simulation logs, so the two can be set side by side (`app.Ledger`; backlog/simulator-fidelity.md); and
-`[Fidelity]`, a kind's spell more than 1.5 times off the simulation's rate either way (`app.Ledger.BASELINES`: a flat
-walk's 4.9 ticks a step, 87.7 crop-ticks a crop, 1045 cell-ticks a cell). Crop-ticks ripe measure harvest hands
+day before's; and `[Fidelity]`, a kind's ten-minute spell more than 1.5 times off the simulation's rate either way
+(`app.Ledger.BASELINES`: a flat walk's 4.9 ticks a step, 87.7 crop-ticks a crop, 1045 cell-ticks a cell). What each act
+was planned to take against what it took is a row of `force.prediction`, its kind's simulation rate beside it, read by
+`pace hours=<n>` - a route's ticks a step planned; a farmer's crop-ticks a crop - each ripe crop of its plot a tick,
+over those brought in: how long one stands ripe - and cell-ticks a cell sown, each bare cell a tick while it carries
+seeds - the same rows the squad simulation records, so the two can be set side by side (`app.Ledger`;
+backlog/simulator-fidelity.md). Crop-ticks ripe measure harvest hands
 against supply as well as the farmer's pace: live (field563) 3,250 a crop, about 22 ripe crops standing on 400-odd
 cells, against the simulation's 96 cells for one farmer - the game and the simulation parting. A soldier stuck a minute has its
 ground kept for the simulation (`[World]`, `garrison-state/worlds/`): `SimWorlds.replay` makes it a scenario's terrain. The scoreboard's
@@ -397,7 +398,9 @@ past its first stack trace; each soldier's SITREP every 5 s a row of `force.stat
 height, and the routine that had its hands ("route step" for its walk's, with the route's goal and whether a walk round
 was there), each blow with the kind struck and each arrow loosed, each item eaten, crafted or taken from a chest, items
 by their registry names; an act is what the soldier sent, not what the server confirmed, so one it refused is a row too.
-The orders issued are counted a minute, by unit and level, in `force.orders_received`, from when that table was made.
+What an act was planned to take against what it took is a row of `force.prediction`, its kind's simulation rate
+beside it. The orders issued are counted a minute, by unit and level, in `force.orders_received`, from when that
+table was made.
 Each is read by the queries below, with `tools/ops/telemetry.sh`; `table-rates run=<run> hours=<n>` counts a run's rows
 in each table, so one the code writes and that has stopped is a table missing from its answer.
 In a squad simulation each event is an `[Event]` line of its scenario's log, its row as JSON.
@@ -423,6 +426,7 @@ head comment of each file is its own doc. `run` is a run's name (`runs.log`), `u
 | `never-done` | `hours`, `unit` (`''` every unit) | Which taskings and tasks were never done, how did each end and why, how long was each held while its run ran? |
 | `orders` | `run` | What was ordered, by whom, under which order, and what became of each? |
 | `orders-received` | `more_than`, `minutes` (1 or more), `hours` | Who received more than `more_than` orders in any `minutes` minutes of one run, at one level, over the last `hours`? |
+| `pace` | `hours` | How did each kind of act's pace go against the squad simulation's: how many, the quartiles of ticks a unit, the rate, the least and most of the simulation's rates its rows were measured against (`app.Ledger.BASELINES`), times off - each row against its own - and the totals? |
 | `soldier-acts` | `run`, `unit` | What did one soldier do, by kind, item and routine? |
 | `soldier-cantco` | `run`, `unit` | One soldier's CANTCOs, by task and reason? |
 | `soldier-changes` | `run`, `unit` | One soldier's changes of activity, what it left for what? |

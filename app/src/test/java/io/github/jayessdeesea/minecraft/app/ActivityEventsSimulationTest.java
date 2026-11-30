@@ -9,6 +9,7 @@ import io.github.jayessdeesea.minecraft.command.telemetry.Act;
 import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
+import io.github.jayessdeesea.minecraft.command.telemetry.Prediction;
 import io.github.jayessdeesea.minecraft.command.telemetry.Status;
 import org.apache.logging.log4j.ThreadContext;
 import org.junit.jupiter.api.AfterEach;
@@ -226,7 +227,7 @@ class ActivityEventsSimulationTest {
 
     /**
      * Four sent for wood: each block a soldier digs is an act in a cell the server says that soldier broke, with what was
-     * in its hand - and no dig, placing or blow a line of the log.
+     * in its hand, and each route walked to its goal a prediction - and no dig, placing, blow or route a line of the log.
      */
     @Test
     void eachBlockASoldierDigsIsAnActInACellItBrokeWithWhatItHeld() throws IOException {
@@ -255,5 +256,16 @@ class ActivityEventsSimulationTest {
         List<String> log = Files.readAllLines(Path.of("target", "sim", scenario + ".log"));
         assertFalse(log.stream().anyMatch(l -> l.contains("[Dig]") || l.contains("[Place]") || l.contains(" attacks entity ")),
                 "a dig, a placing or a blow is an act, not a line");
+
+        // Each route walked to its goal is a prediction: the steps planned, the ticks taken, a flat walk's beside them.
+        List<Prediction> routes = events.recorded().of(Prediction.class);
+        assertFalse(routes.isEmpty(), "the squad walked routes to their goals");
+        for (Prediction route : routes) {
+            assertEquals(new Prediction.Note("route", route.note().planned(), route.note().took(), 4.9), route.note(), "a flat walk's ticks a step");
+            assertTrue(route.note().planned() > 0 && route.note().took() >= 0, "steps planned, ticks taken: " + route);
+            assertTrue(squad.contains(route.stamp().unit()) && route.stamp().squad().equals("Alpha"), "stamped as its soldier's: " + route);
+        }
+        assertEquals(routes.size(), log.stream().filter(l -> l.contains("[Event] {\"table\":\"prediction\"")).count(), "each a JSON line in the log");
+        assertFalse(log.stream().anyMatch(l -> l.contains("[Ledger]")), "a prediction is a row, not a line");
     }
 }

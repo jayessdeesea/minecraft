@@ -14,6 +14,7 @@ import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
 import io.github.jayessdeesea.minecraft.command.telemetry.ForceEvent;
 import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
+import io.github.jayessdeesea.minecraft.command.telemetry.Prediction;
 import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
 import io.github.jayessdeesea.minecraft.command.telemetry.Status;
 
@@ -31,7 +32,8 @@ import java.util.TreeMap;
  * decision's {@code shown} and {@code chose}, an incident's and an act's {@code detail}, one JSON string, the keys of
  * every map in it sorted; a decision's {@code issued} and an incident's {@code hostiles} arrays; a status's {@code kit}
  * and {@code carried} objects, for the store's Map columns; what isn't known - an incident nowhere, a condition not yet
- * reported - JSON null. An act is always somewhere: one nowhere is unwritable.
+ * reported - JSON null. An act is always somewhere: one nowhere is unwritable. A prediction has no detail of its own:
+ * the column's default stands.
  */
 final class EventRows {
 
@@ -54,6 +56,7 @@ final class EventRows {
             case Incident i -> new Row("incident", incident(i, run));
             case Status s -> new Row("status", status(s, run));
             case Act a -> new Row("act", act(a, run));
+            case Prediction p -> new Row("prediction", prediction(p, run));
         };
     }
 
@@ -198,6 +201,16 @@ final class EventRows {
         } catch (JsonProcessingException e) {
             throw new IllegalArgumentException("an act's detail isn't JSON: " + n.detail(), e);
         }
+        return row;
+    }
+
+    private static ObjectNode prediction(Prediction p, String run) {
+        ObjectNode row = stamped(p.stamp(), run);
+        Prediction.Note n = p.note();
+        row.put("kind", n.kind());
+        row.put("planned", n.planned());
+        row.put("took", n.took());
+        row.put("baseline", n.baseline());
         return row;
     }
 

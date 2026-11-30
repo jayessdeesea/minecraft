@@ -1143,7 +1143,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
     private final IdleWatch idleWatch = new IdleWatch(), withoutWork = new IdleWatch("without work");
     private final PoliceCall policeCall = new PoliceCall(); // one without work, or stood a minute on a CANTCO, takes back a step left
     private volatile List<BlockPos> campCut = List.of(); // the camp's ground over its level, as last measured: dirt from it first (CutFirst)
-    private final Ledger ledger = new Ledger(); // what each act was planned to take against what it took, logged as [Ledger]
+    private final Ledger ledger = new Ledger(); // what each act was planned to take against what it took, recorded as a prediction
     private final CutOff cutOff = new CutOff(); // soldiers stuck at one spot with no route: reported, not counted on
     private WorldRecords worldRecords; // the ground round a soldier stuck a minute, kept for the simulation
     /** Soldiers whose last position wasn't sent for a value that isn't finite: said once a spell - ticks write. */
@@ -6996,8 +6996,8 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             // Cobblestone stands in for whatever went in, dirt included, until the server's update says which. A torch in
             // the cell is broken first - it goes at a touch, and the server won't put a block where one is: live, a
             // soldier pillaring out of a pocket from a torch's cell jumped in place for good.
-            soldier.takeTrip().ifPresent(t -> ledger.route(t.planned(), t.ticks(), clockwork.millis()));
-            farmer.takeYields().forEach((kind, y) -> ledger.record(kind, y[0], y[1], clockwork.millis()));
+            soldier.takeTrip().ifPresent(t -> state.predicted(chainOfCommand.journal(), clockwork.millis(), ledger.route(t.planned(), t.ticks(), clockwork.millis())));
+            farmer.takeYields().forEach((kind, y) -> state.predicted(chainOfCommand.journal(), clockwork.millis(), ledger.record(kind, y[0], y[1], clockwork.millis())));
             soldier.takePlacement().filter(cell -> !bodyIn(name, cell)).filter(cell -> !refusedStep(name, cell)).ifPresent(cell -> {
                 if (world.isTorch(cell.x(), cell.y(), cell.z())) {
                     session.startDigging(cell.x(), cell.y(), cell.z());

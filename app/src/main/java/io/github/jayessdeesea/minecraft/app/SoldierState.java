@@ -11,6 +11,7 @@ import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
 import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
+import io.github.jayessdeesea.minecraft.command.telemetry.Prediction;
 import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
 import io.github.jayessdeesea.minecraft.command.telemetry.Status;
 import io.github.jayessdeesea.minecraft.protocol.HealthUpdate;
@@ -203,6 +204,11 @@ final class SoldierState {
     void act(ForceJournal journal, long now, Act.Note note) {
         Position stood = at;
         journal.record(new Act(stamp(journal, now), stood == null ? note : note.at(stood)));
+    }
+
+    /** {@code note}, what an act of its was planned to take against what it took, measured at {@code now}, stamped as its own. Its tick's. */
+    void predicted(ForceJournal journal, long now, Prediction.Note note) {
+        journal.record(new Prediction(stamp(journal, now), note));
     }
 
     /** {@code note}, what befell it at {@code now} - an alert, a disconnect - stamped as its own. */

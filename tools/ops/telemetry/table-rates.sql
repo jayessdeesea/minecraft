@@ -11,6 +11,7 @@ FROM (
     UNION ALL SELECT 'incident', ts FROM force.incident WHERE run = {run:String}
     UNION ALL SELECT 'status', ts FROM force.status WHERE run = {run:String}
     UNION ALL SELECT 'act', ts FROM force.act WHERE run = {run:String}
+    UNION ALL SELECT 'prediction', ts FROM force.prediction WHERE run = {run:String}
 )
 WHERE ts >= now() - INTERVAL {hours:UInt32} HOUR
 GROUP BY source

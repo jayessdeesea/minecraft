@@ -13,6 +13,7 @@ import io.github.jayessdeesea.minecraft.command.telemetry.Activity;
 import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
 import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
+import io.github.jayessdeesea.minecraft.command.telemetry.Prediction;
 import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
 import io.github.jayessdeesea.minecraft.command.telemetry.Status;
 import org.junit.jupiter.api.BeforeEach;
@@ -114,7 +115,7 @@ class TelemetryLiveIT {
             assertEquals(0, sink.lost());
         }
         List<JsonNode> versions = query("SELECT version, name FROM force.schema_version ORDER BY version", Map.of());
-        assertEquals(List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), versions.stream().map(v -> v.get("version").asInt()).distinct().toList(), "every file recorded: " + versions);
+        assertEquals(List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11), versions.stream().map(v -> v.get("version").asInt()).distinct().toList(), "every file recorded: " + versions);
 
         List<JsonNode> back = query("SELECT * FROM force.activity WHERE run = {run:String}", Map.of("run", run));
         assertEquals(1, back.size(), back.toString());
@@ -466,6 +467,74 @@ class TelemetryLiveIT {
         List<JsonNode> rates = query(Files.readString(queries.resolve("table-rates.sql")), Map.of("run", run, "hours", "1"));
         assertEquals(List.of("act 4 4.0"), rates.stream().map(t -> t.get("table_name").asText() + " " + t.get("rows").asInt() + " "
                 + t.get("per_minute").asDouble()).toList(), "only the table written, four in under a minute: " + rates);
+    }
+
+    /**
+     * A prediction goes in a row; pace sums a kind's - how many, the quartiles of what each took a unit planned, the rate
+     * over all of them against the simulation's - leaving out one planned at nothing; table-rates names the table.
+     */
+    @Test
+    void aPredictionGoesInAndPaceSumsItsKind() throws Exception {
+        String run = "it-" + UUID.randomUUID();
+        String kind = "route-" + run; // pace reads every run's: a kind of this run's alone
+        long now = System.currentTimeMillis();
+        Stamp s = EventRowsTest.WALKED.stamp();
+        try (ClickHouseSink sink = sink(run, 7)) {
+            int i = 0;
+            for (double[] walked : List.of(new double[]{10, 50}, new double[]{20, 100}, new double[]{10, 80}, new double[]{4, 20}, new double[]{0, 30})) {
+                sink.accept(new Prediction(at(s, now - 1_000 + i++, "Erin-" + run), new Prediction.Note(kind, walked[0], walked[1], 4.9)));
+            }
+            assertInstanceOf(StoreHealth.Landed.class, sink.flush());
+            assertEquals(0, sink.lost());
+        }
+        List<JsonNode> back = query("SELECT * FROM force.prediction WHERE run = {run:String} ORDER BY ts", Map.of("run", run));
+        assertEquals(5, back.size(), back.toString());
+        JsonNode r = back.getFirst();
+        assertEquals("Erin-" + run, r.get("unit").asText());
+        assertEquals("S-7", r.get("order_id").asText());
+        assertEquals(kind, r.get("kind").asText());
+        assertEquals(10.0, r.get("planned").asDouble());
+        assertEquals(50.0, r.get("took").asDouble());
+        assertEquals(4.9, r.get("baseline").asDouble());
+        assertEquals("{}", r.get("detail").asText(), "no detail: the column's default");
+
+        Path queries = Path.of("..", "tools", "ops", "telemetry");
+        List<JsonNode> pace = query(Files.readString(queries.resolve("pace.sql")), Map.of("hours", "1")).stream()
+                .filter(p -> p.get("kind").asText().equals(kind)).toList();
+        assertEquals(1, pace.size(), pace.toString());
+        JsonNode p = pace.getFirst();
+        assertEquals(List.of(4.0, 5.0, 5.0, 8.0, 5.68, 4.9, 4.9, 1.16, 44.0, 250.0), List.of(p.get("n").asDouble(), p.get("q1").asDouble(),
+                p.get("median").asDouble(), p.get("q3").asDouble(), p.get("rate").asDouble(), p.get("simulation_min").asDouble(),
+                p.get("simulation_max").asDouble(), p.get("times_off").asDouble(), p.get("sum_planned").asDouble(), p.get("sum_taken").asDouble()),
+                "the one planned at nothing left out: " + p);
+        List<JsonNode> rates = query(Files.readString(queries.resolve("table-rates.sql")), Map.of("run", run, "hours", "1"));
+        assertEquals(List.of("prediction 5"), rates.stream().map(t -> t.get("table_name").asText() + " " + t.get("rows").asInt()).toList(), rates.toString());
+    }
+
+    /**
+     * A kind whose simulation rate changed in the window - two builds - is set against each row's own: times off is what
+     * it took over what each row's rate said it would take, never the rate over one baseline or their mean.
+     */
+    @Test
+    void paceWeighsEachRowByItsOwnBaseline() throws Exception {
+        String run = "it-" + UUID.randomUUID();
+        String kind = "route-" + run;
+        long now = System.currentTimeMillis();
+        Stamp s = EventRowsTest.WALKED.stamp();
+        try (ClickHouseSink sink = sink(run, 7)) {
+            sink.accept(new Prediction(at(s, now - 1_000, "Erin-" + run), new Prediction.Note(kind, 10, 98, 4.9)));
+            sink.accept(new Prediction(at(s, now - 999, "Erin-" + run), new Prediction.Note(kind, 30, 288, 6.0)));
+            assertInstanceOf(StoreHealth.Landed.class, sink.flush());
+            assertEquals(0, sink.lost());
+        }
+        List<JsonNode> pace = query(Files.readString(Path.of("..", "tools", "ops", "telemetry").resolve("pace.sql")), Map.of("hours", "1")).stream()
+                .filter(p -> p.get("kind").asText().equals(kind)).toList();
+        assertEquals(1, pace.size(), pace.toString());
+        JsonNode p = pace.getFirst();
+        // 386 taken over 10 x 4.9 + 30 x 6.0 = 229: 1.69, the rows 2 and 1.6 off their own. The mean of the rows' 1.8,
+        // the steps' 68 over 40 planned 1.7, the rate 9.65 over the mean baseline 1.77, over 4.9 1.97, over 6.0 1.61
+        assertEquals(List.of(2.0, 9.65, 4.9, 6.0, 1.69), List.of(p.get("n").asDouble(), p.get("rate").asDouble(),
+                p.get("simulation_min").asDouble(), p.get("simulation_max").asDouble(), p.get("times_off").asDouble()), p.toString());
     }
 
     /** A death and its five minutes before, out of the store: its SITREPs, its spans, what it did and what befell it, oldest first, the death last. */

@@ -14,6 +14,7 @@ import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
 import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
 import io.github.jayessdeesea.minecraft.command.telemetry.Incident;
 import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
+import io.github.jayessdeesea.minecraft.command.telemetry.Prediction;
 import io.github.jayessdeesea.minecraft.command.telemetry.RecordedEvents;
 import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
 import io.github.jayessdeesea.minecraft.command.telemetry.Status;
@@ -320,6 +321,20 @@ class EventRowsTest {
         Act nowhere = new Act(DUG.stamp(), new Act.Note(Act.Kind.ATTACK, "", "hand", "zombie", 1, Optional.empty(), "none", Map.of()));
         IllegalArgumentException e = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> EventRows.row(nowhere, "field801"));
         assertTrue(EventRows.unwritable(nowhere, e).startsWith("Act: "), EventRows.unwritable(nowhere, e));
+    }
+
+    /** Alice's route walked under her tasking: 12 steps planned, 70 ticks taken, the simulation's 4.9 a step. */
+    static final Prediction WALKED = new Prediction(new Stamp(at("2026-11-29T12:00:05.250Z"), 123_456, 6_000, Echelon.SOLDIER, "Alice", "Alpha", "S-7"),
+            new Prediction.Note("route", 12, 70, 4.9));
+
+    @Test
+    void aPredictionIsARowOfThePredictionTableColumnForColumn() {
+        EventRows.Row row = EventRows.row(WALKED, "field801");
+        assertEquals("prediction", row.table());
+        assertEquals("{\"ts\":\"2026-11-29T12:00:05.250Z\",\"run\":\"field801\",\"world_tick\":123456,\"day_tick\":6000,"
+                        + "\"echelon\":\"soldier\",\"unit\":\"Alice\",\"squad\":\"Alpha\",\"order_id\":\"S-7\",\"kind\":\"route\","
+                        + "\"planned\":12.0,\"took\":70.0,\"baseline\":4.9}",
+                row.values().toString());
     }
 
     @Test
