@@ -515,6 +515,93 @@ class TelemetryLiveIT {
         assertEquals(4, query(Files.readString(queries.resolve("soldier-status.sql")), Map.of("unit", bob, "minutes", "10")).size(), "the four in ten minutes, the one after the death too");
     }
 
+    /** {@code unit}'s span of {@code kind} {@code activity} from {@code from} to {@code ts}, of the spell {@code started}, its detail the unit it stood for. */
+    private static Activity span(long ts, String unit, Activity.Kind kind, String activity, long started, long from, Activity.EndedBy by, String next,
+                                 String hands, String stoodFor) {
+        Activity a = EventRowsTest.MINING;
+        return new Activity(at(a.stamp(), ts, unit), kind, activity, started, from, by, next, false, a.report(), a.orderKind(), hands, a.at(),
+                kind == Activity.Kind.STILL ? Map.of("unit", stoodFor) : Map.of());
+    }
+
+    /**
+     * Spells stood still and recovering, and the orders before them: idle sums each soldier's seconds under orders, without
+     * work and on no task; idle-before finds the tasking and the squad's order before a spell by ASOF join - and none for a
+     * soldier given none - with what became of that tasking; stuck lists all but without work, and recovering, the longest first.
+     */
+    @Test
+    void idleIdleBeforeAndStuckReadTheSpellsStoodStill() throws Exception {
+        String run = "it-" + UUID.randomUUID();
+        String ann = "Ann-" + run, ben = "Ben-" + run, cy = "Cy-" + run, squad = "Sq-" + run;
+        long now = System.currentTimeMillis() - 1_000;
+        Activity.EndedBy segment = Activity.EndedBy.SEGMENT, change = Activity.EndedBy.CHANGE;
+        try (ClickHouseSink sink = sink(run, 7)) {
+            sink.accept(order(now - 300_000, squad, "T-1", OrderEvent.Event.ISSUED, OrderEvent.Level.TASK, "OP-1", "", 0));
+            sink.accept(order(now - 250_000, squad, "F-1", OrderEvent.Event.ISSUED, OrderEvent.Level.FRAGO, "T-1", "", 0));
+            sink.accept(order(now - 200_000, ann, "S-1", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "F-1", "", 0));
+            sink.accept(order(now - 100_000, ann, "S-1", OrderEvent.Event.STALLED, OrderEvent.Level.TASKING, "", "", 100_000));
+            sink.accept(order(now - 50_000, ann, "S-2", OrderEvent.Event.ISSUED, OrderEvent.Level.TASKING, "F-1", "", 0)); // after the spell began
+            sink.accept(order(now - 40_000, ann, "S-1", OrderEvent.Event.TAKEN_OFF, OrderEvent.Level.TASKING, "", "stalled", 160_000));
+            // Ann: under orders from 130 s ago, read 10 s later; to her work 30 s ago; moving again 10 s ago.
+            sink.accept(span(now - 60_000, ann, Activity.Kind.STILL, "under orders", now - 130_000, now - 120_000, segment, "", "", squad + "/2"));
+            sink.accept(span(now - 30_000, ann, Activity.Kind.STILL, "under orders", now - 130_000, now - 60_000, change, "at work", "", squad + "/2"));
+            sink.accept(span(now - 10_000, ann, Activity.Kind.STILL, "at work", now - 130_000, now - 30_000, change, "ended", "miner", squad + "/2"));
+            // Ben: without work from 80 s ago, still going; no tasking, his squad given nothing.
+            sink.accept(span(now - 5_000, ben, Activity.Kind.STILL, "without work", now - 80_000, now - 70_000, segment, "", "", "Other-" + run));
+            // Cy: recovering 80 s, and 65 s an hour's part before, still going; in contact 30 s, under the stuck's minute; then on no task.
+            sink.accept(span(now - 235_000, cy, Activity.Kind.TASK, "recovering", now - 300_000, now - 300_000, segment, "", "", ""));
+            sink.accept(span(now - 40_000, cy, Activity.Kind.TASK, "recovering", now - 100_000, now - 100_000, segment, "", "", ""));
+            sink.accept(span(now - 20_000, cy, Activity.Kind.TASK, "recovering", now - 100_000, now - 40_000, change, "no task", "", ""));
+            sink.accept(span(now, cy, Activity.Kind.TASK, "no task", now - 20_000, now - 20_000, segment, "", "", ""));
+            sink.accept(span(now - 5_000, cy, Activity.Kind.STILL, "in contact", now - 35_000, now - 25_000, change, "ended", "", squad + "/1"));
+            assertInstanceOf(StoreHealth.Landed.class, sink.flush());
+            assertEquals(0, sink.lost());
+        }
+        Path queries = Path.of("..", "tools", "ops", "telemetry");
+        List<JsonNode> idle = query(Files.readString(queries.resolve("idle.sql")), Map.of("hours", "1")).stream()
+                .filter(r -> r.get("unit").asText().endsWith(run)).toList();
+        assertEquals(List.of(ann + " 90 0 0 1", ben + " 0 65 0 1", cy + " 0 0 20 0"), idle.stream().map(r -> r.get("unit").asText() + " "
+                + r.get("under_orders_s").asInt() + " " + r.get("without_work_s").asInt() + " " + r.get("no_task_s").asInt() + " "
+                + r.get("spells").asInt()).toList(), "the most idle first, no task beside: " + idle);
+
+        List<JsonNode> before = query(Files.readString(queries.resolve("idle-before.sql")), Map.of("hours", "1", "seconds", "60", "unit", "", "run", "")).stream()
+                .filter(r -> r.get("unit").asText().endsWith(run)).toList();
+        assertEquals(List.of(ann, ben), before.stream().map(r -> r.get("unit").asText()).toList(), "each spell idle a minute, oldest first: " + before);
+        JsonNode hers = before.getFirst();
+        assertEquals(100, hers.get("seconds").asInt(), "from its true start to its last idle span's end: " + hers);
+        assertEquals(List.of("under orders"), JSON.convertValue(hers.get("whose"), List.class));
+        assertEquals("S-1", hers.get("tasking").asText(), "the tasking before it, not the one after: " + hers);
+        assertEquals("Alpha", hers.get("given_by").asText());
+        assertEquals(70, hers.get("tasking_s_before").asInt());
+        assertEquals(List.of("stalled", "taken_off: stalled"), JSON.convertValue(hers.get("tasking_since"), List.class));
+        assertEquals("F-1", hers.get("squad_order").asText(), "the squad's last order before it: " + hers);
+        assertEquals("frago", hers.get("squad_level").asText());
+        assertEquals(120, hers.get("squad_order_s_before").asInt());
+        JsonNode his = before.getLast();
+        assertEquals(75, his.get("seconds").asInt());
+        assertTrue(his.get("going").asBoolean(), his.toString());
+        assertEquals("", his.get("tasking").asText(), "no tasking before it: " + his);
+        assertTrue(his.get("tasking_s_before").isNull() && his.get("squad_order_s_before").isNull(), his.toString());
+        assertEquals("", his.get("squad_order").asText());
+        assertEquals(List.of(ann), query(Files.readString(queries.resolve("idle-before.sql")), Map.of("hours", "1", "seconds", "60", "unit", ann, "run", run))
+                .stream().map(r -> r.get("unit").asText()).toList(), "one soldier's");
+        assertEquals(List.of(), query(Files.readString(queries.resolve("idle-before.sql")), Map.of("hours", "1", "seconds", "101", "unit", ann, "run", run)));
+        assertEquals(List.of(), query(Files.readString(queries.resolve("idle-before.sql")), Map.of("hours", "1", "seconds", "60", "unit", ann, "run", "other-" + run)),
+                "another run's: none");
+        assertEquals(List.of(), query(Files.readString(queries.resolve("stuck.sql")), Map.of("hours", "1", "seconds", "60", "unit", cy, "run", "other-" + run)),
+                "another run's: none");
+
+        List<JsonNode> stuck = query(Files.readString(queries.resolve("stuck.sql")), Map.of("hours", "1", "seconds", "60", "unit", "", "run", "")).stream()
+                .filter(r -> r.get("unit").asText().endsWith(run)).toList();
+        assertEquals(List.of(ann + " 120 [still: at work, still: under orders] false 120", cy + " 80 [task: recovering] false 145",
+                cy + " 65 [task: recovering] true 145"), stuck.stream().map(r -> r.get("unit").asText() + " " + r.get("seconds").asInt() + " "
+                + JSON.convertValue(r.get("kinds"), List.class) + " " + r.get("going").asBoolean() + " " + r.get("unit_total_s").asInt()).toList(),
+                "all but without work, and recovering, a minute or more, the longest first: " + stuck);
+        assertEquals(List.of("miner"), JSON.convertValue(stuck.getFirst().get("hands"), List.class));
+        assertEquals("(-26.5, 24, -22.5)", stuck.getFirst().get("began_at").asText());
+        assertEquals(List.of(cy, cy), query(Files.readString(queries.resolve("stuck.sql")), Map.of("hours", "1", "seconds", "60", "unit", cy, "run", run))
+                .stream().map(r -> r.get("unit").asText()).toList(), "one soldier's");
+    }
+
     /** A span the wall clock stepped back across - its end before its start - goes in as it was, and so does its batch. */
     @Test
     void aSpanEndingBeforeItBeganIsStored() throws Exception {

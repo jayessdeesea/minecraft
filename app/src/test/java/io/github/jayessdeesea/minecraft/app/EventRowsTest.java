@@ -61,6 +61,19 @@ class EventRowsTest {
         assertEquals("{}", row.values().get("detail").asText());
     }
 
+    /** A span stood still is the table's kind {@code still}, whose in its activity, the unit it stood for in its detail. */
+    @Test
+    void aSpanStoodStillIsKindStill() {
+        Activity still = new Activity(MINING.stamp(), Activity.Kind.STILL, "under orders", MINING.started(), MINING.from(), Activity.EndedBy.CHANGE,
+                "ended", false, "Moving", "MoveTo", "", MINING.at(), Map.of("unit", "Alpha/2"));
+        EventRows.Row row = EventRows.row(still, "field801");
+        assertEquals("activity", row.table());
+        assertEquals("still", row.values().get("kind").asText());
+        assertEquals("under orders", row.values().get("activity").asText());
+        assertEquals("ended", row.values().get("next").asText());
+        assertEquals("{\"unit\":\"Alpha/2\"}", row.values().get("detail").asText());
+    }
+
     /** The wall clock stepped back during the span: its end before its start, recorded as it was - not clamped. */
     @Test
     void aSpanEndingBeforeItBeganIsRecordedAsItWas() {

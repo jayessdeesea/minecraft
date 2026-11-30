@@ -68,11 +68,16 @@ public final class ActivityTrack {
      * stalled, never one a minute of the stall, and none in a death's tick: the next minute counts from the death.
      */
     public static List<Span> spans(long emittedTo, long now, Optional<Change> change, OptionalLong died) {
+        return spans(emittedTo, now, change.isPresent(), died);
+    }
+
+    /** The spans to close at {@code now}, as {@link #spans(long, long, Optional, OptionalLong)}, for whatever {@code changed}. */
+    public static List<Span> spans(long emittedTo, long now, boolean changed, OptionalLong died) {
         if (died.isPresent()) {
             Span ended = new Span(emittedTo, Math.max(emittedTo, Math.min(died.getAsLong(), now)), Activity.EndedBy.DEATH);
-            return change.isPresent() ? List.of(ended, new Span(ended.to(), now, Activity.EndedBy.CHANGE)) : List.of(ended);
+            return changed ? List.of(ended, new Span(ended.to(), now, Activity.EndedBy.CHANGE)) : List.of(ended);
         }
-        if (change.isPresent()) {
+        if (changed) {
             return List.of(new Span(emittedTo, now, Activity.EndedBy.CHANGE));
         }
         return now - emittedTo >= SEGMENT_MILLIS ? List.of(new Span(emittedTo, now, Activity.EndedBy.SEGMENT)) : List.of();

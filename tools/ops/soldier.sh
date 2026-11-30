@@ -1,9 +1,9 @@
 #!/bin/sh
 # One soldier's run, read from the garrison's log and the telemetry store: what it is doing now, and what it kept
-# doing - its changes of activity, its taskings and what befell it (the store's), its failed steps, each grouped with
-# a count and the first and last time (UTC) it was seen, so a loop reads as one line with a big count. A soldier's
-# lines are its tick thread's ([<name>-tick]) and every other line naming it as a word. Reads only; the lines are
-# gathered into $S/soldier-<name>-<run>.log (run-log.sh) for looking further.
+# doing - its changes of activity, its taskings, its time stuck and idle, and what befell it (the store's), its failed
+# steps, each grouped with a count and the first and last time (UTC) it was seen, so a loop reads as one line with a
+# big count. A soldier's lines are its tick thread's ([<name>-tick]) and every other line naming it as a word. Reads
+# only; the lines are gathered into $S/soldier-<name>-<run>.log (run-log.sh) for looking further.
 # Usage: soldier.sh <name> [run-name, default the last; or a log file]
 S="${GARRISON_RUNS:-C:/mc-state/garrison}"
 NAME="$1"; RUN="$2"
@@ -49,6 +49,14 @@ else sh "$T" soldier-tasks run="$RUN" unit="$NAME"; fi
 section "CANTCO, by task and reason (telemetry.sh)"
 if [ -f "$RUN" ]; then echo "(taskings are the store's, read by run - give a run's name, not a log file)"
 else sh "$T" soldier-cantco run="$RUN" unit="$NAME"; fi
+
+section "Stuck: stood still a minute or more, other than without work, and recovering - the longest first (telemetry.sh)"
+if [ -f "$RUN" ]; then echo "(activity is the store's, read by run - give a run's name, not a log file)"
+else sh "$T" stuck run="$RUN" hours=168 seconds=60 unit="$NAME"; fi
+
+section "Idle: each spell under orders or without work of a minute or more, and the orders before it (telemetry.sh)"
+if [ -f "$RUN" ]; then echo "(activity is the store's, read by run - give a run's name, not a log file)"
+else sh "$T" idle-before run="$RUN" hours=168 seconds=60 unit="$NAME"; fi
 
 section "Failed steps: $(grep -c ": $NAME: step '.*' failed" "$L"), by step and reason"
 grep ": $NAME: step '.*' failed" "$L" | tm | sed -E "s/\t$NAME: step /\t/" | blur | group 10

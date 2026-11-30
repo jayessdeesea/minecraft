@@ -76,7 +76,8 @@ class ActivityEventsSimulationTest {
 
         clock.advance(6 * 60_000);
 
-        Map<String, List<Activity>> bySoldier = events.recorded().of(Activity.class).stream().collect(Collectors.groupingBy(a -> a.stamp().unit()));
+        Map<String, List<Activity>> bySoldier = events.recorded().of(Activity.class).stream().filter(a -> a.kind() == Activity.Kind.TASK)
+                .collect(Collectors.groupingBy(a -> a.stamp().unit()));
         assertEquals(Set.copyOf(squad), bySoldier.keySet(), "every soldier's spans");
         long changes = 0;
         for (Map.Entry<String, List<Activity>> soldier : bySoldier.entrySet()) {
@@ -102,10 +103,14 @@ class ActivityEventsSimulationTest {
             }
         }
         assertTrue(changes > 0, "the squad changed activity at least once: " + bySoldier);
+        Map<String, Long> still = stillSpansAreWellFormed(events);
+        assertTrue(still.getOrDefault("under orders", 0L) > 0 && still.getOrDefault("at work", 0L) > 0,
+                "soldiers stood still under orders and at work, so the spans were checked: " + still);
 
         assertEquals(0, events.unwritable(), "every event written as its line");
         List<String> log = Files.readAllLines(Path.of("target", "sim", scenario + ".log"));
         assertFalse(log.stream().anyMatch(l -> l.contains("[State]")), "a change of activity is an event, not a line of its own");
+        assertFalse(log.stream().anyMatch(l -> l.contains("[Idle]")), "standing still is spans, not a line");
         assertEquals(events.recorded().of(Activity.class).size(), log.stream().filter(l -> l.contains("[Event] {\"table\":\"activity\"")).count(),
                 "each span a JSON line in the scenario's log");
         assertEquals(events.recorded().all().size(), log.stream().filter(l -> l.contains("[Event] {\"table\":")).count(),
@@ -116,6 +121,34 @@ class ActivityEventsSimulationTest {
         Set<String> taskings = events.recorded().of(OrderEvent.class).stream().filter(e -> e.event() == OrderEvent.Event.ISSUED
                 && e.level() == OrderEvent.Level.TASKING).map(e -> e.stamp().orderId()).collect(Collectors.toSet());
         assertTrue(!spanOrders.isEmpty() && taskings.containsAll(spanOrders), "each span on a task under a tasking issued: " + spanOrders + " of " + taskings);
+    }
+
+    /**
+     * Each span stood still is whose it was, from within its spell to its end, a minute at most, and the unit it stood for;
+     * a span after a segment or a change of whose starts where it ended. The spans, by whose.
+     */
+    private static Map<String, Long> stillSpansAreWellFormed(LoggedEvents events) {
+        Set<String> whose = Set.of("under orders", "without work", "at work", "in contact");
+        Map<String, List<Activity>> bySoldier = events.recorded().of(Activity.class).stream().filter(a -> a.kind() == Activity.Kind.STILL)
+                .collect(Collectors.groupingBy(a -> a.stamp().unit()));
+        for (Map.Entry<String, List<Activity>> soldier : bySoldier.entrySet()) {
+            List<Activity> spans = soldier.getValue();
+            for (int i = 0; i < spans.size(); i++) {
+                Activity span = spans.get(i);
+                assertTrue(span.started() <= span.from() && span.from() <= span.stamp().ts(), soldier.getKey() + "'s still span " + i + ": " + span);
+                assertTrue(span.stamp().ts() - span.from() <= MOST_MILLIS, soldier.getKey() + "'s still span " + i + " held past its minute: " + span);
+                assertTrue(whose.contains(span.activity()), span.toString());
+                assertTrue(span.next().isEmpty() || span.next().equals("ended") || whose.contains(span.next()), span.toString());
+                assertTrue(span.detail().get("unit") instanceof String unit && !unit.isEmpty(), "the unit it stood for: " + span);
+                Activity before = i == 0 ? null : spans.get(i - 1);
+                if (before == null || before.next().equals("ended")) {
+                    continue;
+                }
+                assertEquals(before.stamp().ts(), span.from(), soldier.getKey() + "'s still span " + i + " goes on from the one before");
+                assertEquals(before.endedBy() == Activity.EndedBy.SEGMENT ? before.activity() : before.next(), span.activity(), span.toString());
+            }
+        }
+        return bySoldier.values().stream().flatMap(List::stream).collect(Collectors.groupingBy(Activity::activity, Collectors.counting()));
     }
 
     /**
@@ -142,7 +175,7 @@ class ActivityEventsSimulationTest {
         Incident death = deaths.getFirst();
         assertEquals("Alice", death.stamp().unit());
         assertEquals("death.fell.accident.generic", death.note().what());
-        List<Activity> hers = events.recorded().of(Activity.class).stream().filter(a -> a.stamp().unit().equals("Alice")).toList();
+        List<Activity> hers = events.recorded().of(Activity.class).stream().filter(a -> a.kind() == Activity.Kind.TASK && a.stamp().unit().equals("Alice")).toList();
         List<Activity> ended = hers.stream().filter(a -> a.endedBy() == Activity.EndedBy.DEATH).toList();
         assertEquals(1, ended.size(), "her span open at it ends at it: " + hers);
         assertEquals(death.stamp().ts(), ended.getFirst().stamp().ts());

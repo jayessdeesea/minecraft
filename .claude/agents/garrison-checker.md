@@ -30,7 +30,8 @@ Each `telemetry.sh` query and its parameters: DEVELOPMENT.md, "The telemetry que
 - Alerts (`telemetry.sh alerts run=<run>`): grouped by kind and soldier, the three largest groups with one example each.
 - `[Outcome]` lines that say SHORT, and `[Mission]` lines: what opened, closed, failed.
 - Each squad: its objective, and every soldier's latest activity, hands, order, report, position, health and food. A
-  soldier idle or without work never alerts by itself: say who is, and for how long.
+  soldier idle or without work never alerts by itself: say who was idle in the last hour and for how long (`telemetry.sh
+  idle hours=1`); a soldier idle now shows in its report and hands (`soldier-now`).
 - What the brief asked about: quote the lines that show it happened, or say that none do and what you searched for.
 
 ## Report

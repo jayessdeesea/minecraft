@@ -321,6 +321,83 @@ class SoldierStateTest {
         assertEquals(Map.of("cobblestone", 12), status.carried());
     }
 
+    private List<Activity> stills() {
+        return spans().stream().filter(a -> a.kind() == Activity.Kind.STILL).toList();
+    }
+
+    private static Optional<StoodStill.Still> still(StoodStill.Whose whose, long since) {
+        return Optional.of(new StoodStill.Still(whose, since, "Alpha/2"));
+    }
+
+    /**
+     * Stood still past the pause, a span at a time: opened at the first reading of it, closed every minute, at a change of
+     * whose - the same spell going on - and when it ends; each from its true start, under the tasking it began under or
+     * its whose last changed under, for the unit it opened with.
+     */
+    @Test
+    void aSpellStoodStillIsSpansOpenedAtItsFirstReadingClosedAtAMinuteAChangeAndItsEnd() {
+        state.still(journal, 5_000, Optional.empty(), MOVING, FREE);
+        state.still(journal, 15_000, Optional.empty(), MOVING, FREE);
+        assertEquals(List.of(), stills(), "moving: none");
+        Optional<StoodStill.Still> underOrders = still(StoodStill.Whose.UNDER_ORDERS, 10_000);
+        state.still(journal, 20_000, underOrders, MOVING, FREE);
+        state.still(journal, 79_999, underOrders, MOVING, FREE);
+        assertEquals(List.of(), stills(), "opened at 20 000, and a minute hasn't passed");
+
+        state.tasked = Optional.of(MINE);
+        state.still(journal, 80_000, underOrders, MOVING, FREE);
+        assertEquals(1, stills().size(), "a minute: a segment");
+        Activity segment = stills().getLast();
+        assertEquals(new Stamp(80_000, -1, 6_000, Echelon.SOLDIER, "Alice", "Alpha", ""), segment.stamp(), "under the tasking the spell began under: none");
+        assertEquals(Activity.Kind.STILL, segment.kind());
+        assertEquals("under orders", segment.activity());
+        assertEquals(10_000, segment.started(), "the spell's true start");
+        assertEquals(20_000, segment.from(), "the span from where it was first read");
+        assertEquals(Activity.EndedBy.SEGMENT, segment.endedBy());
+        assertEquals("", segment.next());
+        assertFalse(segment.returned());
+        assertEquals("Moving", segment.report());
+        assertEquals("Idle", segment.orderKind());
+        assertEquals("", segment.hands());
+        assertEquals(AT, segment.at());
+        assertEquals(Map.of("unit", "Alpha/2"), segment.detail());
+
+        state.still(journal, 85_000, Optional.of(new StoodStill.Still(StoodStill.Whose.UNDER_ORDERS, 10_000, "Alpha")), MOVING, FREE);
+        assertEquals(1, stills().size(), "its unit changed alone: no change");
+
+        state.still(journal, 90_000, still(StoodStill.Whose.AT_WORK, 10_000), MINING, MINER);
+        Activity toWork = stills().getLast();
+        assertEquals("", toWork.stamp().orderId(), "still the tasking it began under");
+        assertEquals(Map.of("unit", "Alpha/2"), toWork.detail(), "the unit it opened with");
+        assertEquals(List.of(80_000L, 90_000L), List.of(toWork.from(), toWork.stamp().ts()));
+        assertEquals("under orders", toWork.activity(), "the span of the whose left");
+        assertEquals(Activity.EndedBy.CHANGE, toWork.endedBy());
+        assertEquals("at work", toWork.next());
+        assertEquals(10_000, toWork.started(), "the same spell");
+        assertEquals("Mining", toWork.report(), "what it ended on");
+        assertEquals("miner", toWork.hands());
+
+        state.still(journal, 100_000, Optional.empty(), MOVING, FREE);
+        Activity moved = stills().getLast();
+        assertEquals(List.of(90_000L, 100_000L), List.of(moved.from(), moved.stamp().ts()));
+        assertEquals("at work", moved.activity());
+        assertEquals(10_000, moved.started());
+        assertEquals("ended", moved.next(), "it moved, rested, or its watch let it go");
+        assertEquals("S-7", moved.stamp().orderId(), "under the tasking its whose changed under");
+        assertEquals(Map.of("unit", "Alpha/2"), moved.detail());
+        assertEquals(3, stills().size());
+
+        state.still(journal, 200_000, Optional.empty(), MOVING, FREE);
+        assertEquals(3, stills().size(), "closed: nothing more while it moves");
+        state.still(journal, 210_000, still(StoodStill.Whose.WITHOUT_WORK, 200_000), MOVING, FREE);
+        state.still(journal, 269_999, still(StoodStill.Whose.WITHOUT_WORK, 200_000), MOVING, FREE);
+        assertEquals(3, stills().size(), "a new spell opened at 210 000");
+        state.still(journal, 270_000, still(StoodStill.Whose.WITHOUT_WORK, 200_000), MOVING, FREE);
+        assertEquals(List.of(210_000L, 270_000L, 200_000L), List.of(stills().getLast().from(), stills().getLast().stamp().ts(), stills().getLast().started()));
+        assertEquals("without work", stills().getLast().activity());
+        assertEquals(List.of(), spans().stream().filter(a -> a.kind() != Activity.Kind.STILL).toList(), "no span of its task");
+    }
+
     /** A disconnect: the exception's class, and the server's reason; with no message, its class's name. */
     @Test
     void aDisconnectIsItsClassAndItsReason() {

@@ -128,7 +128,11 @@ in as an argument, never held as ambient/global state. This is deliberate, not i
   soldier's tick reads its activity off its report and the task the squad's register has it on.
   `bot.ActivityTrack` counts the changes and the returns - back within ten seconds to the activity just left; each
   span - closed at a change, at a death, and at least every minute (`ActivityTrack.spans`) - is an `activity` row in the force's
-  telemetry (below), live in the store and in a squad simulation in its own sink. The activity names what was decided; it doesn't
+  telemetry (below), live in the store and in a squad simulation in its own sink. So is each span of `still`, stood
+  still past a 10 s pause and whose (`app.StoodStill`: under orders, at work or in contact while out of rest; without
+  work, holding where sent by day while its squad has a task), closed at a change and at least every minute, from the
+  spell's true start, under the tasking it began under (`app.SoldierState.still`); a spell ends - `next = 'ended'` -
+  when the soldier moves, rests, or its watch lets it go. The activity names what was decided; it doesn't
   decide yet (backlog/soldier-state-machine.md). A soldier's state between ticks is `app.SoldierState`, built with its
   connection, so a reconnect starts it empty.
 - **Borrowed from the actor model's discipline, not its runtime.** An actor's single-threaded
@@ -194,7 +198,8 @@ force reads the store to decide. A fact that is an event is not a log line.
   operator's, `T-n` the platoon leader's task to a squad, `F-n` a squad leader's FRAGO, `S-n` a soldier's tasking in
   its squad's register. An `issued` row names the order above it - a task the operator's order while that order's trace
   is open, a FRAGO or a tasking its squad's task (an escort's squad is under the operator's order till the escort
-  ends); a span of a soldier's activity carries the tasking it began under. A detachment's tasking is its squad's row
+  ends); a span of a soldier's activity carries the tasking it began under - a still span the one its spell began or last
+  changed whose under. A detachment's tasking is its squad's row
   - `squad` the squad, `from_unit` the detachment - under the squad's task. An id is kept with the work it names, in
   memory, and ends with the run.
 - **An order's life is `order_event`**, a row a transition (`command.telemetry.OrderEvent`, built in

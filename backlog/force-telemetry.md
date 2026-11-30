@@ -48,15 +48,15 @@ as they are.
 ## What's built and what's left
 The store, its sink, `activity`, `order_event` - with the order ids and the task register's typed changes - `decision`,
 `incident`, `status` and `act` are built, with `orders_received` and its view and the `orders-received` and `never-done`
-queries, and `[State]`, `[Register]`, `[Verify]`, the OPORD, FRAGO and squad CANTCO lines, the platoon leader's wakes,
-holds and discarding lines, `[Contact]`, `[Casualty]`, `[Alert]`, the disconnect line, a fault's alarms and recovery,
-the SITREP's per-soldier lines, `[Dig]`, `[Place]` and the lines for a blow, an arrow loosed, a meal, a craft made and a
-take are out of the log, and backing off a lip is a contact's incident each try and an alert at the hold
-(docs/architecture.md, Telemetry).
+queries, `still` spans in `activity` with the `idle`, `idle-before` and `stuck` queries, and `[State]`, `[Register]`,
+`[Verify]`, the OPORD, FRAGO and squad CANTCO lines, the platoon leader's wakes, holds and discarding lines,
+`[Contact]`, `[Casualty]`, `[Alert]`, the disconnect line, `[Idle]`, a fault's alarms and recovery, the SITREP's
+per-soldier lines, `[Dig]`, `[Place]` and the lines for a blow, an arrow loosed, a meal, a craft made and a take are out
+of the log, and backing off a lip is a contact's incident each try and an alert at the hold (docs/architecture.md,
+Telemetry).
 
-What's left, **the operator's views and queries** (the watch's assertions are backlog/watches.md's): the operator's
-idle question and the rest below as SQL files under `tools/ops/telemetry/`; `[Idle]`, `[Errand]`, `[Productivity]`
-and `[Ledger]` out, the views replacing them.
+What's left, **the operator's views and queries** (the watch's assertions are backlog/watches.md's): hands rows and
+`prediction`, with their queries, and `[Errand]`, `[Productivity]` and `[Ledger]` out, the views replacing them.
 Each kind's readers - `round-report.sh`, `soldier.sh`, docs/watches/garrison.md, DEVELOPMENT.md, the
 `garrison-checker` and `field-tracer` briefs, the simulation tests - move in the commit that takes its line out.
 Out of this item: the `[Mission]` lines and a mission's lifecycle, whose id belongs on the register's row
@@ -90,8 +90,6 @@ and blocks an hour (`blocks-an-hour`). What the four lines hold that no table do
 
   | # | What | Size |
   |---|---|---|
-  | C0 | the `spans` overload, a refactor | about 10 lines |
-  | C2 | still spans and `[Idle]` out; the activity simulation test filters `kind == TASK` | about 450 lines |
   | C3 | hands rows and `[Errand]`/`[Productivity]` out; PavingRateIT reads the rows | about 330 lines |
   | C4 | prediction and `[Ledger]` out | about 190 lines |
 
@@ -192,3 +190,4 @@ and blocks an hour (`blocks-an-hour`). What the four lines hold that no table do
 - 2026-11-29: Questions 2-9 answered: the recommendations. Building C1-C4.
 - 2026-11-29: C1 (the orders view, `orders-received`, `never-done`, the sink's per-table refusal, the query table in
   DEVELOPMENT.md) submitted.
+- 2026-11-29: C1 landed `0715a494`. C2 (with C0: still spans, `[Idle]` out, `idle`, `idle-before`, `stuck`) submitted.

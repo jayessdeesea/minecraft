@@ -52,6 +52,12 @@ final class SoldierState {
     private long emittedTo;
     /** The tasking the span of its activity open now began under - its tick writes and reads. */
     private Optional<TaskRegister.Tasking> spanOrder = Optional.empty();
+    /** Stood still past the pause, and whose, at its tick's last reading of it; empty while it moves - its tick writes and reads. */
+    private Optional<StoodStill.Still> still = Optional.empty();
+    /** Where the last span of its standing still closed, or where it was first read - its tick writes and reads. */
+    private long stillEmittedTo;
+    /** The tasking the spell stood still began under, or its whose last changed under - its tick writes and reads. */
+    private Optional<TaskRegister.Tasking> stillOrder = Optional.empty();
 
     SoldierState(String name, String squad) {
         this.name = name;
@@ -121,6 +127,38 @@ final class SoldierState {
                 closed.map(c -> c.to().label()).orElse(""), closed.map(ActivityTrack.Change::returned).orElse(false),
                 status.report().getClass().getSimpleName(), status.order().getClass().getSimpleName(),
                 hands.map(h -> h.name().toLowerCase(Locale.ROOT)).orElse(""), status.position(), detail);
+    }
+
+    /**
+     * Its tick's reading at {@code now} of whose its standing still {@code is} ({@link StoodStill#whose}), as spans to
+     * {@code journal} ({@link ActivityTrack#spans}): a spell is opened at its first reading, and closed at least every
+     * minute, at a change of whose or of its start - the change saying the next - and when it ends ({@code "ended"}: it
+     * moved, rested, or its watch let it go), each span from the spell's true start, under the tasking it began under or
+     * its whose last changed under, on what it ended on. The unit is the one it opened with: a change of unit alone is no
+     * change. A death is no end of its own: the next reading closes it.
+     */
+    void still(ForceJournal journal, long now, Optional<StoodStill.Still> is, SoldierStatus status, Optional<Hands.Routine> hands) {
+        Optional<StoodStill.Still> was = still;
+        if (was.isEmpty()) {
+            still = is;
+            stillEmittedTo = now;
+            stillOrder = tasked;
+            return;
+        }
+        StoodStill.Still held = was.orElseThrow();
+        boolean changed = is.map(s -> s.whose() != held.whose() || s.since() != held.since()).orElse(true);
+        still = is.map(s -> s.since() == held.since() ? new StoodStill.Still(s.whose(), s.since(), held.unit()) : s);
+        Optional<TaskRegister.Tasking> began = stillOrder;
+        for (ActivityTrack.Span span : ActivityTrack.spans(stillEmittedTo, now, changed, OptionalLong.empty())) {
+            journal.record(new Activity(stamp(journal, span.to(), began), Activity.Kind.STILL, held.whose().label, held.since(), span.from(),
+                    span.by(), span.by() == Activity.EndedBy.CHANGE ? is.map(s -> s.whose().label).orElse("ended") : "", false,
+                    status.report().getClass().getSimpleName(), status.order().getClass().getSimpleName(),
+                    hands.map(h -> h.name().toLowerCase(Locale.ROOT)).orElse(""), status.position(), Map.of("unit", held.unit())));
+            stillEmittedTo = span.to();
+        }
+        if (changed) {
+            stillOrder = tasked;
+        }
     }
 
     /**

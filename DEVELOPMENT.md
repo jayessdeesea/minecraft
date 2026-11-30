@@ -341,12 +341,13 @@ remember across a restart - each camp wall's layout - is kept under `minecraft.s
   the deaths, blocks the tables don't know, the missions and objectives, what was thrown away, and from the store who
   was taken off a task most often and the changes of activity - the force's, by soldier, the commonest (`telemetry.sh
   taken-off`, `activity-totals`, `activity-changes`, `activity-transitions`; given a log file rather than a run, it says
-  the store needs a run's name) - then the chat probe (`--no-chat` leaves it out).
+  the store needs a run's name), who stood idle in the last hour (`idle`) - then the chat probe (`--no-chat` leaves it
+  out).
 - `soldier.sh <name> [<run> | <log file>]` is one soldier's run: what it is doing now, then its changes of activity,
-  tasks, CANTCOs, failed steps, alerts, retries, loops, requests and police calls, deaths and disconnects, each grouped
-  with a count and its first and last time - a loop reads as one line with a big count; its activity and its taskings
-  are the store's (`telemetry.sh soldier-now`, `soldier-changes`, `soldier-tasks`, `soldier-cantco`), so they are read by run, not from a
-  log file.
+  tasks, CANTCOs, spells stuck and idle, failed steps, alerts, retries, loops, requests and police calls, deaths and
+  disconnects, each grouped with a count and its first and last time - a loop reads as one line with a big count; its
+  activity and its taskings are the store's (`telemetry.sh soldier-now`, `soldier-changes`, `soldier-tasks`,
+  `soldier-cantco`, `stuck`, `idle-before`), so they are read by run, not from a log file.
 - `chatprobe.sh` asks the operator's chat a fixed set of questions - questions only - and records each
   reply with the register reads it made; each should read and name what's true, with no command given.
 
@@ -358,9 +359,10 @@ the newest file (`tail -f`). Every line carries the app's PID, which is how a ru
 (`run-log.sh`); what the JVM itself prints - a crash, a failure before the log is up - is in
 `GARRISON_RUNS/garrison-console.log`.
 
-The log lines to read first (deaths, contacts and alerts are rows of the telemetry, below): `[Idle]`, every ten
-minutes the soldier-seconds stood doing nothing past a 10 s pause - under orders, the soldiers' (named), and without
-work while the squad has a task, the chain of command's (by squad; `app.StoodStill`); `[Productivity]`, an errand -
+The log lines to read first (deaths, contacts and alerts are rows of the telemetry, below; so is each spell a soldier
+stands still past a 10 s pause, a `still` span of `force.activity` saying whose it is - under orders, the soldier's,
+at work, in contact, or without work while the squad has a task, the chain of command's (`app.StoodStill`) - and the
+day's soldier-seconds under orders and without work are in the dawn review): `[Productivity]`, an errand -
 any routine's spell with a soldier's hands - that walked 40 blocks or more for 3 items or fewer, with where it started
 and the farthest it went, the place whose distance it paid for; and `[Errand]`, every ten minutes each routine's spells,
 blocks and items a spell (`app.ErrandLedger`), the day's in the dawn review with the trips that most often didn't
@@ -414,6 +416,8 @@ head comment of each file is its own doc. `run` is a run's name (`runs.log`), `u
 | `deaths` | `run` | Who died, when, killed by what, where, and after what fall? |
 | `disconnects` | `run` | Which soldiers were disconnected, why, how often? |
 | `faults` | `run` | Each fault's life: failed, its alarms, recovered? |
+| `idle` | `hours` | Who stood idle - seconds under orders, without work, and on no task beside them - in how many spells? |
+| `idle-before` | `hours`, `seconds`, `run` (`''` every run), `unit` (`''` every unit) | For each idle spell, the tasking and squad order before it, who gave them, and what became of that tasking? |
 | `never-done` | `hours`, `unit` (`''` every unit) | Which taskings and tasks were never done, how did each end and why, how long was each held while its run ran? |
 | `orders` | `run` | What was ordered, by whom, under which order, and what became of each? |
 | `orders-received` | `more_than`, `minutes` (1 or more), `hours` | Who received more than `more_than` orders in any `minutes` minutes of one run, at one level, over the last `hours`? |
@@ -425,6 +429,7 @@ head comment of each file is its own doc. `run` is a run's name (`runs.log`), `u
 | `soldier-status` | `unit`, `minutes` | One soldier's SITREPs, newest first? |
 | `soldier-tasks` | `run`, `unit` | What became of one soldier's taskings? |
 | `stalled` | `hours` | Which orders stalled? |
+| `stuck` | `hours`, `seconds` (60), `run` (`''` every run), `unit` (`''` every unit) | Who was stuck, where and how long - still other than without work, or recovering - and is it still going? |
 | `table-rates` | `run`, `hours` | Which tables is a run writing, and how fast? |
 | `taken-off` | `run` | Which taskings were taken off unfinished, how many as churn, how many stalled? |
 | `time-on-task` | `hours` | How long was each soldier on each activity? |

@@ -1,8 +1,9 @@
 #!/bin/sh
 # A live round's digest of the garrison's log and the telemetry store: what to dig into first, counted, with the first
 # few of each - the alerts by kind, the deaths, blocks the tables don't know (the store's incidents), the missions and
-# objectives, who was taken off a task most often, the changes of activity, and what was thrown away - then the chat
-# probe (chatprobe.sh). Reads only; the run's lines are gathered into $S/round-<run>.log (run-log.sh) for looking further.
+# objectives, who was taken off a task most often, the changes of activity, who stood idle in the last hour, and what
+# was thrown away - then the chat probe (chatprobe.sh). Reads only; the run's lines are gathered into
+# $S/round-<run>.log (run-log.sh) for looking further.
 # Usage: round-report.sh [run-name, default the last; or a log file] [--no-chat]
 S="${GARRISON_RUNS:-C:/mc-state/garrison}"
 RUN=""; CHAT=yes
@@ -48,6 +49,9 @@ else
   sh "$T" activity-changes run="$RUN"
   sh "$T" activity-transitions run="$RUN"
 fi
+
+section "idle in the last hour (telemetry.sh): under orders the soldier's, without work the chain of command's, no task beside; the orders before a spell: idle-before"
+sh "$T" idle hours=1 | head -14
 
 section "throws away: $(grep -c "throws away" "$L"), by soldier and item"
 grep "throws away" "$L" | msg | sed -E 's/^([A-Za-z]+) throws away [0-9]+ of (item [0-9]+).*/\1 \2/' | sort | uniq -c | sort -rn | head -10
