@@ -105,7 +105,11 @@ The platoon leader's books are kept by code, never asked of the model (operator,
   reported its stairs cut and closed the farm's flatten with 640 columns to cut). A farm
   mission's steps are written PLANNED, no squad on them, when it's given; a squad given a step takes up that step's
   row - under way, its squad's - rather than a new one, and taken off it (relieved) the step stays open, taken up
-  again when it's given again; it's DONE only when the mission measures it done.
+  again when it's given again; it's DONE only when the mission measures it done. A squad whose step's row reads CANTCO
+  keeps it (operator, 2026-11-29): after a restart the squad the row names, under way or CANTCO, is put back on it
+  (`ObjectiveBook.squadOn`, read by `FarmMissions.guarded`). Another squad given a step under way joins its row, which
+  stays its first squad's; given a step whose row is CANTCO it takes the row over, and the squad it was taken from no
+  longer reports into it.
 
 The garrison's file is `minecraft.registers` (`C:/mc-state/registers`), outside a cloud-sync folder since it's held
 open; a simulation's is its state directory's own. The operator's chat reads them through its tools (below); the

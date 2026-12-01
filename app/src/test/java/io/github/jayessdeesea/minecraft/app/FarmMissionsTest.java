@@ -152,6 +152,28 @@ class FarmMissionsTest {
         assertEquals(steps.get(1), restarted.get(0), "Alpha, on the trees' flatten in the register, keeps it - not the last squad free: " + restarted);
     }
 
+    /** A squad whose step's row reads CANTCO is put back on it after a restart (operator, 2026-11-29): it keeps its step. */
+    @Test
+    void aSquadWhoseStepIsCantcoInTheRegisterGoesBackOnItAfterARestart() {
+        Registers registers = new Registers(state.resolve("registers"));
+        FarmMission trees = new FarmMission(1, 4, 63, FarmMission.Crop.TREES);
+        FarmMissions missions = new FarmMissions(cause -> { }, alert -> { });
+        missions.keptIn(new ObjectiveBook(() -> registers));
+        missions.give(trees, 1_000);
+        io.github.jayessdeesea.minecraft.command.Objective flatten = missions.objectives().getFirst();
+        ObjectiveBook book = new ObjectiveBook(() -> registers);
+        book.given("Alpha", flatten, 2_000);
+        book.sitrep("Alpha", new io.github.jayessdeesea.minecraft.command.Report.Cantco("no surveyed ground the squad can reach toward the objective"),
+                java.util.Optional.empty(), 3_000);
+        io.github.jayessdeesea.minecraft.command.Objective idle = new io.github.jayessdeesea.minecraft.command.Objective("Hold the camp",
+                new io.github.jayessdeesea.minecraft.command.Position(24, 64, 88), "nothing else to do");
+        FarmMissions restarted = new FarmMissions(cause -> { }, alert -> { });
+        restarted.keptIn(new ObjectiveBook(() -> registers));
+        List<io.github.jayessdeesea.minecraft.command.Objective> day = restarted.guarded(List.of(idle, idle, idle),
+                List.of(squad("Alpha"), squad("Bravo"), squad("Charlie")), java.util.Optional.empty(), java.util.Set.of(), false);
+        assertEquals(List.of(flatten, idle, idle), day, "Alpha, CANTCO on the flatten in the register, is put back on it");
+    }
+
     /** The ground a flatten step's objective names is its mission's chunk, to the step's level; a floor's names none, nor does no objective. */
     @Test
     void aFlattenStepsObjectiveNamesItsMissionsGround() {

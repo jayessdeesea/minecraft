@@ -52,7 +52,9 @@ FLOODED closing the shaft, and a stop that doesn't close it the squad's CANTCO, 
 (`command.WorkStop`, `SquadCommand.workStopped`; docs/echelons/squad-leader/decisions.md, "Its stairs stopped"). 2c is
 on main: the stairs' stop is said in a soldier's report only while "cut the mine" is its task, or before it has any
 (`SoldierState.reportsFor`); under another tasking the chain's next branch reports - a police call's dig its clearer's
-work. Its live check is the item's last line, `soldier.sh`. 2d is left.
+work. Its live check is the item's last line, `soldier.sh`. 2d is on main: a squad CANTCO'd on its step keeps it across
+a restart (`ObjectiveBook.squadOn` reads CANTCO rows), and a step given another squad is taken over, the first squad's
+cached row dropped.
 
 Decided (operator, 2026-11-28):
 1. A stair stopped over a hollow it can't floor: the squad waits at the head and says so up the chain, as mining.md
@@ -301,12 +303,6 @@ scripted model whose CANTCO is empty - so the stop comes from the shell, whateve
 platoon leader once on the turn into CANTCO (`ChainOfCommand.onSitreps`, `newCantco()`) and put the register row in
 CANTCO (`ObjectiveBook.sitrep`). `DrillPlatoonLeader` reads no report: woken, its rules give the squad the step it holds
 (`FarmMissions.guarded`) and an equal objective is held with no OPORD - the squad waits, as decision 1 asks.
-
-Left, as designed:
-
-| # | What | Kind | Tests | Risk |
-|---|---|---|---|---|
-| 2d | `ObjectiveBook.squadOn` reads CANTCO rows (decision 9), and `ObjectiveBook.given` keeps a CANTCO row its squad's | behaviour | an ObjectiveBookTest row | every squad CANTCO across a restart |
 
 Docs with 2b: docs/echelons/squad-leader/decisions.md, a paragraph on the squad's stop (said once, held till the stairs
 pass the step or another objective; the cutter waits at the head; only water or lava closes the shaft);

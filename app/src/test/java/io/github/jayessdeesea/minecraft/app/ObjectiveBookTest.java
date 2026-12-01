@@ -123,6 +123,76 @@ class ObjectiveBookTest {
                 .findFirst().orElseThrow().state(), "the second step still Alpha's, under way: " + registers.objectives());
     }
 
+    /**
+     * A squad whose step's row reads CANTCO keeps its step (operator, 2026-11-29, decision 9 of backlog/cantco-register.md):
+     * after a restart the register puts it back on it, and a second squad given the step joins it, as it joins one under way.
+     */
+    @Test
+    void aCantcoRowIsItsSquadsStepAfterARestart() {
+        Registers registers = new Registers(state.resolve("registers"));
+        Objective first = cantcoOnTheFirstStep(registers, new ObjectiveBook(() -> registers));
+        assertEquals(Optional.of("Charlie"), new ObjectiveBook(() -> registers).squadOn(first.mission()));
+    }
+
+    /**
+     * The platoon leader giving a step whose row is CANTCO to another squad re-tasks it: that squad takes the row over, and
+     * the squad it was taken from no longer reports into it - its next CANTCO, on another reason, doesn't write it back.
+     */
+    @Test
+    void aStepWhoseRowIsCantcoGivenAnotherSquadIsTakenOver() {
+        Registers registers = new Registers(state.resolve("registers"));
+        ObjectiveBook book = new ObjectiveBook(() -> registers);
+        Objective first = cantcoOnTheFirstStep(registers, book);
+        book.given("Alpha", first, 4_000);
+        assertEquals(new Row(ObjectiveRecord.State.UNDER_WAY, Optional.empty()), row(registers, "Alpha"), "Alpha's, under way");
+        book.sitrep("Charlie", new Report.Cantco("no route to (30, 72, 90)"), Optional.empty(), 5_000);
+        List<ObjectiveRecord> steps = registers.objectives().stream().filter(r -> first.mission().equals(r.mission() + ": " + r.task())).toList();
+        assertEquals(List.of(Optional.of("Alpha")), steps.stream().map(ObjectiveRecord::squad).toList(), "one row, Alpha's still: " + registers.objectives());
+        assertEquals(ObjectiveRecord.State.UNDER_WAY, steps.getFirst().state());
+        assertEquals(Optional.of("Alpha"), new ObjectiveBook(() -> registers).squadOn(first.mission()), "Alpha's after a restart");
+    }
+
+    @Test
+    void aCantcoRowClearedByTheNextSitrepIsUnderWayAgain() {
+        Registers registers = new Registers(state.resolve("registers"));
+        ObjectiveBook book = new ObjectiveBook(() -> registers);
+        Objective first = cantcoOnTheFirstStep(registers, book);
+        book.sitrep("Charlie", new Report.Working("cut the mine", 3), Optional.of(new Progress(Progress.State.UNDER_WAY, "12 of 40")), 6_000);
+        assertEquals(new Row(ObjectiveRecord.State.UNDER_WAY, Optional.of("12 of 40")), row(registers, "Charlie"));
+        assertEquals(Optional.of("Charlie"), new ObjectiveBook(() -> registers).squadOn(first.mission()));
+    }
+
+    private static final String STOPPED = "can't cut the staircase further: no floor under step 11";
+
+    /** A farm mission planned, its first step given Charlie and CANTCO'd: the step. */
+    private static Objective cantcoOnTheFirstStep(Registers registers, ObjectiveBook book) {
+        io.github.jayessdeesea.minecraft.command.FarmMission farm = io.github.jayessdeesea.minecraft.command.FarmMission.atSeaLevel(1, 3);
+        book.planned(farm, 1_000);
+        Objective first = new Objective(farm.said(farm.steps().getFirst()), new Position(24, 63, 56), "step 1", new Objective.Task.Keep());
+        book.given("Charlie", first, 2_000);
+        book.sitrep("Charlie", new Report.Cantco(STOPPED), Optional.empty(), 3_000);
+        assertEquals(new Row(ObjectiveRecord.State.CANTCO, Optional.of(STOPPED)), row(registers, "Charlie"));
+        return first;
+    }
+
+    /** A step's row DONE or PAUSED holds no squad on it after a restart, as before. */
+    @Test
+    void aDoneOrPausedRowHoldsNoSquadOnItsStep() {
+        Registers registers = new Registers(state.resolve("registers"));
+        ObjectiveBook book = new ObjectiveBook(() -> registers);
+        io.github.jayessdeesea.minecraft.command.FarmMission farm = io.github.jayessdeesea.minecraft.command.FarmMission.atSeaLevel(1, 3);
+        book.planned(farm, 1_000);
+        Objective first = new Objective(farm.said(farm.steps().getFirst()), new Position(24, 63, 56), "step 1", new Objective.Task.Keep());
+        Objective second = new Objective(farm.said(farm.steps().get(1)), new Position(24, 63, 56), "step 2", new Objective.Task.Keep());
+        book.given("Charlie", first, 2_000);
+        book.done(farm, farm.steps().getFirst(), "nothing over y=62", 3_000);
+        assertEquals(Optional.empty(), new ObjectiveBook(() -> registers).squadOn(first.mission()), "a DONE row");
+        book.given("Charlie", second, 4_000);
+        book.sitrep("Charlie", new Report.Cantco("can't cut the staircase further: water or lava beside step 4"), Optional.empty(), 5_000);
+        book.paused(farm, "water or lava beside step 4", 6_000);
+        assertEquals(Optional.empty(), new ObjectiveBook(() -> registers).squadOn(second.mission()), "a PAUSED row, CANTCO before it");
+    }
+
     private record Row(ObjectiveRecord.State state, Optional<String> why) {
     }
 

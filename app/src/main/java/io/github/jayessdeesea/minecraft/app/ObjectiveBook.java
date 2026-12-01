@@ -55,6 +55,8 @@ final class ObjectiveBook {
         ObjectiveRecord row = planned.map(r -> r.now(ObjectiveRecord.State.UNDER_WAY, Optional.of(squad), Optional.empty(), now)).orElse(null);
         if (row != null) {
             registers.get().update(row);
+            // Taken over from another squad - a CANTCO'd step given another: the one it was taken from no longer reports into it.
+            planned.get().squad().filter(was_ -> !was_.equals(squad)).ifPresent(was_ -> open.computeIfPresent(was_, (k, o) -> o.id() == planned.get().id() ? null : o));
         } else if (joined.isPresent()) {
             row = joined.get();
         } else {
@@ -67,12 +69,20 @@ final class ObjectiveBook {
     }
 
     /**
-     * The squad the register has on the step said as {@code said} - its mission and task - under way: who goes back on it
-     * after a restart, when no squad's standing order says so yet.
+     * The squad the register has on the step said as {@code said} - its mission and task - under way or CANTCO: who goes
+     * back on it after a restart, when no squad's standing order says so yet.
      */
     synchronized Optional<String> squadOn(String said) {
-        return registers.get().objectives().stream().filter(r -> r.state() == ObjectiveRecord.State.UNDER_WAY && (r.mission() + ": " + r.task()).equals(said))
+        return registers.get().objectives().stream().filter(r -> onIt(r) && (r.mission() + ": " + r.task()).equals(said))
                 .flatMap(r -> r.squad().stream()).reduce((first, last) -> last);
+    }
+
+    /**
+     * Whether {@code row}'s squad is on it: under way, or CANTCO - a squad that can't go on keeps its step, waiting where
+     * it stopped, till the platoon leader gives it other work (operator, 2026-11-29).
+     */
+    private static boolean onIt(ObjectiveRecord row) {
+        return row.state() == ObjectiveRecord.State.UNDER_WAY || row.state() == ObjectiveRecord.State.CANTCO;
     }
 
     /** {@code squad} holding {@code objective} at {@code now}: written if no row of it is open - the first decision after a restart. */
@@ -128,7 +138,7 @@ final class ObjectiveBook {
 
     private void keep(ObjectiveRecord row) {
         registers.get().update(row);
-        if (row.state() == ObjectiveRecord.State.UNDER_WAY || row.state() == ObjectiveRecord.State.CANTCO) {
+        if (onIt(row)) {
             open.put(row.squad().orElseThrow(), row);
         } else {
             open.remove(row.squad().orElseThrow());
