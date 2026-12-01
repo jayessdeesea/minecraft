@@ -4584,6 +4584,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                 if (killed >= DangerAreas.DEATHS && blockedBy.isEmpty()) {
                     blockedBy = Optional.of(killed + " killed within " + (int) DangerAreas.RADIUS + " blocks of its stairs in a day - a danger area");
                 }
+                chainOfCommand.workStopped(Plan.squadOf(squadName), o, io.github.jayessdeesea.minecraft.bot.supply.MineStop.word(crewCut, blockedBy.isPresent()));
                 // Its tunnels into a danger area given up, the head safe or not (MineDanger; live, field598, four of Charlie down one gallery) -
                 // every level cut from its head, not the squad's alone: live (field605), Olga killed on a second level the check never saw.
                 Stream.concat(Stream.of(state.stairs), squadStairs.values().stream().filter(l -> l.head().equals(state.stairs.head()))).distinct().forEach(level -> {

@@ -12,6 +12,7 @@ import io.github.jayessdeesea.minecraft.command.SquadLeader;
 import io.github.jayessdeesea.minecraft.command.SquadOrder;
 import io.github.jayessdeesea.minecraft.command.TerrainSurvey;
 import io.github.jayessdeesea.minecraft.command.TimeOfDay;
+import io.github.jayessdeesea.minecraft.command.WorkStop;
 import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
 import io.github.jayessdeesea.minecraft.command.telemetry.RecordedEvents;
 import org.apache.logging.log4j.LogManager;
@@ -54,7 +55,11 @@ final class SquadCommand {
     private final AtomicBoolean busy = new AtomicBoolean();
 
     private volatile SquadOrder order;
+    /** Guards {@code objective} against {@code stopped}: a stop is held only on the objective it was met on. */
+    private final Object objectiveLock = new Object();
     private volatile Objective objective;
+    /** Its work stopped where its drills can't go on, on the objective it was met on - written under {@code objectiveLock}. */
+    private volatile Optional<WorkStop> stopped = Optional.empty();
     private volatile boolean newObjective;
     private volatile long lastDecisionMillis = Long.MIN_VALUE / 2;
     // The reports last answered - a decision is triggered early only when these change.
@@ -146,7 +151,12 @@ final class SquadCommand {
         if (objective != null && noneFree(plans.values().stream().map(Plan::role).toList(), objective.task())) {
             return noneFree(roles(), objective);
         }
-        return squadLeader.report();
+        Report own = squadLeader.report();
+        Optional<WorkStop> stop = stopped;
+        if (!(own instanceof Report.Cantco) && objective != null && stop.filter(w -> w.on().equals(objective)).isPresent()) {
+            return new Report.Cantco(stop.get().why()); // its squad leader's own CANTCO first: a stop never masks it
+        }
+        return own;
     }
 
     /**
@@ -256,9 +266,32 @@ final class SquadCommand {
         return fresh;
     }
 
+    /**
+     * Its work as the squad loop saw it on {@code on}: a stop its drills can't go on from is held while the squad is on
+     * that objective ({@link WorkStop#next}), and said once up the chain as its CANTCO - journalled and on the net. A
+     * detachment's stairs stop isn't the squad's to tell: its objective isn't the squad's, so its word changes nothing.
+     */
+    void workStopped(Objective on, WorkStop.Word word) {
+        Optional<WorkStop> said;
+        synchronized (objectiveLock) {
+            Optional<WorkStop> next = WorkStop.next(stopped, objective, on, word);
+            said = WorkStop.said(stopped, next) ? next : Optional.empty();
+            stopped = next;
+        }
+        said.ifPresent(w -> {
+            orders.cantco(name, w.why(), clockwork.millis());
+            radio.accept("[" + name + " -> PL] CANTCO: " + w.why());
+        });
+    }
+
     void receiveObjective(Objective given) {
         squadLeader.receiveObjective(given);
-        objective = given;
+        synchronized (objectiveLock) {
+            if (!given.equals(objective)) {
+                stopped = Optional.empty();
+            }
+            objective = given;
+        }
         newObjective = true;
     }
 

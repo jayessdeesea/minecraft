@@ -10,11 +10,14 @@ import io.github.jayessdeesea.minecraft.command.SoldierStatus;
 import io.github.jayessdeesea.minecraft.command.SquadLeader;
 import io.github.jayessdeesea.minecraft.command.DrillSquadLeader;
 import io.github.jayessdeesea.minecraft.command.TerrainSurvey;
+import io.github.jayessdeesea.minecraft.command.WorkStop;
 import io.github.jayessdeesea.minecraft.command.telemetry.RecordedEvents;
 import io.github.jayessdeesea.minecraft.command.telemetry.Decision;
+import io.github.jayessdeesea.minecraft.command.telemetry.OrderEvent;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -99,5 +102,81 @@ class SquadCommandTest {
     void anOrderThatStandsWithItsCantcoAsItWasIsNoRow() {
         assertEquals(Optional.empty(), SquadCommand.decisionRow(true, true, true), "the CANTCO already said");
         assertEquals(Optional.empty(), SquadCommand.decisionRow(true, false, false), "nothing changed");
+    }
+
+    private static final Objective MINE = new Objective("Cut the mine down to the iron", new Position(4, 16, 4), "Stone and iron for the camp",
+            new Objective.Task.Mine());
+    private static final Objective WALL = new Objective("Wall the camp in", new Position(0, 64, 0), "Nothing walks in", new Objective.Task.Fortify());
+    private static final String R = "can't cut the staircase further: no floor under step 12 - not floored: 24 blocks put under it already";
+
+    private final List<String> net = new ArrayList<>();
+    private final RecordedEvents journal = new RecordedEvents();
+    private final SquadCommand miners = new SquadCommand("Alpha", (SquadLeader) Proxy.newProxyInstance(SquadLeader.class.getClassLoader(),
+            new Class<?>[]{SquadLeader.class}, (proxy, method, args) -> method.getName().equals("report") ? new Report.Idle() : null),
+            net::add, new ModelCalls(), new SimClock(), new Faults(() -> 0L), new OrderEvents(new ForceJournal(journal, Optional::empty)));
+
+    private List<String> cantcoRows() {
+        return journal.of(OrderEvent.class).stream().filter(e -> e.event() == OrderEvent.Event.CANTCO).map(OrderEvent::reason).toList();
+    }
+
+    /** The squad's work stopped where its drills can't go on (command.WorkStop): its CANTCO, said once, and its report. */
+    @Test
+    void aWorkStopIsOneLineOnTheNetAndOneCantcoRow() {
+        miners.receiveObjective(MINE);
+        miners.workStopped(MINE, new WorkStop.Word.Stopped(11, R));
+        assertEquals(List.of("[Alpha -> PL] CANTCO: " + R), net);
+        assertEquals(List.of(R), cantcoRows());
+        assertEquals(new Report.Cantco(R), miners.report());
+    }
+
+    @Test
+    void theSameStopAgainIsSilent() {
+        miners.receiveObjective(MINE);
+        miners.workStopped(MINE, new WorkStop.Word.Stopped(11, R));
+        miners.workStopped(MINE, new WorkStop.Word.Stopped(11, R));
+        miners.workStopped(MINE, new WorkStop.Word.None());
+        assertEquals(1, net.size(), net.toString());
+        assertEquals(1, cantcoRows().size());
+        assertEquals(new Report.Cantco(R), miners.report());
+    }
+
+    @Test
+    void anotherObjectiveClearsTheStop() {
+        miners.receiveObjective(MINE);
+        miners.workStopped(MINE, new WorkStop.Word.Stopped(11, R));
+        miners.receiveObjective(WALL);
+        assertEquals(new Report.Idle(), miners.report());
+        miners.receiveObjective(MINE);
+        assertEquals(new Report.Idle(), miners.report(), "given back, the stop before isn't held");
+    }
+
+    @Test
+    void aWordOnAnObjectiveNoLongerTheSquadsIsIgnored() {
+        miners.receiveObjective(WALL);
+        miners.workStopped(MINE, new WorkStop.Word.Stopped(11, R));
+        assertEquals(List.of(), net);
+        assertEquals(new Report.Idle(), miners.report());
+    }
+
+    @Test
+    void givenBackAndStoppedAgainIsSaidAgain() {
+        miners.receiveObjective(MINE);
+        miners.workStopped(MINE, new WorkStop.Word.Stopped(11, R));
+        miners.receiveObjective(WALL);
+        miners.receiveObjective(MINE);
+        miners.workStopped(MINE, new WorkStop.Word.Stopped(11, R));
+        assertEquals(2, net.size(), net.toString());
+        assertEquals(2, cantcoRows().size());
+    }
+
+    @Test
+    void theSquadLeadersOwnCantcoIsNotMaskedByAHeldStop() {
+        Report own = new Report.Cantco("no route to the objective");
+        SquadCommand stuck = new SquadCommand("Alpha", (SquadLeader) Proxy.newProxyInstance(SquadLeader.class.getClassLoader(),
+                new Class<?>[]{SquadLeader.class}, (proxy, method, args) -> method.getName().equals("report") ? own : null),
+                net::add, new ModelCalls(), new SimClock(), new Faults(() -> 0L), new OrderEvents(new ForceJournal(journal, Optional::empty)));
+        stuck.receiveObjective(MINE);
+        stuck.workStopped(MINE, new WorkStop.Word.Stopped(11, R));
+        assertEquals(own, stuck.report());
     }
 }

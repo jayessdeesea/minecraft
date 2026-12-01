@@ -35,8 +35,7 @@ The design, its rows and commit sequence: "Design" below (2026-11-26); its decis
 
 On main: commit 0's rows - `TaskRegisterTest` rows 4-6, `MinerTest`'s hollow rows on `Stopped` and its `why` (commit 2
 adds the kind), and `MineSimulationTest.aStairStoppedOverAHollowItCantFloorWaitsAtTheHeadAndSaysSo`, 50 sim minutes, the
-cutter waiting at the head already, its squad's CANTCO to the platoon leader known for commit 2
-(`HOLLOW_SQUAD_CANTCO_KNOWN`) and its `[Retry]` (`HOLLOW_RETRY_KNOWN`), retired with 4b (decision 11). Commit 1 (4a,
+cutter waiting at the head already, its squad's CANTCO to the platoon leader passing (2b), and its `[Retry]` (`HOLLOW_RETRY_KNOWN`), retired with 4b (decision 11). Commit 1 (4a,
 R-own): `TaskRegister` holds a member's CANTCO with the task it was raised on, and a tasking carrying another's CANTCO
 is judged by the world. Commit 3 (4d, R-answer): an order changed while the same CANTCO stands answers nothing
 (`SoldierRequestsTest`). The sim can't show the misfiling half: it has no camp, so no `PoliceCall` hands a cutter a dig
@@ -44,9 +43,14 @@ is judged by the world. Commit 3 (4d, R-answer): an order changed while the same
 
 2a on main: `bot.supply.MineStop` names a stair's stop (FLOODED, HOLLOW, UNFLOORED) and the shaft closes on FLOODED
 alone (`MineStop.closing`).
+2b on main: a stair stopped over a hollow or with no floor is its squad's CANTCO to the platoon leader (`command.WorkStop`
+in `SquadCommand`), said once and held till the stairs pass the step or another objective.
 
 Commit 2 is redesigned for decision 1 (designer, 2026-11-29): 2a, 2b, 2c and 2d under "Commit 2, redesigned" below, which
-replaces the design's commit 2 wherever they differ.
+replaces the design's commit 2 wherever they differ. 2a and 2b are on main: the stop typed (`bot.supply.MineStop`), only
+FLOODED closing the shaft, and a stop that doesn't close it the squad's CANTCO, said once and held in its report
+(`command.WorkStop`, `SquadCommand.workStopped`; docs/echelons/squad-leader/decisions.md, "Its stairs stopped"). 2c and
+2d are left.
 
 Decided (operator, 2026-11-28):
 1. A stair stopped over a hollow it can't floor: the squad waits at the head and says so up the chain, as mining.md
@@ -296,53 +300,15 @@ platoon leader once on the turn into CANTCO (`ChainOfCommand.onSitreps`, `newCan
 CANTCO (`ObjectiveBook.sitrep`). `DrillPlatoonLeader` reads no report: woken, its rules give the squad the step it holds
 (`FarmMissions.guarded`) and an equal objective is held with no OPORD - the squad waits, as decision 1 asks.
 
-Types:
-- `bot/supply/MineStop { FLOODED(closes), HOLLOW, UNFLOORED }`, with `said(why)` (the one home of "can't cut the
-  staircase further: "), `closing(crew)` and `word(crew)`.
-- `Miner.Progress.Stopped(MineStop kind, int step, String why)`: `step` is the cut's index, as `Working(step, steps)`'s;
-  a miner waiting behind reports `Working` at step 1, so "the stairs went on" needs the step. Sites: the closed-stairs
-  return and the water-or-lava return FLOODED; the step over a cave `flooring.isEmpty() ? UNFLOORED : HOLLOW`. Typing
-  the first two FLOODED answers as today's match on "water or lava beside step" does: the "no floor" hazard reaches
-  only the third.
-- `command/WorkStop(Objective on, int step, String why)` and `sealed Word { Stopped(step, why); CutTo(step); None }`:
-  the squad's work stopped where its drills can't go on, on the objective it was met on. Held in
-  `SquadCommand.stopped`, memory, till the stairs pass that step or another objective is given. No static.
-
-Rows:
-- `MineStop.closing(crew)`, the first closing stop's why, crew order kept: [] and [Working] empty; [FLOODED W] W;
-  [HOLLOW] and [UNFLOORED] empty (decisions 1, 8); [Working, FLOODED W] W.
-- `MineStop.word(crew)`: any closing stop -> None (the shaft's own path says it); else the first stop ->
-  Stopped(step, said(why)), outranking a miner waiting behind; else the furthest Working step, Done as MAX -> CutTo;
-  else None.
-- `WorkStop.next(held, current, on, word)` and `said(held, next) = next present and != held` (O the mine objective,
-  O' another): 1 none/O/O/Stopped(11,R) -> (O,11,R), said; 2 held, Stopped(11,R) again -> held, silent; 3 the words'
-  count changed -> held, silent; 4 CutTo(0), a miner behind -> held; 5 CutTo(11) -> held; 6 CutTo(12) or MAX -> none;
-  7 None, nobody on the stairs -> held; 8 held on O, current O', a stale cycle on O -> none; 9 none, current O', word
-  on O -> none; 10 held on O, current O', Stopped(3,R3) on O' -> (O',3,R3), said; 11 none after 6, Stopped(20,R20) ->
-  new, said.
-
-Shell:
-- `SquadCommand` (+~25): `volatile Optional<WorkStop> stopped`, written under the monitor that guards `objective`;
-  `workStopped(on, word)` computes next and said under it, and outside it, when said, journals `orders.cantco(name,
-  why, now)` and radios `"[" + name + " -> PL] CANTCO: " + why`. `receiveObjective`: a different objective clears
-  `stopped` under the same monitor (O, O', O can't leave a stale stop). `report()`: after the base and `noneFree`
-  returns, `Cantco(why)` while `stopped` is on the current objective; `give()` keeps reading `squadLeader.report()`, so
-  no CANTCO is said twice.
-- `ChainOfCommand.workStopped(squad, on, word)` (+4).
-- `SoldierRunner`, net zero, only the shaft's test and the stairs' report lines, never `register()` or the scheduler:
-  the shaft's `blockedBy` becomes `MineStop.closing(crewCut)` (2a, -1); `chainOfCommand.workStopped(squadName, o,
-  MineStop.word(crewCut))` after it, `o` the cycle's own objective (2b, +1); the stairs' report says
-  `MineStop.said(why)` (2b) and only while "cut the mine" is the soldier's task, from `SoldierState.tasked` (2c, in
-  place, under 200 characters, fully qualified names so no import line).
-- MinerTest in place (990 lines): the kind asserted through `assertInstanceOf(...).kind()` at the three FLOODED rows,
-  the hollow row (HOLLOW) and the four-blocks row (UNFLOORED); `closing` and `word` rows in a new `MineStopTest`.
+Left, as designed:
+- 2c, `SoldierRunner` in place, net zero: the stairs' report line says `MineStop.said(why)` only while "cut the mine" is
+  the soldier's task, from `SoldierState.tasked` - under 200 characters, fully qualified names so no import line; never
+  `register()` or the scheduler.
 
 | # | What | Kind | Tests | Risk |
 |---|---|---|---|---|
-| 2a | `MineStop`, `Stopped(kind, step, why)`, the shaft's test reads the kind | refactor | MinerTest kinds, `closing` rows, every sim unchanged | none if FLOODED's equivalence holds; reviewer on Opus |
-| 2b | `WorkStop`: the squad's CANTCO on a stop that doesn't close the shaft, said once, held in its report | behaviour | WorkStopTest 1-11, `word` rows, SquadCommandTest (one radio line and one row, a repeat silent, another objective clears, given back and stopped again said again); the sim's `mine/hollow-squad-cantco` flips | a mine sim meeting a hollow wakes its platoon leader and its row reads CANTCO |
 | 2c | the stairs' stop said only while the mine is the soldier's task | behaviour | commit 1's rows pin the register half; `soldier.sh` live | can be held alone |
-| 2d | `ObjectiveBook.squadOn` reads CANTCO rows (decision 9) | behaviour | an ObjectiveBookTest row | every squad CANTCO across a restart |
+| 2d | `ObjectiveBook.squadOn` reads CANTCO rows (decision 9), and `ObjectiveBook.given` keeps a CANTCO row its squad's | behaviour | an ObjectiveBookTest row | every squad CANTCO across a restart |
 
 Docs with 2b: docs/echelons/squad-leader/decisions.md, a paragraph on the squad's stop (said once, held till the stairs
 pass the step or another objective; the cutter waits at the head; only water or lava closes the shaft);

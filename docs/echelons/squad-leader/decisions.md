@@ -79,6 +79,16 @@ A share with nothing in it to work is no spell and isn't behind; a baker idle fo
 (`[Alpha -> PL] Dana, baker, idle: no wheat stored`) and shown in the squad's progress, the platoon leader's view, till a
 spell with work in it has run.
 
+## Its stairs stopped
+A cut the squad's drills can't go on from - a step over a hollow its bridge can't floor, or a cave under a step with no
+more than the reserve of blocks carried (`bot.supply.MineStop`) - is the squad's CANTCO, whatever decides for it
+(`command.WorkStop`): said up the chain once, in the stairs' words - `[Alpha -> PL] CANTCO: can't cut the staircase
+further: no floor under step 12 ...` - and the squad's report while it stands, held till the stairs are cut past that
+step or another objective is given. Its squad leader's own CANTCO, if it has one, is said ahead of it. The cutter waits
+at the head; the squad doesn't go down elsewhere. A detachment's stairs stop isn't the squad's to tell. What closes the
+shaft - water or lava beside a step, a step flooded since it was cut, a danger area - is no stop of this kind
+([platoon-leader/decisions.md](../platoon-leader/decisions.md#the-operators-farm-mission), a mission's PAUSED).
+
 ## Its soldiers' inventories, passed up
 For the platoon leader's armour check, each soldier's inventory - its armour and shield, the copper and iron it carries, its pack's
 room - is read and said in the squad leader's name, and the order that comes back goes to the soldier; no `SquadOrder`

@@ -29,6 +29,7 @@ import io.github.jayessdeesea.minecraft.command.Subsistence;
 import io.github.jayessdeesea.minecraft.command.TerrainSurvey;
 import io.github.jayessdeesea.minecraft.command.TimeOfDay;
 import io.github.jayessdeesea.minecraft.command.WorkArea;
+import io.github.jayessdeesea.minecraft.command.WorkStop;
 import io.github.jayessdeesea.minecraft.command.ai.SpringAiSquadLeader;
 import io.github.jayessdeesea.minecraft.command.ai.SquadLeaderPrompts;
 import io.github.jayessdeesea.minecraft.command.telemetry.Echelon;
@@ -799,6 +800,11 @@ public class ChainOfCommand implements DisposableBean {
     /** {@code squad}'s soldiers' standing plans, as kept, and how each one's work order stands, for its squad leader's next look. */
     public void receivePlans(String squad, Map<String, Plan> plans, Map<String, String> workOrders) {
         squads.get(squad).receivePlans(plans, workOrders);
+    }
+
+    /** {@code squad}'s work as its squad loop saw it on {@code on}: a stop its drills can't go on from is its CANTCO (WorkStop). */
+    public void workStopped(String squad, Objective on, WorkStop.Word word) {
+        squads.get(squad).workStopped(on, word);
     }
 
     /** {@code squad}'s standing order, if its squad leader has issued one. */

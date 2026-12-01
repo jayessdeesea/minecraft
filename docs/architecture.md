@@ -19,7 +19,7 @@ facts drive the entire control-loop design:
   |---|---|---|
   | Squad leader's routine look | every SITREP - the squad loop's second | every 20 seconds |
   | Squad leader, on a soldier's new CANTCO or contact | that SITREP | not within 8 seconds of its last decision |
-  | Platoon leader, on a request (a task done or stalled, Class I RED, a squad leader's CANTCO) | that SITREP | not within a minute of its last decision |
+  | Platoon leader, on a request (a task done or stalled, Class I RED, a squad's CANTCO) | that SITREP | not within a minute of its last decision |
   | Where the decision runs | the squad leader's where it's asked, on the squad loop's thread: its order stands before that SITREP's orders go out. The platoon leader's on its own thread, started at once: its objectives are there for the next SITREP | on the echelon's own thread, queued, timed and alarmed on (`app.ModelCalls`); a routine one is shed while 3 are in flight |
   | The squad leader's terrain survey (a flood of the ground its point man can reach) | on the survey's own clock (`app.Surveyed`), on the squad leader's thread: every 20 seconds, or sooner once the point man is 16 blocks from where the last was taken or the objective is another. A decision reads the last one taken | one each decision, taken as it decides, on its thread |
   | The platoon leader's resource surveys (what each squad sees to gather) | one each decision, on its thread | the same |

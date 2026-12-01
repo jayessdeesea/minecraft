@@ -98,7 +98,8 @@ The platoon leader's books are kept by code, never asked of the model (operator,
   superseded), when and why. Written when the platoon leader gives a squad an
   objective - its open one, if another, relieved - or holds one no row is open for (the first decision after a
   restart); and each squad's SITREP pushed into its row as it comes, every second (operator, 2026-11-21: the squad
-  leaders push updates to the platoon leader): its squad leader's CANTCO with why, its task's progress as said, done
+  leaders push updates to the platoon leader): its squad's CANTCO with why - its squad leader's, or its work stopped
+  (`command.WorkStop`) - its task's progress as said, done
   with what was measured (`app.ObjectiveBook`; `[Objectives] Charlie: Flatten ... CANTCO - no route to ...`). A farm mission's
   step is closed only by the mission's own measure, never by a SITREP's "done" (live, field671, a squad's night mine
   reported its stairs cut and closed the farm's flatten with 640 columns to cut). A farm
@@ -185,7 +186,8 @@ beside a step, a step flooded since it was cut (`Staircase.flooded`), a danger a
 2026-11-25; `FarmMissions.minePaused`, `app.MinePauses`): its row PAUSED with why and no squad, kept across restarts - not a
 dead well, not mined dry - left out of the steps worked and of the count against the squads, and the platoon leader woken,
 so its squad is given other work at once and the plan its next mission; taken up again only when the operator resumes it
-(the chat's `resumeMission`), its stairs read afresh - a close lifted once the water is gone from that step. Its well is sited in its own chunk,
+(the chat's `resumeMission`), its stairs read afresh - a close lifted once the water is gone from that step. Stopped over a hollow they can't floor, the
+mission isn't paused: its squad waits at the head and says so ([squad-leader/decisions.md](../squad-leader/decisions.md#its-stairs-stopped)). Its well is sited in its own chunk,
 templated as it is (`FarmMissions.mineAt`). Where the mineshafts are is kept with the missions, in the task register's rows. Each open mission's
 phase under way is worked at once, a squad each - a wheat farm's floor and a tree farm's flatten together - but one
 flatten at a time, the first given, since the squads flatten one ground (`FarmMissions.worked`). A mission carried on at
@@ -310,8 +312,9 @@ builder's work load or full pack still come first.
 ## When it decides
 When woken, never on a clock (what's next for it: backlog/authority-and-missions.md, step 5): at once on an operator's mission or
 remark, dawn, dusk and dusk near, a squad with no objective, and an escort attached or ended; and
-on a squad's task finished or stalled, its Class I RED, or its squad leader's CANTCO - at the SITREP
-that carries it, or for a model in its place once a minute has passed since its last decision
+on a squad's task finished or stalled, its Class I RED, or its squad's CANTCO - its squad leader's, or its work stopped
+(`command.WorkStop`), on which by rules it gives the squad the step it holds - at the SITREP that carries it, or for a
+model in its place once a minute has passed since its last decision
 ([architecture.md](../../architecture.md#latency-architecture--why-the-hierarchy-is-stratified-by-timescale-not-just-rank)).
 Contact wakes nobody: it's the squad's to handle, and live, a new
 contact every few seconds at night asked the platoon leader every ten. Each decision it makes is a

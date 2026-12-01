@@ -210,8 +210,6 @@ static void assertMinedToTheIron(SimServer server) {
         return x >= -24 && x <= 32 && z >= -24 && z <= 32 && y >= GROUND - 17 && y <= GROUND - 12 ? SimServer.AIR : flat(x, y, z);
     }
 
-    /** Not fixed yet: a squad whose stairs stopped over a hollow says nothing up the chain. Commit 2 of backlog/cantco-register.md. */
-    private static final boolean HOLLOW_SQUAD_CANTCO_KNOWN = true;
     /** Not fixed yet: the cutter's CANTCO isn't counted, so no [Retry] is said. Commit 4 of backlog/cantco-register.md. */
     private static final boolean HOLLOW_RETRY_KNOWN = true;
 
@@ -249,7 +247,7 @@ static void assertMinedToTheIron(SimServer server) {
         assertEquals(List.of(), cantcos.stream().filter(l -> l.contains("\"echelon\":\"soldier\"") && !l.contains("\"kind\":\"cut the mine\"")
                 && l.contains("can't cut the staircase")).toList(), "no task CANTCO'd on the stairs' reason");
         List<String> upTheChain = log.stream().filter(l -> l.contains("[Alpha -> PL] CANTCO") && l.contains("can't cut the staircase")).toList();
-        KnownFailure.eval("mine/hollow-squad-cantco", !upTheChain.isEmpty(), HOLLOW_SQUAD_CANTCO_KNOWN,
+        KnownFailure.eval("mine/hollow-squad-cantco", !upTheChain.isEmpty(), false,
                 upTheChain.size() + " CANTCO(s) on the stop from Alpha to the platoon leader");
         List<String> retries = log.stream().filter(l -> l.contains("[Retry]") && l.contains("can't cut the staircase")).toList();
         KnownFailure.eval("mine/hollow-retry", !retries.isEmpty(), HOLLOW_RETRY_KNOWN, retries.size() + " [Retry] line(s) on the stop");
