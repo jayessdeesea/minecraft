@@ -59,7 +59,7 @@ each routine the site and the cells it works on ([routines.md](routines.md)).
 | `Moving` | On its way, or cutting or building a step on the way. |
 | `InPosition` | Arrived; holding. |
 | `InContact(hostiles)` | Fighting. |
-| `Cantco(reason)` | Can't comply, and why: no route (with the price of a riskier route if one exists), or the routine's failure ("can't cut the staircase further: water or lava beside step 2"). After 3 failed plans. |
+| `Cantco(reason)` | Can't comply, and why: no route (with the price of a riskier route if one exists), or the routine's failure ("can't cut the staircase further: water or lava beside step 2") while that routine's work is its task - the stairs' while it is on "cut the mine", or has no tasking yet (`SoldierState.reportsFor`). After 3 failed plans. |
 | `LinkingUp` | Respawned, and closing on its squad. Set by the squad's drill, not by the soldier. |
 | `Recovering` | Stranded, and the squad's recovery drill getting it out. Shown to the squad leader in place of its CANTCO, at the rear; set by the drill, not by the soldier. |
 | `Building(placed, cells)` | Filling the cells of its `Place`: so many in. A `Place` it can't finish is a `Cantco`. |

@@ -49,8 +49,10 @@ in `SquadCommand`), said once and held till the stairs pass the step or another 
 Commit 2 is redesigned for decision 1 (designer, 2026-11-29): 2a, 2b, 2c and 2d under "Commit 2, redesigned" below, which
 replaces the design's commit 2 wherever they differ. 2a and 2b are on main: the stop typed (`bot.supply.MineStop`), only
 FLOODED closing the shaft, and a stop that doesn't close it the squad's CANTCO, said once and held in its report
-(`command.WorkStop`, `SquadCommand.workStopped`; docs/echelons/squad-leader/decisions.md, "Its stairs stopped"). 2c and
-2d are left.
+(`command.WorkStop`, `SquadCommand.workStopped`; docs/echelons/squad-leader/decisions.md, "Its stairs stopped"). 2c is
+on main: the stairs' stop is said in a soldier's report only while "cut the mine" is its task, or before it has any
+(`SoldierState.reportsFor`); under another tasking the chain's next branch reports - a police call's dig its clearer's
+work. Its live check is the item's last line, `soldier.sh`. 2d is left.
 
 Decided (operator, 2026-11-28):
 1. A stair stopped over a hollow it can't floor: the squad waits at the head and says so up the chain, as mining.md
@@ -301,13 +303,9 @@ CANTCO (`ObjectiveBook.sitrep`). `DrillPlatoonLeader` reads no report: woken, it
 (`FarmMissions.guarded`) and an equal objective is held with no OPORD - the squad waits, as decision 1 asks.
 
 Left, as designed:
-- 2c, `SoldierRunner` in place, net zero: the stairs' report line says `MineStop.said(why)` only while "cut the mine" is
-  the soldier's task, from `SoldierState.tasked` - under 200 characters, fully qualified names so no import line; never
-  `register()` or the scheduler.
 
 | # | What | Kind | Tests | Risk |
 |---|---|---|---|---|
-| 2c | the stairs' stop said only while the mine is the soldier's task | behaviour | commit 1's rows pin the register half; `soldier.sh` live | can be held alone |
 | 2d | `ObjectiveBook.squadOn` reads CANTCO rows (decision 9), and `ObjectiveBook.given` keeps a CANTCO row its squad's | behaviour | an ObjectiveBookTest row | every squad CANTCO across a restart |
 
 Docs with 2b: docs/echelons/squad-leader/decisions.md, a paragraph on the squad's stop (said once, held till the stairs

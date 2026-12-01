@@ -6865,7 +6865,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                             : built.get() instanceof Builder.Progress.Done ? null : new Report.Fortifying())
                     : stairs != null && stairsProgress.get(name) instanceof Miner.Progress.Working(int step, int steps)
                     ? new Report.Mining(step + 1, steps)
-                    : stairs != null && stairsProgress.get(name) instanceof Miner.Progress.Stopped(var kind, var step, String why)
+                    : stairs != null && stairsProgress.get(name) instanceof Miner.Progress.Stopped(var k, var n, String why) && state(name).map(st -> st.reportsFor("cut the mine")).orElse(true)
                     ? new Report.Cantco(io.github.jayessdeesea.minecraft.bot.supply.MineStop.said(why))
                     : placing.containsKey(name) && placeProgress.get(name) instanceof Builder.Progress.Failed(String why)
                     ? new Report.Cantco("can't build what was laid out: " + why)

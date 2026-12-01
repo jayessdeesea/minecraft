@@ -76,6 +76,14 @@ final class SoldierState {
         this.squad = squad;
     }
 
+    /**
+     * Whether a routine's report on {@code task} is its to say: its tasking is that task, or it has none yet. A stop met
+     * on the mine isn't said under another tasking - a step the police call handed it, a dig - where it isn't that work's.
+     */
+    boolean reportsFor(String task) {
+        return tasked.map(t -> t.task().equals(task)).orElse(true);
+    }
+
     /** Its stamp at {@code ts}: a soldier's, of its squad, under the tasking it holds now. */
     Stamp stamp(ForceJournal journal, long ts) {
         return stamp(journal, ts, tasked);
