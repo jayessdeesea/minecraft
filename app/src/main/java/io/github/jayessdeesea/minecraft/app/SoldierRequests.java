@@ -15,7 +15,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * Each soldier's requests to its squad leader, raised and settled from the SITREPs into the chain's
  * {@link RequestLedger} (docs/military-doctrine.md § 4): a CANTCO is answered by a different order once it has cleared.
  * An order that changes while the same CANTCO stands hasn't answered it - the squad leader's order didn't clear what
- * the soldier couldn't do - so the request stays open from its first raise and alarms at its deadline. Thread-safe.
+ * the soldier couldn't do - so the request stays open from its first raise and alarms at its deadline; nor has a contact
+ * report in between. Thread-safe.
  */
 final class SoldierRequests {
 
@@ -32,6 +33,10 @@ final class SoldierRequests {
                 cantcoOrders.putIfAbsent(soldier.name(), soldier.order());
                 requests.raise(key, RequestLedger.Echelon.SQUAD_LEADER, soldier.name() + " of " + sitrep.squad(), "CANTCO: " + reason, now)
                         .ifPresent(LOG::info);
+            } else if (soldier.report() instanceof Report.InContact) {
+                // A fight in between neither clears nor answers a standing CANTCO: what the soldier couldn't do is
+                // still undone, and the fight's order is no answer to it. The order held stays the one at the raise.
+                continue;
             } else if (cantcoOrders.remove(soldier.name()) instanceof Order held) {
                 if (!answers(held, soldier.order())) {
                     requests.settle(key);

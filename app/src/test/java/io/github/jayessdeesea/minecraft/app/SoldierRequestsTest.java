@@ -59,6 +59,53 @@ class SoldierRequestsTest {
                 squadLeaderLine());
     }
 
+    /** A contact report between two CANTCOs of one reason answers nothing: open from the first raise, its alarm at 60 s. */
+    @Test
+    void aContactReportBetweenTwoCantcosOfOneReasonIsNoAnswer() {
+        sitrep(A, CANTCO, 0);
+        sitrep(FAR_B, new Report.InContact(1), 1_000);
+        sitrep(A, CANTCO, 2_000);
+
+        assertTrue(ledger.isOpen("soldier:Ivy"));
+        assertEquals(1, ledger.alarms(61_000).size());
+        assertEquals("  squad leader: 0 answered, 0 settled by themselves, 1 alarms, 1 open", squadLeaderLine());
+    }
+
+    /** A contact, then the CANTCO gone under another kind of order: answered once, timed from the first raise. */
+    @Test
+    void aCantcoClearedAfterAContactIsAnsweredFromItsFirstRaise() {
+        sitrep(A, CANTCO, 0);
+        sitrep(FAR_B, new Report.InContact(1), 1_000);
+        sitrep(DIG, new Report.Idle(), 5_000);
+
+        assertEquals("  squad leader: 1 answered (median 5 s, longest 5 s), 0 settled by themselves, 0 alarms, 0 open",
+                squadLeaderLine());
+    }
+
+    /**
+     * A contact, then a CANTCO of another reason: the soldier's one request, still open from the first raise and saying
+     * its first reason - the ledger holds a request a soldier, not one a reason.
+     */
+    @Test
+    void aCantcoOfAnotherReasonAfterAContactIsTheSameRequest() {
+        sitrep(A, CANTCO, 0);
+        sitrep(FAR_B, new Report.InContact(1), 1_000);
+        sitrep(A, new Report.Cantco("no tool"), 2_000);
+
+        assertEquals(1, ledger.alarms(61_000).size());
+        assertEquals(List.of("  squad leader: 0 answered, 0 settled by themselves, 1 alarms, 1 open",
+                "    open 61 s: Ivy of Charlie - CANTCO: no route"),
+                ledger.review(61_000).stream().filter(l -> l.startsWith("  ")).toList());
+    }
+
+    @Test
+    void aContactWithNoCantcoBeforeItRaisesNothing() {
+        sitrep(A, new Report.InContact(1), 0);
+        sitrep(FAR_B, new Report.Idle(), 1_000);
+
+        assertEquals("none", squadLeaderLine());
+    }
+
     @Test
     void aCantcoClearedUnderAnotherKindOfOrderIsAnswered() {
         sitrep(A, CANTCO, 0);

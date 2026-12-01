@@ -38,3 +38,12 @@ The register and requests:
 - `Report.Cantco` with its work as a type: backlog/one-home.md A2.
 - Whether a `noneFree` CANTCO should free the squad's step - the operator's question.
 - Whether `Miner.bridged` is cleared when a paused mission is resumed - not read.
+
+Seen in field758 (2026-12-01), not this item's:
+- Phantom contacts at the stair head: Alice of Alpha 390 `contact begun` (OVERHEAD, FIGHTS) over 5.5 h, hurt 37 times,
+  each contact taking her off the cut and making a new tasking.
+- The wheat farm at chunk (1,3) reads drifted every 5 min with the same Work (dig 2, till 2, sow 2) and is DONE again in
+  about a minute (`TemplateDrift.drifted`): two cells never put right, or crops misread. A tracer's.
+- A soldier whose last report before death or a disconnect is a contact or a CANTCO keeps its CANTCO request open while
+  absent: an alarm, an open line each dawn, and on its return an answer credited to the squad leader or a settle
+  (`SoldierRequests` keeps `cantcoOrders` for soldiers missing from the SITREP).

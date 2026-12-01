@@ -123,7 +123,8 @@ both decide in that SITREP (a model in either's place waits as docs/architecture
 section gives). Each request is
 logged when raised (`[Request] Bob of Alpha -> squad leader: CANTCO: ...`). It's answered when the
 echelon it went to changes the order it was about, judged once the CANTCO has cleared (an order
-that changes while it stands answers nothing): the soldier's to another kind, or to a place
+that changes while it stands answers nothing, and a contact report in between, under the fight's
+order, doesn't clear it): the soldier's to another kind, or to a place
 more than 4 blocks off (a formation's places shift a block or two every cycle, which answers
 nothing); the squad's objective, for a task; and only a `FARM` objective for a request for food -
 another order is logged as not answering it, and the request stays open. In the platoon leader's prompt
