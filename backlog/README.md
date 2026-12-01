@@ -40,8 +40,8 @@ the field.
 Design sketch, the design itself when there is one (docs/conventions.md, "Docs"), constraints. Optional.
 
 ## Questions
-1. <question> - options, recommendation, `returns-to: triage | design | build`, `answer:` (the operator's, verbatim
-   and dated).
+1. <question> - options, recommendation, `returns-to: triage | design | build`, then the operator's answer,
+   verbatim and dated, after `answer:`
 
 ## History
 - <date> <event>: agreed, submission n from <sha>, failed or bounced and why, answered, landed, the field's verdict,
@@ -52,6 +52,13 @@ Design sketch, the design itself when there is one (docs/conventions.md, "Docs")
   in-progress, a `stream:` (docs/conventions.md, "Landing a change").
 - `ready` means the design is settled enough to start; `proposed` still needs thinking.
   `needs-decision` names the decision in Notes or Questions - it's the user's call, not an agent's.
+- A Question is open while its `answer:` is empty; it holds sessions only on a `needs-decision` item. Questions are
+  asked in rounds: a new round's Questions replace the last round's, the answered ones going to History, so the
+  Questions an item holds are one round's.
+- A round is asked open, every `answer:` empty, and is answered by the commit that leaves none open: that commit is the
+  answer's one event. A later edit, the answers' wording included, is not a second; asking again is a new round. After
+  the answer's session is started, a round written already answered - its Questions changing in their count or in a
+  `returns-to:` - starts nothing and is said, as is setting the item back to `needs-decision`.
 - In the field, Proven, Questions and History are written when an item is taken up (the Lifecycle below); an item
   still `proposed` or `ready` may have none.
 - Priority lives only in each item's front matter, never in a list here, so it can't drift.
@@ -72,7 +79,7 @@ any of them, after it is deleted too.
 | failed, the second time | a triage session that only diagnoses | History; `rework`, or `needs-decision` with a Question |
 | bounced | a session that rebases and submits again; not counted | History |
 | a question | any session | Questions: `returns-to:` set, `answer:` empty; `needs-decision` |
-| answered | a session the operator speaks to, writing the answer verbatim and dated | then `returns-to` is taken up |
+| answered | a session the operator speaks to, writing the answer verbatim and dated | then `returns-to` is taken up, once for the commit that answered the round |
 | landed - verdict | the watch, at the window's end | History: met or not, with the lines it rests on |
 | landed - deleted | the watch, when every row is mechanical and met; else the operator accepts and the session they tell deletes it | the evidence in the commit's message |
 | landed - rework | the watch: a revert threshold met, or its commit reverted after a deploy clearly worse (docs/watches/garrison.md, step 8), `git revert` through the queue; the revert's commit keeps the item as it stands on main (a revert of the landing would undo its record), sets `rework` and appends | History: the lines it rests on, the revert |
@@ -85,6 +92,7 @@ any of them, after it is deleted too.
 - A partial landing edits the item down to what's left.
 - Nothing an item points at is removed before it is deleted: its stream's local branch stays, since only main is pushed.
 - Sessions are started from the item by hand; the dispatcher that would start them is backlog/objective-lifecycle.md.
+- Only the operator deletes a `refs/dispatch/*` ref, by hand, to let a start that never moved run again.
 - An item's change lands with its stream's code: there is no landing of the item alone yet (backlog/objective-lifecycle.md).
   A stream holding unfinished code asks its question of the operator in its own session, and writes it into the item
   when it lands; a triage that only diagnoses lands the item with no code.

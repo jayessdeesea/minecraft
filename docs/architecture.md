@@ -280,6 +280,12 @@ modules:
   it (only `app`'s tests, as for `landing`); `tools/ops/launch.sh` builds its jar from the tree it runs. Code outside
   the package `launcher.shell` does no I/O and reads no ambient clock or environment; the shell alone reads Claude
   Code's transcripts, for a session's spend.
+- **`objectives`** — the dispatcher of backlog/objective-lifecycle.md: which session a backlog item's next stage needs
+  (`Dispatcher.decide`), from the items as `ItemReader` reads them, the landing queue's state as `landing state --json`
+  writes it (`QueueCodec`) and the starts already made. It depends on no other module and none depends on it (only
+  `app`'s tests, as for `landing`), so the queue starts no session; the launcher is to run its jar and read its JSON.
+  Jackson reads the queue and an item's front matter, CommonMark its Markdown. Code outside the package
+  `objectives.shell` does no I/O and reads no ambient clock or environment; the shell is not built yet.
 - **`app`** — the Spring Boot composition root: `main()`, DI wiring of concrete beans from every
   other module, and the ArchUnit tests that enforce the boundaries above.
 
@@ -293,8 +299,8 @@ express). Don't pre-split modules speculatively.
 
 **Enforcement: ArchUnit, not JPMS.** `app`'s `ArchitectureTest` encodes the boundary rules above
 (Netty confined to `protocol`; `command` never depends on `command.ai`; `bot` never depends on
-`command.ai`; `command` never depends on Spring or Netty; `landing` and `launcher` each stand alone and their cores do
-no I/O) and runs as part of the normal test
+`command.ai`; `command` never depends on Spring or Netty; `landing`, `launcher` and `objectives` each stand alone and
+their cores do no I/O) and runs as part of the normal test
 suite. Real `module-info.java`/JPMS module-path enforcement was considered and rejected: Spring
 Boot applications almost universally run on the classpath rather than the module path, because
 Spring's proxying/reflection-heavy DI has real friction under JPMS's strong encapsulation.

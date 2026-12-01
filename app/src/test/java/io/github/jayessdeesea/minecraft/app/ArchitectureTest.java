@@ -88,7 +88,7 @@ class ArchitectureTest {
     }
 
     /** Every module of the reactor, for the counts over their sources. */
-    static final List<String> MODULES = List.of("protocol", "command", "command-ai", "bot", "landing", "launcher", "app");
+    static final List<String> MODULES = List.of("protocol", "command", "command-ai", "bot", "landing", "launcher", "objectives", "app");
 
     /** The most lines a source file holds (docs/conventions.md, operator 2026-11-18). */
     static final int MOST_LINES = 1000;
@@ -216,13 +216,15 @@ class ArchitectureTest {
 
     private static final String LANDING = ROOT + ".landing";
     private static final String LAUNCHER = ROOT + ".launcher";
+    private static final String OBJECTIVES = ROOT + ".objectives";
 
     /**
      * The modules that stand alone, each a pure core and its {@code shell}: the merge queue, which runs from an installed
-     * jar to gatekeep this code, and the launcher, which a scheduled run executes. Each uses no other module and none
-     * uses it (app's tests import them for these rules alone).
+     * jar to gatekeep this code, the launcher, which a scheduled run executes, and the objectives' dispatcher, which
+     * the launcher runs as a process. Each uses no other module and none uses it (app's tests import them for these
+     * rules alone).
      */
-    static final List<String> CORES = List.of(LANDING, LAUNCHER);
+    static final List<String> CORES = List.of(LANDING, LAUNCHER, OBJECTIVES);
 
     static Stream<String> cores() {
         return CORES.stream();
@@ -327,7 +329,10 @@ class ArchitectureTest {
                 .orShould().accessTargetWhere(ambient);
     }
 
-    /** What a pure core may depend on: its own packages, the language and the collections, time as values, Jackson. */
+    /**
+     * What a pure core may depend on: its own packages, the language and the collections, time as values, Jackson, and
+     * CommonMark's parser of Markdown held as text.
+     */
     private static boolean listedForAPureCore(String core, JavaClass c) {
         String name = c.getName();
         String pkg = c.getPackageName();
@@ -352,6 +357,7 @@ class ArchitectureTest {
                 "java.time", "java.time.format").contains(pkg)
                 || name.equals("java.util.random.RandomGenerator") || name.startsWith("java.util.random.RandomGenerator$")
                 || name.equals("java.io.IOException")
-                || pkg.startsWith("com.fasterxml.jackson.");
+                || pkg.startsWith("com.fasterxml.jackson.")
+                || pkg.startsWith("org.commonmark.");
     }
 }

@@ -1,5 +1,5 @@
 ---
-status: needs-decision
+status: in-progress
 priority: P1
 stream: claude/recursing-solomon-408615
 ---
@@ -89,6 +89,12 @@ landing goes back to a session that has to sit waiting in `land`; nothing says h
   sessions"); what comes up meanwhile waits in its item.
 - Status-only landings queue behind a running verify (cheap with the exemption, unhurried until
   batching, whose commit 3 here needs: backlog/landing-batches.md).
+- **An answer is one event** (operator, 2026-11-30, the recommendations): an answer amended after its round is fully
+  answered is not a new event - a session not yet started reads the latest text, and one already started is told by the
+  operator in that session; a new round written already answered after the answer's session was started - its
+  Questions differing from the revision before in their count or in a `returns-to` - is not an event but said
+  (`ANSWER_TAKEN_UP`), as is the item set back to `needs-decision` after that start, a round being asked open; only the
+  operator deletes a `refs/dispatch/*` ref, by hand, to let a start that never moved run again.
 
 ### The lifecycle and the item's form
 In backlog/README.md ("Item format", "Lifecycle"), their one home. The dispatcher acts only on an item in that form
@@ -119,8 +125,8 @@ What stays true has moved to `docs/` at landing, so a `landed` item holds only i
 
 ### The dispatcher's rows
 No model; under a file lock; before any start it creates `refs/dispatch/<key>` create-only, the key the event - the failed or bounced `Landing-Id` (one start
-for an entry naming two items), an item's rework count, an item's question number - so one event never starts two
-sessions.
+for an entry naming two items), an item's rework count, the commit that answered an item's round of Questions - so one
+event never starts two sessions.
 
 | Item on main | Queue or field | Answer |
 |---|---|---|
@@ -260,7 +266,7 @@ Risks: a stale branch's `commit.sh`, or a message without the trailer, is not ch
 can go stale silently (`commit.sh` notes it, comparing it with `git log -1 origin/main -- objectives`); items already
 on main fail the next time a commit names them (no grandfathering).
 
-### Design: commits 4-7, the dispatcher (designer, 2026-11-30, on 2b872002; the operator's decisions open: Questions)
+### Design: commits 4-7, the dispatcher (designer, 2026-11-30, on 2b872002; the operator's decisions taken 2026-11-30: the recommendations)
 Where the decided design no longer fits main:
 - The cap is the `launcher` module's (`SessionCap.admit`, the ledger `C:/mc-state/launcher/sessions.jsonl`,
   `launch.lock`); backlog/watches.md already made commit 7 "the dispatcher as a source of the launcher". The
@@ -291,16 +297,24 @@ modelled on `launcher/pom.xml` (shaded, classifier `app`); Jackson, Jackson YAML
   `## Questions`, each item of the first ordered list a `Question(n, returnsTo?, answered)`, answered when non-blank
   text follows `answer:`, backticked or not. Unreadable: no status and `ITEM_UNREADABLE` said; nothing else judged.
 - `ItemFacts(path, onMain?, everOnMain, fromEntry?, roundStart?, reworkCommit?, itemMovedAt?, streamTipAt?,
-  streamExists)`; `roundStart` is the newest main commit whose diff touches `^status: rework$`, so a redesign resets
-  the two-failure count.
+  streamExists, answer?)`; `roundStart` is the newest main commit whose diff touches `^status: rework$`, so a redesign
+  resets the two-failure count; `answer`, exactly while the item is needs-decision with its round answered, is
+  `Answer.of` its `Revision`s on main (`git log --format='%H%x09%cI' HEAD -- <path>`, each read at its commit), the
+  oldest of the unbroken run back from HEAD holding Questions and none open (an unreadable revision passed over, an
+  absent one ending the run), and `asked`, when the item last became needs-decision from HEAD back, and `reaskedAt`,
+  when its round last changed shape. Main is linear
+  (the queue squashes); otherwise `--first-parent`.
 - `QueueCodec.read(json) -> Queue(at, main, halted?, entries)`, each `Entry` QueueView's fields; loud on a version
   other than 1, an unknown state or a missing field.
 - `Started(ref, at, kind, items)` from `refs/dispatch/*`; `Kind {TRIAGE_FIX, TRIAGE_DIAGNOSE, REBASE, DESIGN,
   RETURNS_TO_TRIAGE, RETURNS_TO_DESIGN, RETURNS_TO_BUILD}`; `Start(ref, kind, items, since, entry?, question?, base)`;
   `Said(what, subject, line)`; `Dispatch(starts, next?, said, questionsWaiting)`.
 - Keys, the event never "the" item: `refs/dispatch/landing/<Landing-Id>` (one start an entry, however many items),
-  `refs/dispatch/rework/<slug>/<sha12 of the rework commit>`, `refs/dispatch/answer/<slug>/<n>`; none a prefix of
-  another.
+  `refs/dispatch/rework/<slug>/<sha12 of the rework commit>`, `refs/dispatch/answer/<slug>/<sha12 of the commit that answered
+  its round>`; none a prefix of another. An answer's ref already made, and after it was made the item either set back to
+  needs-decision (`asked`) or its round changed shape (`reaskedAt`: the newest revision whose Questions differ from the
+  readable revision before it in their count or in any Question's `returns-to`; a reworded answer changes neither):
+  said `ANSWER_TAKEN_UP`, never started, and never with "not moved".
 - `Dispatcher.decide(Queue, List<ItemFacts>, List<Started>, now) -> Dispatch`; thresholds 3h not moved, 12h not
   deployed, 48h stale stream, two failures a round. `next` is the oldest start not yet started; empty when halted;
   while a question waits, only a `RETURNS_TO_*` (Question 3). An item acts only in the lifecycle form.
@@ -312,6 +326,22 @@ modelled on `launcher/pom.xml` (shaded, classifier `app`); Jackson, Jackson YAML
   (said, no rebase); D28 failed, then a later entry for the item queued or landed (nothing); D29 verifying after a
   fault (nothing); D30 failures before `roundStart` don't count; D31 one unreadable item, the others unaffected; D32
   a second failure under a new id. `QueueCodecTest` from `StateViewTest`'s JSON; `ItemReaderTest`. ~650 + 550 tests.
+  As built: D1-D20 are the table's rows in order less commit 6's three (D11 is "deployed, inside its window": nothing);
+  `ItemView` carries why an item is unreadable; a start's `base` is main as the queue read it, its `since` the entry's
+  submission, a rework's `roundStart` or an answer's `Answer.at`; only an item's last entry acts for it (D28); an
+  item never on main is read at a failed entry's candidate, and a bounce naming one is said, never started; an entry's
+  item over its cap, or at a third bounce, is said and the entry still starts for its others, the kind the highest
+  count among them; a `NOTHING_TO_LAND` bounce isn't one running, and a path is at fault only between two conflicts;
+  "no entry" for a stale stream is none queued or verifying; a needs-decision item answered is one start, the earliest
+  stage its answers name, keyed `refs/dispatch/answer/<slug>/<sha12>` by the commit that answered its round
+  (`ItemFacts.answer`, `Answer.of`; `AnswerTest` A1-A9), since an item holds one round's Questions (backlog/README.md)
+  and a later round reuses their numbers, while a later edit of the same round is the same answer (h5-h5e), and a
+  round replaced already answered is said, not started (`Answer.reaskedAt`, timed against the start; n3, n3b, n5-n5c,
+  h5f, A10-A15) - a new round with the same shape and no status flip reads as a rewording and is silent, and "after the
+  start" compares commit times with the start ref's committer date (a change in the same second counts as before);
+  every ordered list under Questions is read, and `answer:` with only empty quotes is open; `QueueCodec`
+  refuses a field the form doesn't have; a `stream:` naming no branch is said. Nine items on main have front matter
+  that isn't YAML (an unquoted `doctrine:` holding `: `) and read as unreadable, a line each.
 
 **Commit 5, the shell in shadow** - pure `Briefs.body(Start, ItemFacts, Setting)` and `Digest.text(Dispatch, Queue,
 now)`; shell `Objective` (`dispatch` prints the digest; `dispatch --shadow` prints nothing), `Gather` (the queue by
@@ -380,42 +410,42 @@ can't do).
 The dispatcher's design (Notes, "Design: commits 4-7"); each `returns-to: build`.
 1. **The seam.** (a) Module `objectives`, the launcher running its jar and reading JSON; (b) a package inside
    `launcher`: one jar, no JSON contract, ~200 lines fewer, but reading items leaves its home. Recommendation: (a).
-   `returns-to: build`. `answer:`
+   `returns-to: build`. `answer:` "Defaults" (operator, 2026-11-30: the recommendations)
 2. **Which questions hold starts.** (a) Only an open Question on a `needs-decision` item; (b) any open Question
    anywhere - force-telemetry's question 1 would hold every start from day one. Recommendation: (a), the others said in
-   the digest. `returns-to: build`. `answer:`
+   the digest. `returns-to: build`. `answer:` "Defaults" (operator, 2026-11-30: the recommendations)
 3. **An answered Question's `returns-to` starts while another item's question waits.** Recommendation: yes - answering
-   is the operator responding. `returns-to: build`. `answer:`
+   is the operator responding. `returns-to: build`. `answer:` "Defaults" (operator, 2026-11-30: the recommendations)
 4. **Precedence in one launcher run.** (a) PAGE, then DIG, then dispatch; (b) PAGE, dispatch, DIG. Recommendation: (a).
-   `returns-to: build`. `answer:`
+   `returns-to: build`. `answer:` "Defaults" (operator, 2026-11-30: the recommendations)
 5. **The dispatched session's model.** (a) The launcher task's Sonnet, the briefs delegating design, build and review to
    the agents at their own models; (b) the task on Opus (48 quiet runs a day); (c) a second task on Opus for dispatch,
    under the same cap and lock. Recommendation: (a) for the first weeks, revisited from the ledger. `returns-to: build`.
-   `answer:`
+   `answer:` "Defaults" (operator, 2026-11-30: the recommendations)
 6. **Shadow.** From `launch.sh` before each pass, into `C:/mc-state/objectives/`; a week and three real failed or
    bounced entries naming items, triaged by hand beside their shadow briefs, whichever is later; ended by your word.
-   Recommendation: as stated. `returns-to: build`. `answer:`
+   Recommendation: as stated. `returns-to: build`. `answer:` "Defaults" (operator, 2026-11-30: the recommendations)
 7. **Thresholds.** 3h not moved, 12h not deployed, 48h stale, twice the window, 7 days untimed - guesses, revisited
-   after shadow. Recommendation: take. `returns-to: build`. `answer:`
+   after shadow. Recommendation: take. `returns-to: build`. `answer:` "Defaults" (operator, 2026-11-30: the recommendations)
 8. **Where said lines go.** (a) The digest only; (b) the digest, and their first appearance in the watch log as
-   `[Dispatch]`. Recommendation: (b). `returns-to: build`. `answer:`
+   `[Dispatch]`. Recommendation: (b). `returns-to: build`. `answer:` "Defaults" (operator, 2026-11-30: the recommendations)
 9. **The Window form.** A window ends in a duration from the deploy; one without is said after 7 days; landed items keep
-   their cells and read untimed. Recommendation: yes. `returns-to: build`. `answer:`
+   their cells and read untimed. Recommendation: yes. `returns-to: build`. `answer:` "Defaults" (operator, 2026-11-30: the recommendations)
 10. **Commit 7's timing.** After the shadow's evidence and after the watches stream's L3 (its token cap), coordinated
     with that stream (claude/compassionate-hugle-3805d5), whose L3-L5 touch `launch.sh`, `WatchPass`, `Watch`,
     `SessionCap`; commit 5's `launch.sh` line touches its file too. Recommendation: wait for both, and a written note to
-    that stream. `returns-to: build`. `answer:`
+    that stream. `returns-to: build`. `answer:` "Defaults" (operator, 2026-11-30: the recommendations)
 11. **Live dispatched sessions build from day one**, rather than report only for a week. Recommendation: build - shadow
-    has tested selection and briefs, and every landing passes review and the queue. `returns-to: build`. `answer:`
+    has tested selection and briefs, and every landing passes review and the queue. `returns-to: build`. `answer:` "Defaults" (operator, 2026-11-30: the recommendations)
 12. **A triage fix's base.** The `stream:` tip, or the failed candidate. Recommendation: the stream tip, the candidate
-    only to reproduce. `returns-to: build`. `answer:`
-13. **`record.sh` in commit 5** (usable by hand in shadow) or 7. Recommendation: 5. `returns-to: build`. `answer:`
+    only to reproduce. `returns-to: build`. `answer:` "Defaults" (operator, 2026-11-30: the recommendations)
+13. **`record.sh` in commit 5** (usable by hand in shadow) or 7. Recommendation: 5. `returns-to: build`. `answer:` "Defaults" (operator, 2026-11-30: the recommendations)
 14. **A bounced item never on main.** Said only, or ask landing for `source` in EntryView (QueueView v2) now.
-    Recommendation: said only, v2 a landing follow-up. `returns-to: build`. `answer:`
+    Recommendation: said only, v2 a landing follow-up. `returns-to: build`. `answer:` "Defaults" (operator, 2026-11-30: the recommendations)
 15. **Pruning `refs/dispatch/*`.** Deferred; later, kept while an item they name is on main, plus 14 days.
-    Recommendation: defer. `returns-to: build`. `answer:`
+    Recommendation: defer. `returns-to: build`. `answer:` "Defaults" (operator, 2026-11-30: the recommendations)
 16. **A DESIGN session with nothing to ask builds on in the same session.** Recommendation: yes, under the token cap.
-    `returns-to: build`. `answer:`
+    `returns-to: build`. `answer:` "Defaults" (operator, 2026-11-30: the recommendations)
 
 ## History
 - 2026-11-28 agreed; the form and the rules (commit 0) on main.
@@ -437,3 +467,15 @@ The dispatcher's design (Notes, "Design: commits 4-7"); each `returns-to: build`
   `state --json` read live, its own entry LANDED with this item.
 - 2026-11-30 the operator: go ahead with the dispatcher; designed on 2b872002 (Notes, "Design: commits 4-7"); 16
   decisions to the operator (Questions), so needs-decision.
+- 2026-11-30 answered: "Defaults" - every recommendation taken; commit 4 begun.
+- 2026-11-30 commit 4 (the `objectives` module's pure core: `ItemReader`, `QueueCodec`, `Dispatcher.decide`, D1-D32)
+  built, its rows passing; not yet reviewed.
+- 2026-11-30 commit 4 review round 1 (11 findings: 10 fixed with a row each, the test map's tables left to their
+  regeneration); round 2 found the answer key (the item's
+  last commit) starting a second session for one answer when the item is touched again: back to design, the key made
+  the commit that answered the round (`Answer.of`); the operator's three decisions taken (Decided).
+- 2026-11-30 the redesigned key reviewed (round 1: a round written answered left silent, against decision 2; round 2:
+  that fix untimed): back to design, `Answer.reaskedAt` timed against the start; reviewed, round 1 clean. Commit 4
+  submission 1.
+- 2026-12-01 commit 4 bounced (CONFLICT, docs/architecture.md: the watches stream's token cap changed the launcher's
+  line); rebased onto bcbb91c2, submitted again.

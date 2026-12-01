@@ -40,6 +40,8 @@ tiers above it, not on those below, except within a cycle and along the edges "T
 - **Landing queue:** `landing`, apart from the force entirely.
 - **Launcher:** `launcher`, what a scheduled run executes - the garrison watch's pass and the one cap on sessions -
   apart from the force too.
+- **Objectives:** `objectives`, the dispatcher's pure core - which session a backlog item's next stage needs, from the
+  items, the landing queue's state and the starts made - apart from the force too.
 
 <!-- generated:tiers -->
 | Tier | Area | Main classes | Main lines | Own test classes | Test lines | Test classes reaching it |

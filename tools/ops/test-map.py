@@ -17,12 +17,12 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DOC = os.path.join(ROOT, "docs", "test-map.md")
 P = "io.github.jayessdeesea.minecraft."
 
-# Which modules each module's main code may name: its compile-scope Maven dependencies and itself (`app` has `landing`
-# and `launcher` at test scope only). Its tests may also name what its tests depend on.
+# Which modules each module's main code may name: its compile-scope Maven dependencies and itself (`app` has `landing`,
+# `launcher` and `objectives` at test scope only). Its tests may also name what its tests depend on.
 MODULES = {"protocol": {"protocol"}, "command": {"command"}, "bot": {"bot", "protocol", "command"},
            "command-ai": {"command-ai", "command"}, "landing": {"landing"}, "launcher": {"launcher"},
-           "app": {"app", "protocol", "command", "command-ai", "bot"}}
-TEST_MODULES = dict(MODULES, app=MODULES["app"] | {"landing", "launcher"})
+           "objectives": {"objectives"}, "app": {"app", "protocol", "command", "command-ai", "bot"}}
+TEST_MODULES = dict(MODULES, app=MODULES["app"] | {"landing", "launcher", "objectives"})
 
 TIERS = [("Foundations", ["values", "contract", "wire", "world-model", "telemetry"]),
          ("Getting about", ["navigation", "movement"]),
@@ -33,6 +33,7 @@ TIERS = [("Foundations", ["values", "contract", "wire", "world-model", "telemetr
          ("Garrison shell", ["garrison-shell"]),
          ("Landing queue", ["landing"]),
          ("Launcher", ["launcher"]),
+         ("Objectives", ["objectives"]),
          ("Test harness", ["simulator", "suite"])]
 
 # Classes of bot, command and app filed by name, where their package doesn't say their area. A name here that names no
@@ -60,7 +61,8 @@ AREAS = {
                "LevelPace PatrolBase Role RegistersSaid Site ResourceSite Foothold Stockpile ArmourCheck",
 }
 # Then by package, the first prefix that matches.
-PACKAGES = [("protocol", "wire"), ("landing", "landing"), ("launcher", "launcher"), ("command.ai", "model"),
+PACKAGES = [("protocol", "wire"), ("landing", "landing"), ("launcher", "launcher"), ("objectives", "objectives"),
+            ("command.ai", "model"),
             ("command.telemetry", "telemetry"), ("bot.world", "world-model"),
             ("bot.nav", "navigation"), ("bot.engineer", "navigation"), ("bot.craft", "craft"),
             ("bot.farm", "food-farm"), ("app", "garrison-shell")]
@@ -267,8 +269,9 @@ def build():
                   [fq for fq in by_name.get(stem, []) if main[fq]["module"] in TEST_MODULES[t["module"]]][:1]
         t["subject"] = main[subject[0]]["name"] if subject else None
         theme = next((area for prefix, area in THEMES if t["name"].startswith(prefix)), None)
-        if t["module"] in ("landing", "launcher", "protocol"):
-            t["area"], t["inferred"] = {"landing": "landing", "launcher": "launcher", "protocol": "wire"}[t["module"]], False
+        if t["module"] in ("landing", "launcher", "objectives", "protocol"):
+            t["area"], t["inferred"] = {"landing": "landing", "launcher": "launcher", "objectives": "objectives",
+                                        "protocol": "wire"}[t["module"]], False
         elif subject:
             t["area"], t["inferred"] = main[subject[0]]["area"], False
         elif theme:
