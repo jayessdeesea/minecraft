@@ -17,7 +17,8 @@ import java.util.Optional;
  * @param kind      what it is of - a mission's kind, a task's name, "move", a tasking's task: on an issued row, and on
  *                  every row of a tasking
  * @param parentId  the order it was issued under, on an issued row; empty otherwise, and where none is named
- * @param reason    why, where one is given: a CANTCO's, what interrupted a tasking, how a tasking stood when taken off
+ * @param reason    why, where one is given: a CANTCO's, what interrupted a tasking, how a tasking stood when taken off or
+ *                  relieved
  * @param intent    the order's intent, on an issued row
  * @param ageMillis how long since it was issued; 0 on the issued row
  * @param params    the rest, scalars by name
@@ -27,7 +28,7 @@ public record OrderEvent(Stamp stamp, Event event, Level level, String fromUnit,
 
     /** What happened to an order. */
     public enum Event {
-        ISSUED, CANTCO, STALLED, RESUMED, INTERRUPTED, DONE, TAKEN_OFF, SUPERSEDED
+        ISSUED, CANTCO, STALLED, RESUMED, INTERRUPTED, DONE, TAKEN_OFF, SUPERSEDED, RELIEVED
     }
 
     /** Which echelon's order it is, and its ids' prefix. */

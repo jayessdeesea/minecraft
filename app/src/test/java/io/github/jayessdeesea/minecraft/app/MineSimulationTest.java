@@ -210,13 +210,11 @@ static void assertMinedToTheIron(SimServer server) {
         return x >= -24 && x <= 32 && z >= -24 && z <= 32 && y >= GROUND - 17 && y <= GROUND - 12 ? SimServer.AIR : flat(x, y, z);
     }
 
-    /** Not fixed yet: the cutter's CANTCO isn't counted, so no [Retry] is said. Commit 4 of backlog/cantco-register.md. */
-    private static final boolean HOLLOW_RETRY_KNOWN = true;
-
     /**
      * A stair stopped over a hollow it can't floor, cobblestone carried (operator, 2026-11-28, decision 1): the squad waits
-     * at the head and says so up the chain - its CANTCO reaches the platoon leader - and the cutter's CANTCO is counted
-     * with [Retry], which takes the reliefs at 5, 10 and 20 min, so 50 minutes are run. Live (field749), two cutters stood
+     * at the head and says so up the chain - its CANTCO reaches the platoon leader. The cutter's own CANTCO is never
+     * relieved (decisions 10, 11): cutting the mine measures nothing, and a stopped stair is the squad's to tell, not a
+     * relief count's - so 50 minutes, past where reliefs at 5, 10 and 20 min would show. Live (field749), two cutters stood
      * on one such stop for 11 hours, said to nobody. That no task but the mine is CANTCO'd on the stairs' reason is
      * vacuous here: no camp, so no police call hands a cutter a dig and no other task is given - the misfiling is
      * TaskRegisterTest's rows.
@@ -249,8 +247,6 @@ static void assertMinedToTheIron(SimServer server) {
         List<String> upTheChain = log.stream().filter(l -> l.contains("[Alpha -> PL] CANTCO") && l.contains("can't cut the staircase")).toList();
         KnownFailure.eval("mine/hollow-squad-cantco", !upTheChain.isEmpty(), false,
                 upTheChain.size() + " CANTCO(s) on the stop from Alpha to the platoon leader");
-        List<String> retries = log.stream().filter(l -> l.contains("[Retry]") && l.contains("can't cut the staircase")).toList();
-        KnownFailure.eval("mine/hollow-retry", !retries.isEmpty(), HOLLOW_RETRY_KNOWN, retries.size() + " [Retry] line(s) on the stop");
     }
 
     /** As live: nobody carries a pickaxe. Each has logs to make one, and the squad has to before it can mine. */

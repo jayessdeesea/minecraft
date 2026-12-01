@@ -150,10 +150,27 @@ same reason raised afresh on the new task, with no other report shown to the reg
 standing. A tasking ends done when what's left reaches 0 - or when its
 soldier moves off a task that now measures 0, as when the last log falls - or is counted as taken
 off unfinished. Ended taskings are counted in the dawn review and forgotten; what's still open is
-listed. A STALLED finding is acted on: the squad takes the soldier off that task (digging,
-filling, walling or lighting) for its next work, and puts it back after 5 minutes - twice as long
-each time it stalls there again, up to 40 - so a soldier at a tree too tall to fell walls instead
-of standing at it.
+listed. A STALLED finding is acted on, and so is a soldier's own CANTCO the world bears out - on a task the squad
+measures, what's left not fallen and the CANTCO standing the same 2 minutes (`TaskRegister.relieve`): the squad takes
+the soldier off that task (digging, filling, walling in dirt or stone, or lighting) for its next work, and puts it back
+after 5 minutes - twice as long each time it fails there again, up to 40 - so a soldier at a tree too tall to fell
+walls instead of standing at it. A CANTCO while the work still falls - a retry that works, squadmates on a shared
+list, its first cycle - keeps the soldier on it. The relieved soldier is taken off at the next cycle where the task's
+gate holds it off; if the squad's measure of the task reads 0 then, it leaves as done instead, with no `taken_off`. A
+run of reliefs ends with its work: done, by anyone, as the squad measures it (`TaskRegister.work`), the camp's ground
+grown a ring (`SquadState.reliefKey`), or the soldier's own share done while still on it (done as it moves off doesn't
+end it); the same task on new ground starts a new run. Once the camp's ground is out to its full radius, the squad
+measures the dig inside the wall line only: a run on work past it ends with the soldier's own share done, or with a
+block grown or placed inside the line and cleared again. Laying the farm's ground and lighting outside SECURE have no
+squad measure: a soldier stuck there is stalled and relieved on its own share as anywhere, and only that share done, or
+the camp growing, ends its run. Each
+relief is a `relieved` row of its tasking (reason stalled or cantco, how many times running, why, what's left), and
+the fourth running at one task, and each doubling, a `[Retry]` - nothing more: one soldier's CANTCO doesn't take its
+squad off a mission's step. Where no gate holds the soldier off the task - the camp's upkeep, which hands the camp's
+dig or fill back without asking; a recovery stair, named as the dig it serves; laying the farm's ground, which the
+ground-work gate reads as the camp's fill (`SiteGeometry.groundTask`) - the soldier stays, no `taken_off` follows, and the row is written again each time the wait runs out: at 0, 5, 15
+and 35 minutes, the last with `[Retry]`, then every 40. A task that measures nothing - gathering, cutting
+the mine - is never relieved; a stopped stair is the squad's to tell, up the chain.
 
 *Class I, by echelon* (`command.Subsistence`; FM 4-0, ATP 4-41 field feeding). Each soldier
 carries a **basic load** of 64 rations - a stack. Below 32 it restocks when that's convenient

@@ -14,6 +14,7 @@ import io.github.jayessdeesea.minecraft.command.telemetry.RecordedEvents;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 
@@ -93,5 +94,24 @@ class OrderEventsTest {
         orders.released("Alpha");
         orders.frago("Alpha", move("back to it"), 4_000);
         assertEquals("ISSUED FRAGO F-2 Alpha squad=Alpha from=Alpha parent= reason=", rows().getLast(), "its escort ended: under no mission");
+    }
+
+    /** A relief is a row on its tasking: stalled or cantco, how many times running, why, and what's left at its best. */
+    @Test
+    void aReliefIsARowOnItsTasking() {
+        TaskRegister.Tasking stalled = new TaskRegister.Tasking("S-1", "Ivy", "dig the camp's ground", 0, TaskRegister.State.STALLED,
+                new Report.Working("dig", 4), OptionalInt.of(4), 0);
+        TaskRegister.Tasking cantco = new TaskRegister.Tasking("S-2", "Kate", "wall the camp", 0, TaskRegister.State.CANTCO,
+                new Report.Cantco("no route"), OptionalInt.of(20), 0);
+
+        orders.relieved("Alpha", new TaskRegister.Relief(stalled, "stalled: the world shows no progress"), 1, 120_000);
+        orders.relieved("Alpha", new TaskRegister.Relief(cantco, "no route"), 4, 120_000);
+
+        assertEquals(List.of("RELIEVED TASKING S-1 Ivy squad=Alpha from=Alpha parent= reason=stalled",
+                "RELIEVED TASKING S-2 Kate squad=Alpha from=Alpha parent= reason=cantco"), rows());
+        OrderEvent row = events.of(OrderEvent.class).getLast();
+        assertEquals("wall the camp", row.kind());
+        assertEquals(120_000, row.ageMillis());
+        assertEquals(Map.of("left", 20, "times", 4, "why", "no route"), row.params());
     }
 }

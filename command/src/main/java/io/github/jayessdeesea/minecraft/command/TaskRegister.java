@@ -82,8 +82,8 @@ public final class TaskRegister {
         }
     }
 
-    /** The CANTCO a member's tasking stood in, and the task it was raised on. */
-    private record Held(Report.Cantco report, String task) {
+    /** The CANTCO a member's tasking carried, the task it was raised on, and since when. */
+    private record Held(Report.Cantco report, String task, long since) {
     }
 
     private final Map<String, Tasking> open = new LinkedHashMap<>();
@@ -91,6 +91,9 @@ public final class TaskRegister {
     private final Map<String, Held> held = new LinkedHashMap<>();
     /** Taskings ended unfinished within {@link #CHURN_MILLIS} since last taken. */
     private int churned;
+    /** By task: its measure as last given, and how many times it has gone into 0 - the rounds of its work ended. */
+    private final Map<String, Integer> lastLeft = new LinkedHashMap<>();
+    private final Map<String, Integer> ended0 = new LinkedHashMap<>();
 
     /** How many taskings ended unfinished within {@link #CHURN_MILLIS} since last asked; the count starts again. */
     public int takeChurned() {
@@ -110,6 +113,12 @@ public final class TaskRegister {
      */
     public List<Change> update(long now, Map<String, Assignment> assignments, Map<String, Integer> left, Supplier<String> ids) {
         List<Change> changes = new ArrayList<>();
+        left.forEach((task, l) -> {
+            Integer was = lastLeft.put(task, l);
+            if (l == 0 && (was == null || was != 0)) {
+                ended0.merge(task, 1, Integer::sum);
+            }
+        });
         for (Map.Entry<String, Tasking> entry : List.copyOf(open.entrySet())) {
             Assignment now_ = assignments.get(entry.getKey());
             if (now_ == null || !now_.task().equals(entry.getValue().task())) {
@@ -141,13 +150,24 @@ public final class TaskRegister {
                 held.remove(who);
                 h = null;
             }
-            Tasking next = next(t, a, h == null || h.task().equals(a.task()), now, changes);
-            if (next.state() == State.CANTCO && next.report() instanceof Report.Cantco c) {
-                held.put(who, new Held(c, next.task()));
+            boolean ownReport = h == null || h.task().equals(a.task());
+            Tasking next = next(t, a, ownReport, now, changes);
+            // Held whenever its tasking carries it, done too: a CANTCO raised as its task is done is that task's.
+            if (h == null && a.report() instanceof Report.Cantco c) {
+                held.put(who, new Held(c, a.task(), now));
             }
             open.put(who, next);
         });
         return changes;
+    }
+
+    /**
+     * Which round of {@code task}'s work this is: how many times the echelon's measure of it has gone into 0, by anyone's
+     * hand - on the edge, not each cycle at 0 (operator, 2026-11-30, decision 14). A measure not given is no end, and
+     * leaves the last one standing; one given first at 0 is an end.
+     */
+    public String work(String task) {
+        return Integer.toString(ended0.getOrDefault(task, 0));
     }
 
     /** {@code who}'s tasking as it stands, if it has one. */
@@ -214,17 +234,28 @@ public final class TaskRegister {
     }
 
     /**
-     * Each open tasking to act on at {@code now}: STALLED, the world showing no progress; DONE. A tasking carrying another
-     * task's CANTCO is under way, judged by the world, so listed only once that shows it stalled.
+     * Each tasking to act on at {@code now}: STALLED, the world showing no progress; in its own CANTCO on the same
+     * clock (operator, 2026-11-29) - a task the echelon measures whose left hasn't fallen, nor the CANTCO stood less,
+     * than {@link #VERIFY_MILLIS}, on the CANTCO's reason - so a retry that works, squadmates working a shared list or the
+     * CANTCO's first cycle keep the member on it, and a task that measures nothing is never relieved; DONE. A tasking
+     * carrying another task's CANTCO is under way, judged by the world, so listed only once that shows it stalled.
      */
     public List<Relief> relieve(long now) {
-        return open.values().stream().<Relief>mapMulti((t, out) -> {
+        List<Relief> reliefs = new ArrayList<>();
+        for (Tasking t : open.values()) {
             switch (t.state()) {
-                case STALLED -> out.accept(new Relief(t, "stalled: the world shows no progress"));
-                case DONE -> out.accept(new Relief(t, ""));
-                case UNDER_WAY, CANTCO -> { }
+                case STALLED -> reliefs.add(new Relief(t, "stalled: the world shows no progress"));
+                case CANTCO -> {
+                    if (t.best().isPresent() && now - t.bestAt() >= VERIFY_MILLIS && now - held.get(t.who()).since() >= VERIFY_MILLIS
+                            && t.report() instanceof Report.Cantco(String reason)) {
+                        reliefs.add(new Relief(t, reason));
+                    }
+                }
+                case DONE -> reliefs.add(new Relief(t, ""));
+                case UNDER_WAY -> { }
             }
-        }).toList();
+        }
+        return reliefs;
     }
 
     /**

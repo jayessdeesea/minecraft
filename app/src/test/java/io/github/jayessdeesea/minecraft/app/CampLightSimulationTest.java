@@ -287,9 +287,9 @@ class CampLightSimulationTest {
         assertTrue(takenOff.contains("Bob"), "Bob, at 4 health, taken off the camp's work");
         assertTrue(after.stream().noneMatch(l -> l.contains("Bob has nothing else to do - keeps the camp")), "and not given it again");
         assertTrue(!takenOff.contains("Alice"), "Alice, fit, keeps at it");
-        // A relief - a tasking stalled, taken off for now - is a stall first and then a TAKEN_OFF with reason "stalled".
-        List<OrderEvent> aliceStalled = events.recorded().of(OrderEvent.class).stream().filter(e -> e.stamp().unit().equals("Alice")
-                && e.event() == OrderEvent.Event.STALLED && e.kind().equals("dig the camp's ground")).toList();
-        assertEquals(List.of(), aliceStalled, "Alice, fit, isn't relieved of it either");
+        // A relief is a RELIEVED row on the tasking, reason stalled or cantco - a stalled one a STALLED row first.
+        List<OrderEvent> aliceRelieved = events.recorded().of(OrderEvent.class).stream().filter(e -> e.stamp().unit().equals("Alice")
+                && (e.event() == OrderEvent.Event.STALLED || e.event() == OrderEvent.Event.RELIEVED) && e.kind().equals("dig the camp's ground")).toList();
+        assertEquals(List.of(), aliceRelieved, "Alice, fit, isn't relieved of it either");
     }
 }

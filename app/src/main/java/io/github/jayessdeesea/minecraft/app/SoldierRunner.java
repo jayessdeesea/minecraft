@@ -3245,15 +3245,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
         List<TaskRegister.Change> changes = state.register.update(now, on, measured, chainOfCommand.orders()::taskingId);
         statuses.forEach(s -> state(s.name()).ifPresent(soldier -> soldier.tasked = state.register.of(s.name()))); // before they're recorded
         chainOfCommand.orders().taskings(squad, changes, now);
-        // Supervise and refine (TaskRegister.relieve): taken off a task stalled on for its next work, back later, longer each time; done, forgotten.
-        for (TaskRegister.Relief r : state.register.relieve(now)) {
-            String key = r.tasking().who() + "|" + r.tasking().task();
-            if (r.done()) {
-                state.relieved.worked(key);
-            } else if (!state.relieved.barred(key, now)) {
-                state.relieved.failed(key, now);
-            }
-        }
+        state.relieve(now).forEach(r -> chainOfCommand.orders().relieved(squad, r.relief(), r.times(), now));
     }
 
     /** The garrison's registers kept in {@code file} (minecraft.registers): outside a cloud-sync folder, held open (docs/stack.md). */

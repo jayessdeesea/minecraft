@@ -20,6 +20,7 @@ import io.github.jayessdeesea.minecraft.command.SquadOrder;
 import io.github.jayessdeesea.minecraft.command.Subsistence;
 import io.github.jayessdeesea.minecraft.command.TaskRegister;
 import io.github.jayessdeesea.minecraft.command.WorkOrders;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -160,15 +161,59 @@ final class SquadState {
     /** Who in the squad is on what, followed to completion and checked against the world. */
     final TaskRegister register = new TaskRegister();
     /**
-     * Soldiers taken off a task the register found STALLED, by "soldier|task": each goes to its
-     * next work, and back to that task after a wait that grows each time it stalls there again.
+     * Soldiers barred from a task the register relieves them of - STALLED, or a CANTCO the world bears out
+     * ({@link TaskRegister#relieve}) - by {@link #reliefKey}: each goes to its next work where the task's gate holds it
+     * off - not in the camp's upkeep, which hands the camp's dig or fill back without asking, on a recovery stair named
+     * as the dig it serves, or on laying the farm's ground, which the ground-work gate reads as "fill the camp's ground":
+     * there it stays, and is barred again each time the wait runs out - and is
+     * let back after a wait that grows each time it fails there again, up to 40 min. The run ends with its work, done by
+     * anyone as the squad measures it ({@link TaskRegister#work}), with the camp's ground growing a ring, or with the
+     * soldier's own tasking done while still on it. Past the wall line, once the ground is out to its full radius, the
+     * radius stays put and the squad measures only inside the line, so a run there ends with the soldier's own share
+     * done, or a block appearing inside the line and cleared: a soldier relieved there again on later work counts on. A
+     * wait, not a gate. "lay the farm's ground" and lighting outside SECURE have
+     * no squad measure: a soldier stuck there is stalled and relieved as anywhere, and only its own share done, or the
+     * camp growing, ends its run.
      */
     final Setbacks<String> relieved =
             new Setbacks<>(RELIEVED_MILLIS, 8 * RELIEVED_MILLIS);
 
+    /**
+     * The key of {@code soldier}'s run of reliefs from {@code task}: this round of the task's work and the camp's ground as
+     * it stands - a ring grown is new work for every task, as the wall and the lights follow the ground - so either
+     * changing starts a new run.
+     */
+    String reliefKey(String soldier, String task) {
+        return soldier + "|" + task + "|" + register.work(task) + "|" + groundRadius;
+    }
+
     /** Whether {@code soldier} is off {@code task} for now. */
     boolean relieved(String soldier, String task, long now) {
-        return relieved.barred(soldier + "|" + task, now);
+        return relieved.barred(reliefKey(soldier, task), now);
+    }
+
+    /** A soldier barred from its tasking for now: the {@code times}-th time running. */
+    record Relieved(TaskRegister.Relief relief, int times) {
+    }
+
+    /**
+     * Supervise and refine (docs/military-doctrine.md § 4): each relief the register finds at {@code now} not barred
+     * already is barred for longer than the last, a [Retry] at the fourth running and each doubling; a tasking done
+     * forgets its run. Each wait that runs out on a soldier still on the task bars it again: the only trace of a
+     * soldier its task's gate doesn't hold off.
+     */
+    List<Relieved> relieve(long now) {
+        List<Relieved> barred = new ArrayList<>();
+        for (TaskRegister.Relief r : register.relieve(now)) {
+            String key = reliefKey(r.tasking().who(), r.tasking().task());
+            if (r.done()) {
+                relieved.worked(key);
+            } else if (!relieved.barred(key, now)) {
+                relieved.failed(key, now, r.why());
+                barred.add(new Relieved(r, relieved.failures(key)));
+            }
+        }
+        return barred;
     }
     /** The squad's tree farm, while it has one. */
     TreeFarm trees;

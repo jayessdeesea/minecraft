@@ -4,11 +4,14 @@ import io.github.jayessdeesea.minecraft.command.TaskRegister.Change;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The register's typed changes, a row each: what a cycle's assignments change of each tasking, and the id each is given. */
@@ -302,5 +305,202 @@ class TaskRegisterTest {
         update(1_000, "Alice", wall(0));
 
         assertEquals(List.of("Alice wall the camp: done"), relieve(1_000));
+    }
+
+    private static final String TRIES = "3 tries in a row failed to dig";
+
+    /** Relief row 2: its own CANTCO, what's left fell 30 s ago - the work is still going. */
+    @Test
+    void aCantcoWhileWhatsLeftFellLatelyIsntRelieved() {
+        update(0, "Ivy", digLeft(5, new Report.Working("dig", 5)));
+        update(90_000, "Ivy", digLeft(4, new Report.Cantco(TRIES)));
+        update(120_000, "Ivy", digLeft(4, new Report.Cantco(TRIES)));
+
+        assertEquals(List.of(), relieve(120_000));
+    }
+
+    /** Relief row 3: the same CANTCO with nothing fallen in {@link TaskRegister#VERIFY_MILLIS} is relieved on its reason. */
+    @Test
+    void aCantcoTheWorldBearsOutIsRelievedOnItsReason() {
+        update(0, "Ivy", digLeft(5, new Report.Working("dig", 5)));
+        update(90_000, "Ivy", digLeft(4, new Report.Cantco(TRIES)));
+        update(90_000 + TaskRegister.VERIFY_MILLIS - 1, "Ivy", digLeft(4, new Report.Cantco(TRIES)));
+        assertEquals(List.of(), relieve(90_000 + TaskRegister.VERIFY_MILLIS - 1));
+
+        update(90_000 + TaskRegister.VERIFY_MILLIS, "Ivy", digLeft(4, new Report.Cantco(TRIES)));
+        assertEquals(List.of("Ivy dig the camp's ground: " + TRIES), relieve(90_000 + TaskRegister.VERIFY_MILLIS));
+    }
+
+    /** Relief row 4: a CANTCO on its first cycle, and a minute on - never relieved before the clock runs. */
+    @Test
+    void aCantcoOnItsFirstCycleIsntRelieved() {
+        update(0, "Ivy", digLeft(5, new Report.Cantco(TRIES)));
+        assertEquals(List.of(), relieve(0));
+
+        update(60_000, "Ivy", digLeft(5, new Report.Cantco(TRIES)));
+        assertEquals(List.of(), relieve(60_000));
+    }
+
+    /** Relief row 5: a wall in CANTCO whose blocks still go up each cycle - squadmates working it, a retry that works. */
+    @Test
+    void aCantcoWhileWhatsLeftFallsEachCycleIsntRelieved() {
+        for (int i = 0; i <= 3; i++) {
+            update(i * 60_000L, "Bob", new TaskRegister.Assignment("wall the camp", new Report.Cantco("no route"), OptionalInt.of(50 - i)));
+        }
+
+        assertEquals(List.of(), relieve(180_000));
+    }
+
+    /** Relief row 6: an unmeasured task - gathering - is never relieved, however long its CANTCO stands. */
+    @Test
+    void aCantcoOnAnUnmeasuredTaskIsntRelieved() {
+        TaskRegister.Assignment gather = new TaskRegister.Assignment("gather STONE", new Report.Cantco("no stone in reach"), OptionalInt.empty());
+        update(0, "Eve", gather);
+        update(600_000, "Eve", gather);
+
+        assertEquals(List.of(), relieve(600_000));
+    }
+
+    /** Relief row 7: the mine's own CANTCO, ten minutes on - a stopped stair is the squad's to tell (decision 11). */
+    @Test
+    void theMinesOwnCantcoIsntRelieved() {
+        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
+        update(600_000, "Ivy", mine(new Report.Cantco(STAIRS)));
+
+        assertEquals(List.of(), relieve(600_000));
+    }
+
+    /** Relief row 10: lighting in CANTCO, nothing lit in {@link TaskRegister#VERIFY_MILLIS}. */
+    @Test
+    void aLightingCantcoTheWorldBearsOutIsRelieved() {
+        TaskRegister.Assignment none = new TaskRegister.Assignment("light the ground", new Report.Cantco("no torches"), OptionalInt.of(9));
+        update(0, "Gus", none);
+        update(TaskRegister.VERIFY_MILLIS, "Gus", none);
+
+        assertEquals(List.of("Gus light the ground: no torches"), relieve(TaskRegister.VERIFY_MILLIS));
+    }
+
+    /** Relief row 11: one squad's register, Ivy stalled and Kate in CANTCO - both relieved. */
+    @Test
+    void aStallAndACantcoInOneRegisterAreBothRelieved() {
+        Map<String, TaskRegister.Assignment> on = new LinkedHashMap<>();
+        on.put("Ivy", digLeft(3, new Report.Working("dig", 3)));
+        on.put("Kate", new TaskRegister.Assignment("wall the camp", new Report.Cantco("no route"), OptionalInt.of(20)));
+        register.update(0, on, Map.of(), ids);
+        register.update(TaskRegister.VERIFY_MILLIS, on, Map.of(), ids);
+
+        assertEquals(Set.of("Ivy dig the camp's ground: stalled: the world shows no progress", "Kate wall the camp: no route"),
+                Set.copyOf(relieve(TaskRegister.VERIFY_MILLIS)));
+    }
+
+    // Review round 1's rows (4b): a CANTCO carried off a task done, reliefs parted by work done, and a CANTCO's own first
+    // cycle.
+
+    /** A CANTCO first raised on the cycle its task is done is that task's: carried to the next, the world judges it. */
+    @Test
+    void aCantcoRaisedAsItsTaskIsDoneIsntTheNextTasks() {
+        update(0, "Ivy", digLeft(1, new Report.Working("dig", 1)));
+        update(1_000, "Ivy", digLeft(0, new Report.Cantco(TRIES)));
+        TaskRegister.Assignment wall = new TaskRegister.Assignment("wall the camp", new Report.Cantco(TRIES), OptionalInt.of(20));
+
+        List<String> changes = update(2_000, "Ivy", wall);
+        assertTrue(changes.stream().noneMatch(c -> c.startsWith("Cantco")), changes.toString());
+        update(2_000 + TaskRegister.VERIFY_MILLIS, "Ivy", wall);
+        assertEquals(List.of("Ivy wall the camp: stalled: the world shows no progress"), relieve(2_000 + TaskRegister.VERIFY_MILLIS));
+    }
+
+    /** Relieved, then back and worked to done by moving off as the squad's measure reaches 0: that ends the dig's work. */
+    @Test
+    void aTaskWorkedToDoneByMovingOffEndsItsWork() {
+        update(0, "Ivy", digLeft(3, new Report.Working("dig", 3)));
+        update(TaskRegister.VERIFY_MILLIS, "Ivy", digLeft(3, new Report.Working("dig", 3)));
+        assertEquals(List.of("Ivy dig the camp's ground: stalled: the world shows no progress"), relieve(TaskRegister.VERIFY_MILLIS));
+        update(130_000, "Ivy", wall(20));
+        update(430_000, "Ivy", digLeft(3, new Report.Working("dig", 3)), Map.of(DIG, 3));
+        update(440_000, "Ivy", digLeft(1, new Report.Working("dig", 1)), Map.of(DIG, 1));
+        String before = register.work(DIG);
+
+        update(450_000, "Ivy", wall(20), Map.of(DIG, 0));
+        assertNotEquals(before, register.work(DIG));
+    }
+
+    /** A CANTCO first raised on a tasking long under way stands {@link TaskRegister#VERIFY_MILLIS} itself before it's relieved. */
+    @Test
+    void aCantcoIsRelievedOnlyOnceItHasStoodItsOwnTime() {
+        update(0, "Ivy", digLeft(3, new Report.Idle()));
+        update(180_000, "Ivy", digLeft(3, new Report.Idle()));
+        update(180_001, "Ivy", digLeft(3, new Report.Cantco(TRIES)));
+        assertEquals(List.of(), relieve(180_001));
+
+        update(180_001 + TaskRegister.VERIFY_MILLIS - 1, "Ivy", digLeft(3, new Report.Cantco(TRIES)));
+        assertEquals(List.of(), relieve(180_001 + TaskRegister.VERIFY_MILLIS - 1));
+        update(180_001 + TaskRegister.VERIFY_MILLIS, "Ivy", digLeft(3, new Report.Cantco(TRIES)));
+        assertEquals(List.of("Ivy dig the camp's ground: " + TRIES), relieve(180_001 + TaskRegister.VERIFY_MILLIS));
+    }
+
+    // The work rows (backlog/cantco-register.md, "4b's run of reliefs", decision 14): which round of a task's work the
+    // squad's measure says this is - a run of reliefs ends with it.
+
+    private static final String DIG = "dig the camp's ground";
+
+    /** The work of each cycle's measures in turn, {@code task}'s as each left it; a cycle with no measure passes {@code null}. */
+    private List<String> works(String task, Integer... measures) {
+        List<String> works = new java.util.ArrayList<>();
+        long now = 0;
+        for (Integer m : measures) {
+            update(now += 1_000, "Kate", digLeft(m == null ? 5 : m, new Report.Working("dig", 1)), m == null ? Map.of() : Map.of(DIG, m));
+            works.add(register.work(task));
+        }
+        return works;
+    }
+
+    /** W1: Kate takes the squad's measure to 0 - whoever's it is, the dig's work ends. */
+    @Test
+    void theMeasureGoingTo0EndsTheWork() {
+        List<String> works = works(DIG, 5, 0);
+
+        assertNotEquals(works.get(0), works.get(1));
+    }
+
+    /** W2: 0 for three cycles is one end, on the edge. */
+    @Test
+    void aMeasureHeldAt0EndsTheWorkOnce() {
+        List<String> works = works(DIG, 5, 0, 0, 0);
+
+        assertNotEquals(works.get(0), works.get(1));
+        assertEquals(works.get(1), works.get(2));
+        assertEquals(works.get(1), works.get(3));
+    }
+
+    /** W3: a measure falling is the same work. */
+    @Test
+    void aMeasureFallingIsTheSameWork() {
+        assertEquals(1, Set.copyOf(works(DIG, 5, 4, 3)).size());
+    }
+
+    /** W5: another task's measure going to 0 is that task's end, not the dig's. */
+    @Test
+    void anotherTasksEndIsntTheDigs() {
+        update(0, "Kate", digLeft(5, new Report.Working("dig", 1)), Map.of(DIG, 5, "wall the camp", 5));
+        String dig = register.work(DIG);
+        String wall = register.work("wall the camp");
+
+        update(1_000, "Kate", digLeft(5, new Report.Working("dig", 1)), Map.of(DIG, 5, "wall the camp", 0));
+        assertEquals(dig, register.work(DIG));
+        assertNotEquals(wall, register.work("wall the camp"));
+    }
+
+    /** W6: a measure absent is no end, and one that comes back above 0 is no end either. */
+    @Test
+    void anAbsentMeasureIsNoEnd() {
+        assertEquals(1, Set.copyOf(works(DIG, null, 30)).size());
+    }
+
+    /** W7: each end is a work of its own: two ends, three works. */
+    @Test
+    void eachEndIsAWorkOfItsOwn() {
+        List<String> works = works(DIG, 5, 0, 5, 0);
+
+        assertEquals(3, Set.copyOf(works).size(), works.toString());
     }
 }

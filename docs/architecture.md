@@ -203,11 +203,14 @@ force reads the store to decide. A fact that is an event is not a log line.
   - `squad` the squad, `from_unit` the detachment - under the squad's task. An id is kept with the work it names, in
   memory, and ends with the run.
 - **An order's life is `order_event`**, a row a transition (`command.telemetry.OrderEvent`, built in
-  `app.OrderEvents`): issued, then done, stalled, resumed, CANTCO, interrupted, taken off or superseded. A squad's task
+  `app.OrderEvents`): issued, then done, stalled, resumed, CANTCO, relieved, interrupted, taken off or superseded. A squad's task
   moves as its SITREPs measure it (`OrderEvent.standing`), each toward the objective it had as it was made, so a task
   given since moves on its own; one done is not superseded. A soldier's tasking moves as its unit's register finds it
   (`command.TaskRegister`'s changes), is taken off with a detachment stood down, and is interrupted when a fight or a
-  recovery takes the soldier off it. An order
+  recovery takes the soldier off it. It is relieved when its squad bars the soldier from it for now
+  (`TaskRegister.relieve`), and taken off at the next cycle where the task's gate holds the soldier off it - or done
+  then, with no taken-off row, if the squad's measure of the task reads 0. On a task whose gate doesn't, the soldier
+  stays on it and the relieved row is written again each time the bar runs out. An order
   given over the radio is still said there; what the order does after is a row, not a line of the log.
 - **A routine's spell with the hands is `hands`, an `activity` row at its end** (`app.ErrandLedger`, stamped by
   `app.SoldierState` under the tasking held when the spell began): the blocks walked, the items moved and used up -

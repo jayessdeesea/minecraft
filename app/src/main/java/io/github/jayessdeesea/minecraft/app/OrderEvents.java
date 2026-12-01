@@ -234,6 +234,19 @@ final class OrderEvents {
         }
     }
 
+    /**
+     * {@code unit}'s soldier taken off its tasking for now, {@code relief}, the {@code times}-th time running: a row on the
+     * tasking, its reason how it stood - stalled or cantco - with why and what's left. The leaving is the next cycle's
+     * taken-off row, where the task's gate lets it go.
+     */
+    void relieved(String unit, TaskRegister.Relief relief, int times, long now) {
+        TaskRegister.Tasking t = relief.tasking();
+        Map<String, Object> params = left(t);
+        params.put("times", times);
+        params.put("why", relief.why());
+        journal.record(tasking(journal, Event.RELIEVED, unit, t, "", t.state().name().toLowerCase(Locale.ROOT), params, now));
+    }
+
     /** What's left of a tasking's task at its best, where that's measured. */
     private static Map<String, Object> left(TaskRegister.Tasking t) {
         Map<String, Object> params = new HashMap<>();
