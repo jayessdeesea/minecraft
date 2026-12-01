@@ -72,6 +72,7 @@ class FindingsTest {
         assertEquals(3, now.getFirst().count());
     }
 
+    /** Dug: its session, w-1, is not open - it ended. */
     @Test
     void aPageUnseenFourHoursIsDroppedAndNewWhenItReturns() {
         Finding fourHours = finding(DEATH, AT.minus(Findings.EXPIRY_PAGE), 4, 4, "w-1", 0);
@@ -79,6 +80,58 @@ class FindingsTest {
         assertEquals(List.of(under), fold(List.of(fourHours, under), List.of(), Set.of(), Map.of(), AT));
         assertEquals(List.of(under, fresh(1, ONE_ROW)),
                 fold(List.of(fourHours, under), List.of(seen(DEATH, 1)), Set.of(), Map.of(), AT));
+    }
+
+    // A PAGE no session has dug doesn't expire (operator, 2026-12-01): a dug one, or one given up, is dropped as above.
+
+    private static final Instant FIVE_HOURS = AT.minus(Duration.ofHours(5));
+
+    /** One pass's fold that saw nothing, {@code open} the sessions open. */
+    private static List<Finding> unseen(List<Finding> prior, Set<String> open) {
+        return Findings.fold(prior, List.of(), Set.of(), Map.of(), open, RUN, AT);
+    }
+
+    @Test
+    void aPageNeverGivenIsKeptFiveHoursUnseenAndDue() {
+        Finding held = finding(DEATH, FIVE_HOURS, 1, 0, null, 0);
+        assertEquals(List.of(held), unseen(List.of(held), Set.of()));
+        assertTrue(Findings.due(held));
+    }
+
+    @Test
+    void aPageGivenToASessionStillOpenIsKeptFiveHoursUnseen() {
+        Finding given = finding(DEATH, FIVE_HOURS, 1, 1, "w-1", 0);
+        assertEquals(List.of(given), unseen(List.of(given), Set.of("w-1")));
+    }
+
+    @Test
+    void aPageTakenUpAfterAStaleSessionIsKeptFiveHoursUnseenAndDue() {
+        Finding retry = finding(DEATH, FIVE_HOURS, 1, 0, "w-1", 1);
+        assertEquals(List.of(retry), unseen(List.of(retry), Set.of()));
+        assertTrue(Findings.due(retry));
+    }
+
+    /** Given up: its second session, w-2, went stale and it wasn't taken up again. */
+    @Test
+    void aPageGivenUpAfterASecondStaleSessionIsDroppedFourHoursUnseen() {
+        Finding abandoned = finding(DEATH, AT.minus(Findings.EXPIRY_PAGE), 1, 1, "w-2", 1);
+        Finding under = finding(FAULT, AT.minus(Findings.EXPIRY_PAGE).plusSeconds(1), 1, 1, "w-2", 1);
+        assertEquals(List.of(under), unseen(List.of(abandoned, under), Set.of()));
+    }
+
+    /** The review's input: dug at 1 by a session that ended done, doubled since and held 4 hours - due, so kept. */
+    @Test
+    void aPageDugThenDoubledIsKeptFourHoursUnseenAndDue() {
+        Finding doubled = finding(DEATH, AT.minus(Findings.EXPIRY_PAGE), 2, 1, "w-1", 0);
+        assertEquals(List.of(doubled), unseen(List.of(doubled), Set.of()));
+        assertTrue(Findings.due(doubled));
+    }
+
+    @Test
+    void aPageGivenUpThatDoublesIsKeptFourHoursUnseenAndDueOnceMore() {
+        Finding doubled = finding(DEATH, AT.minus(Findings.EXPIRY_PAGE), 2, 1, "w-2", 1);
+        assertEquals(List.of(doubled), unseen(List.of(doubled), Set.of()));
+        assertTrue(Findings.due(doubled));
     }
 
     private static final Fingerprint STUCK = new Fingerprint("dig/stuck", "Bravo", "on task 600 s");
@@ -100,9 +153,9 @@ class FindingsTest {
         return new Seen(print, Severity.DIG, print.assertion(), 1, "{}");
     }
 
-    /** One pass's fold: the queries it had answered, and their watermarks before it. */
+    /** One pass's fold: the queries it had answered, and their watermarks before it; no session open. */
     private static List<Finding> fold(List<Finding> prior, List<Seen> seen, Set<String> answered, Map<String, Instant> read, Instant at) {
-        return Findings.fold(prior, seen, answered, read, RUN, at);
+        return Findings.fold(prior, seen, answered, read, Set.of(), RUN, at);
     }
 
     /** The review's input: a set a second late slips a slot, and a DIG absent from one answered set stands. */

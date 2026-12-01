@@ -201,7 +201,8 @@ public final class Watch {
         closed.addAll(append);
         Set<String> answered = Stream.concat(Stream.of(observed.control()), observed.answers().stream())
                 .filter(a -> a.outcome() == Outcome.ROWS).map(Answer::assertion).collect(Collectors.toSet());
-        List<Finding> now = Findings.staleClosed(Findings.fold(findings, seen, answered, window.read(), observed.run(), at), stale);
+        Set<String> open = SessionCap.open(closed).stream().map(Started::token).collect(Collectors.toSet());
+        List<Finding> now = Findings.fold(Findings.staleClosed(findings, stale), seen, answered, window.read(), open, observed.run(), at);
         List<Finding> due = now.stream().filter(f -> Findings.due(f) || wantsRestart(f, observed.run(), at))
                 .sorted(Comparator.comparing(Finding::severity).thenComparing(Finding::firstSeen)).toList();
 

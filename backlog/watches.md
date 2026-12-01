@@ -192,10 +192,12 @@ Left, none blocking:
   empty one makes `spend` stop, the safe way.
 - Right after a landing that touches `launcher/`, the pass's `clean package` and a session's `spend` or `done` can meet
   on the jar: the session's call stops it, or the pass fails its build and the next pass, 30 minutes on, retries.
-- A PAGE held, or given to a session that goes stale, is still dropped once unseen for 4 hours, so a death can expire
-  undug: Liam's (field756, 02:52Z) was found at 03:13Z, held behind a stalled dig session, given at 04:43Z to a session
-  that stalled too, and gone from the 08:12Z brief. A PAGE not yet dug by a session that ended `done` should not expire;
-  for L4, beside `STALE`.
+- For L4, from the PAGE expiry's review: a finding given up at its second stale session leaves `findings.json` in that
+  pass with nothing saying so (AGENTS.md: give it up and say so) - its cause is only in the stale session's `Started`
+  keys, and `assertion|unit` doesn't tell two faults or two of a squad's deaths apart; a PAGE dug at n and seen again
+  short of 2n isn't due, so it can still expire undug; a session stopped at the token cap ends `done`, so what it was
+  given counts as dug; a `findings.json` write that fails after the ledger's append fails the pass loud, and the next
+  pass can drop that pass's PAGE.
 
 #### L2: the DIG set - built
 By `designer` (Opus) on a555d05e; the operator's answers are Questions 15 to 18. What it is now lives with it: the six
@@ -622,4 +624,7 @@ No step changes what the force does.
 - 2026-12-01 L3 landed a68d852c. The task set to Auto and Sonnet by the operator (Question 22) from 05:43Z. The first
   dig session to run whole: w-20261201T081208Z, briefed 08:12Z, `done` 08:19Z, spent 394,306 - Pete's lava death traced
   to `Body.overDrop`, Delta's night lighting to the squad leader's assignment, two questions for the operator in the
-  watch log; Liam's death had expired undug (Left, under L3).
+  watch log; Liam's death had expired undug - since, a PAGE no session has dug doesn't expire.
+- 2026-12-01 a PAGE no session has dug doesn't expire (operator: fix it now): one expires only when not due, its session
+  no longer open, and unseen 4 hours. Review round 1: a doubled PAGE kept too; round 2 held, a `given-up=` line added in
+  round 1 taken out again, to L4's design.

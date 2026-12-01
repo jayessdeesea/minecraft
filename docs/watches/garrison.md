@@ -172,11 +172,14 @@ its first error.
   `C:/mc-state/garrison/watch/findings.json`, with its count, the build it was first seen in and the rows it was last
   seen with. It is due when it is new, or its count has doubled since a session last dug it: a death, or a fault's first
   failure, is read by one answered pass of its query and paged when first due - held, it waits for the cap, never paged
-  twice; a standing one - the garrison down, the sink stopped - again at each doubling. A PAGE unseen for 4 hours is
-  dropped, and a DIG absent from two answered passes of its query running - counted in answers, not hours, so a set
-  run late, a query refused or the store down drops nothing - each new when it returns. A run whose findings are all
-  dug and not doubled is known: a line, and it ends. A quiet, known or held run still closes any session gone
-  stale (below) in the ledger.
+  twice; a standing one - the garrison down, the sink stopped - again at each doubling. A PAGE no session has dug -
+  due (never given, doubled since it was dug, or taken up again after its session went stale), or given to a session
+  still open - is kept however long unseen, as a death is read in one pass only and a hold or a stalled session would
+  otherwise lose it (operator, 2026-12-01); once dug and not doubled since - its session ended `done`, or it was given
+  up when its retry went stale too - it is dropped 4 hours unseen. A DIG absent from two answered passes of its query
+  running - counted in answers, not hours, so a set run late, a query refused or the store down drops nothing - is
+  dropped. Each is new when it returns. A run whose findings are all dug and not doubled is known: a line, and it
+  ends. A quiet, known or held run still closes any session gone stale (below) in the ledger.
 - **The one cap and the session lock.** Due findings ask the one cap on sessions, shared with the dispatcher, whose
   ledger is `C:/mc-state/launcher/sessions.jsonl`: one session at a time - an open one is the lock - except that a PAGE
   preempts a DIG's lock (operator, 2026-12-01): a DIG is held while any session is open, a PAGE only while a PAGE

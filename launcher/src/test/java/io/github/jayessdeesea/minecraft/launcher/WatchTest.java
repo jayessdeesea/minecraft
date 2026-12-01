@@ -454,6 +454,73 @@ class WatchTest {
         assertTrue(verdict.line().endsWith(" quiet soldiers=2 status_rows=12 stale=w-2"), verdict.line());
     }
 
+    // A PAGE no session has dug doesn't expire (operator, 2026-12-01).
+
+    /** The death, last seen at {@code lastSeen} and not since, dug at {@code dugAt}. */
+    private static Finding deathSeen(Instant lastSeen, long dugAt, String session, int staleRetries) {
+        return new Finding(DEATH, Severity.PAGE, lastSeen, "field2", "2222bbbb", lastSeen, 1, dugAt, session, staleRetries);
+    }
+
+    private static final Instant FIVE_HOURS = AT.minus(Duration.ofHours(5));
+
+    @Test
+    void aDeathHeldFiveHoursBehindASessionIsStillThereAndDue() {
+        Finding held = deathSeen(FIVE_HOURS, 0, null, 0);
+        Verdict verdict = decide(observed(), List.of(held), List.of(open("w-1", Severity.PAGE, FAULT)));
+        assertEquals(Kind.HELD, verdict.kind());
+        assertEquals(List.of(held), verdict.findings());
+    }
+
+    /** The session may yet dig it: kept, not due. */
+    @Test
+    void aDeathGivenToASessionStillOpenIsKeptFiveHoursUnseen() {
+        Finding given = deathSeen(FIVE_HOURS, 1, "w-1", 0);
+        Verdict verdict = decide(observed(), List.of(given), List.of(open("w-1", Severity.PAGE, DEATH)));
+        assertEquals(Kind.QUIET, verdict.kind());
+        assertEquals(List.of(given), verdict.findings());
+    }
+
+    @Test
+    void aDeathGivenToASessionGoneStaleFiveHoursUnseenIsBriefedOnceMore() {
+        Started dead = new Started("w-1", AT.minus(SessionCap.STALE).minusSeconds(60), Watch.SOURCE, Severity.PAGE, List.of(DEATH), "");
+        Verdict verdict = decide(observed(), List.of(deathSeen(FIVE_HOURS, 1, "w-1", 0)), List.of(dead));
+        assertEquals(Kind.BRIEF, verdict.kind());
+        assertTrue(verdict.brief().orElseThrow().contains("w-1 went stale"), verdict.brief().orElseThrow());
+    }
+
+    @Test
+    void aDeathGivenUpAtASecondStaleSessionIsDroppedFourHoursUnseen() {
+        Started dead = new Started("w-2", AT.minus(SessionCap.STALE).minusSeconds(60), Watch.SOURCE, Severity.PAGE, List.of(DEATH), "");
+        Verdict verdict = decide(observed(), List.of(deathSeen(AT.minus(Findings.EXPIRY_PAGE), 1, "w-2", 1)), List.of(dead));
+        assertEquals(Kind.QUIET, verdict.kind());
+        assertEquals(List.of(), verdict.findings());
+    }
+
+    /** The review's input: dug at 1 by a session that ended done, a second death since, held 4 hours by the cap. */
+    @Test
+    void aDeathDugThenDoubledAndHeldFourHoursIsStillThereAndDue() {
+        List<SessionRecord> ledger = new ArrayList<>();
+        for (int i = 1; i <= SessionCap.MOST; i++) {
+            ledger.add(new Started("s" + i, AT.minus(Duration.ofHours(i)), Watch.SOURCE, Severity.PAGE, List.of(DEATH), ""));
+            ledger.add(new Ended("s" + i, AT.minus(Duration.ofHours(i)).plusSeconds(60), "done", "", null));
+        }
+        Finding doubled = new Finding(DEATH, Severity.PAGE, FIVE_HOURS, "field2", "2222bbbb", AT.minus(Findings.EXPIRY_PAGE), 2, 1, "s8", 0);
+        Verdict verdict = decide(observed(), List.of(doubled), ledger);
+        assertEquals(Kind.HELD, verdict.kind());
+        assertEquals(List.of(doubled), verdict.findings());
+    }
+
+    @Test
+    void aDeathDugByADoneSessionIsDroppedFourHoursUnseenAndNewWhenItReturns() {
+        List<SessionRecord> ledger = List.of(new Started("w-1", AT.minus(Duration.ofHours(4)), Watch.SOURCE, Severity.PAGE, List.of(DEATH), ""),
+                new Ended("w-1", AT.minus(Duration.ofHours(3)), "done", "found it", null));
+        Finding dug = deathSeen(AT.minus(Findings.EXPIRY_PAGE), 1, "w-1", 0);
+        assertEquals(List.of(), decide(observed(), List.of(dug), ledger).findings());
+        Verdict back = decide(observed(rows("page/death", row(DEATH, 1))), List.of(dug), ledger);
+        assertEquals(Kind.BRIEF, back.kind());
+        assertEquals(AT, back.findings().getFirst().firstSeen(), "new");
+    }
+
     // The token cap at a stale close.
 
     /** A stale session at the cap is closed stale with its spend: that it was capped is derived from the number. */

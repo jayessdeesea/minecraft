@@ -497,6 +497,30 @@ class WatchPassTest {
         assertEquals("stale", ((Ended) ledger.getLast()).how());
     }
 
+    /**
+     * A death held, then given to a session that stalls past the death's fourth hour unseen, is kept while the session
+     * is open and taken up once more when it goes stale; the fault beside it, dug by a session that ended done, is dropped.
+     */
+    @Test
+    void aDeathHeldThenGivenToASessionThatStallsIsTakenUpOnceMorePastFourHoursUnseen() throws IOException {
+        store.put("page/fault", new Reply(Outcome.ROWS, FAULT + "\n", ""));
+        assertTrue(pass().out().startsWith("PAGE: "), passes().toString());
+        store.put("page/fault", new Reply(Outcome.ROWS, "", ""));
+        store.put("page/death", new Reply(Outcome.ROWS, DEATH + "\n", ""));
+        later(Duration.ofMinutes(30));
+        assertEquals("", pass().out(), "held behind the fault's session");
+        store.put("page/death", new Reply(Outcome.ROWS, "", ""));
+        assertEquals(0, done("w-20261129T100000Z"));
+        later(Duration.ofMinutes(90));
+        assertTrue(pass().out().startsWith("PAGE: "), passes().toString());
+        later(Duration.ofMinutes(151));
+        assertEquals("", pass().out(), "the death 4 h 01 unseen, its session open 2 h 31");
+        assertEquals(List.of("page/death"), findings().stream().map(f -> f.print().assertion()).toList());
+        later(Duration.ofMinutes(30));
+        Ran retry = pass();
+        assertTrue(retry.out().contains("w-20261129T120000Z went stale"), passes() + retry.out());
+    }
+
     @Test
     void doneEndsAnOpenSessionAndRefusesAnyOther() throws IOException {
         store.put("page/death", new Reply(Outcome.ROWS, DEATH + "\n", ""));
