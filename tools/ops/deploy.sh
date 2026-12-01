@@ -1,7 +1,7 @@
 #!/bin/sh
 # Deploys origin/main as a garrison run: every commit there passed its verify (the landing queue), so that - not the tree here,
 # which may be mid-change or a commit ahead - is what goes out. It's checked out and built in a worktree of its own
-# (DEPLOY_WORKTREE, default C:/mc-worktrees/deploy): the modules installed and the app packaged without tests, the fat
+# (DEPLOY_WORKTREE, default C:/mc-worktrees/deploy): the app and every module it depends on installed without tests, the fat
 # jar checked. Then the running garrison is stopped by its PID (never all java), the jar copied to $S/garrison-app.jar
 # and the new run started from the copy - so the troops stay in the field through the build. The garrison runs from
 # this tree's root, where its state is (minecraft.state-dir).
@@ -29,7 +29,8 @@ cd "$W"
 built=no
 for try in 1 2 3; do
   rm -rf */target/classes */target/test-classes 2>/dev/null || echo "build try $try: target/classes not all removed (the IDE holds a file)" >&2
-  out=$( { mvn -o -q -T 4 install -pl protocol,command,command-ai,bot,landing -DskipTests && mvn -o -q package -pl app -DskipTests; } 2>&1 )
+  # The app and every module it depends on, read from the poms: a module added to the build is built here without a list to keep.
+  out=$( mvn -o -q -T 4 install -pl app -am -DskipTests 2>&1 )
   if ! echo "$out" | grep -q "ERROR"; then built=yes; break; fi
   echo "build try $try failed: $(echo "$out" | grep ERROR | head -1 | cut -c1-160)" >&2
   sleep 5
