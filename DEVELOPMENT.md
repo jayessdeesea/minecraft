@@ -461,15 +461,23 @@ dirty or on a branch. The pass is the `launcher` module's jar, which `launch.sh`
 `launcher/target/built-from` records, then runs: `java -jar launcher/target/launcher-<version>-app.jar pass`. Each pass
 is a line of `C:/mc-state/garrison/watch/passes.log` - its time, the run, its commit, `quiet`, `young`, `known`, `held`
 or `page`, the soldiers and status rows read, each finding's key and count (`page/death=1`), then `brief=<token>` or
-`held=<one-at-a-time|spacing|reserve|cap>`, `stale=<token>` for a session it closed, and `; stale: fetch failed` when
-the fetch was - or `error` and why, for a pass that couldn't be made. Beside it are `pass.json` (each query's
-watermark, its next `since`), `findings.json` (each fingerprint's count, when a session dug it, when its restart was
-offered and the rows it was last seen with) and `briefs/<token>.md`; the one cap's
+`held=<one-at-a-time|spacing|reserve|cap>`, `stale=<token>,...` for the sessions it closed, and
+`; stale: fetch failed` when the fetch was - or `error` and why, for a pass that couldn't be made. Beside it are
+`pass.json` (each query's watermark, its next `since`), `findings.json` (each fingerprint's count, when a session dug
+it, when its restart was offered and the rows it was last seen with) and `briefs/<token>.md`; the one cap's
 ledger is `C:/mc-state/launcher/sessions.jsonl`, and `C:/mc-state/launcher/launch.lock` holds one launch at a time. A
 session ends with `sh C:/mc-worktrees/launcher/tools/ops/launch.sh done <token> "<what was found>"`, which appends its
-end to the ledger. The jar takes `GARRISON_RUNS`, `WATCH_STATE`, `LAUNCHER_STATE`, `GARRISON_STATUS_URL`,
-`WATCH_STATUS_RETRY`, `WATCH_MAIN_CHECKOUT` and `TELEMETRY_URL` to run against another garrison, store and state;
-`launch.sh` takes `LAUNCH_MVN` and `LAUNCH_JAVA` (`LaunchShTest`).
+end to the ledger with its spend (`spent`; at or past 1500000, it closed at the token cap). Before each agent it runs
+`sh C:/mc-worktrees/launcher/tools/ops/launch.sh spend <token>`, which, like `done`, neither refuses the tree nor
+fetches, and builds only when there is no jar at all - the pass alone rebuilds - and prints
+`go: spent <n> of 1500000 - own <x>, agents <y> (<count>)`, or `stop: ...`, exit 0 - or exits 1, said, when there is
+no such open session, its transcripts or the ledger can't be read, or `launch.lock` isn't got in 5 minutes; anything
+but `go` is stop. The session's start
+records the Claude Code session the pass ran in, from `CLAUDE_CODE_SESSION_ID`, and its spend is read from that
+session's transcripts under `CLAUDE_PROJECTS` (default `%USERPROFILE%/.claude/projects`). The jar takes
+`GARRISON_RUNS`, `WATCH_STATE`, `LAUNCHER_STATE`, `CLAUDE_PROJECTS`, `GARRISON_STATUS_URL`, `WATCH_STATUS_RETRY`, `WATCH_MAIN_CHECKOUT` and
+`TELEMETRY_URL` to run against another garrison, store and state; `launch.sh` takes `LAUNCH_MVN` and `LAUNCH_JAVA`
+(`LaunchShTest`).
 
 A soldier rejoins where it last logged out, so a squad that last ran a scenario starts on the
 arena; `spreadplayers` puts them back on the ground. `minecraft.yield-to-experiments` stands the

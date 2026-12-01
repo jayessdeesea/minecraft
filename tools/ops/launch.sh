@@ -6,14 +6,18 @@
 # with the tree it has, said in the pass's line: a PAGE check doesn't die with the network. Then the launcher's jar -
 # built again only when launcher/ or the root pom.xml differs from what it was last built from, recorded beside it
 # under target/, outside git's files - runs the garrison watch's pass.
-# `done <token> "<line>"` ends a session the pass started: no refusal and no fetch, so a session ends whatever it left.
+# `done <token> "<line>"` ends a session the pass started, and `spend <token>` says its spend so far against the token
+# cap, `go` or `stop`: neither refuses the tree nor fetches, so a session asks and ends whatever it left. Each runs the
+# jar that is there, built only when there is none: the pass is what builds, and a build beside a pass that has the jar
+# open would fail on Windows and stop the session that asked.
 # LAUNCH_MVN and LAUNCH_JAVA (default mvn, java) name the programs, for tests.
-# Usage: launch.sh | launch.sh done <token> "<what was found>"
+# Usage: launch.sh | launch.sh spend <token> | launch.sh done <token> "<what was found>"
 main() {
   top=$(git -C "$(dirname "$0")" rev-parse --show-toplevel) || { echo "launch.sh: $(dirname "$0") is in no git tree" >&2; exit 1; }
   cd "$top" || exit 1
-  if [ "${1:-}" = done ]; then
-    build
+  if [ "${1:-}" = done ] || [ "${1:-}" = spend ]; then
+    jar=$(ls launcher/target/launcher-*-app.jar 2>/dev/null | head -1)
+    [ -n "$jar" ] || build
     exec "${LAUNCH_JAVA:-java}" -jar "$jar" "$@"
   fi
   changes=$(git status --porcelain) || { echo "launch.sh: git status failed in $top - its state unknown: refused" >&2; exit 1; }

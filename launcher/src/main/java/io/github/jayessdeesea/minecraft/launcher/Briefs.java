@@ -16,11 +16,12 @@ public final class Briefs {
 
     /**
      * The brief for session {@code token}: what this pass saw, fenced as data; each finding it is given - its
-     * fingerprint, its count, the build it was first seen in, a suspect - and the others open; the procedure and the
-     * shadow rule; the restart, as {@code restart} says; and, last, the line that ends the session.
+     * fingerprint, its count, the build it was first seen in, a suspect - those due and {@code waiting} for the sessions
+     * open to end, and the others open; the procedure, the shadow rule and the token cap; the restart, as
+     * {@code restart} says; and, last, the line that ends the session.
      */
     public static String text(String token, Observed observed, Window window, List<Seen> seen, List<Finding> due,
-                              List<Finding> others, Restart restart, Setting setting) {
+                              List<Finding> waiting, List<Finding> others, Restart restart, Setting setting) {
         Run run = observed.run();
         List<String> lines = new ArrayList<>(seen.stream().map(s -> s.key() + " " + s.line()).toList());
         Set<Fingerprint> seenNow = seen.stream().map(Seen::print).collect(Collectors.toSet());
@@ -32,7 +33,7 @@ public final class Briefs {
         b.append(due.isEmpty() ? Severity.PAGE : due.getFirst().severity()).append(": the garrison watch's pass at ").append(observed.at())
                 .append(" found what follows in ").append(run.name()).append(" (commit ").append(run.commit()).append(", started ")
                 .append(run.started()).append("), reading the store from ").append(Codec.storeTime(from)).append(" to ")
-                .append(Codec.storeTime(window.at())).append(" UTC.\nThis session is ").append(token).append('.');
+                .append(Codec.storeTime(window.at())).append(" UTC.\n").append(session(token));
         if (!setting.stale().isEmpty()) {
             b.append(" The launcher's tree may be behind main: ").append(setting.stale()).append('.');
         }
@@ -54,6 +55,11 @@ public final class Briefs {
         due.forEach(f -> b.append("- ").append(f.print().said()).append(": ").append(f.count()).append(" in all, ").append(state(f))
                 .append("; first seen ").append(f.firstSeen()).append(" in ").append(f.firstRun()).append(" (commit ")
                 .append(f.firstCommit()).append(") - a deploy then is a suspect.\n"));
+        if (!waiting.isEmpty()) {
+            b.append("\nDue, waiting for the sessions open to end:\n");
+            waiting.forEach(f -> b.append("- ").append(f.print().said()).append(": ").append(f.count()).append(" in all, first seen ")
+                    .append(f.firstSeen()).append(".\n"));
+        }
         if (others.isEmpty()) {
             b.append("\nOther open findings: none.\n\n");
         } else {
@@ -68,11 +74,20 @@ public final class Briefs {
                         + "what step 4 would fix, what step 9 would write and any question for the operator go in your answer and in "
                         + "C:/mc-state/garrison/watch-log.md, outside any repo.\n")
                 .append("The launcher's worktree ").append(setting.launcher()).append(" must stay clean: launch.sh refuses a dirty tree,\n")
-                .append("so anything a session writes goes in a worktree of its own.\n");
+                .append("so anything a session writes goes in a worktree of its own.\n")
+                .append("The token cap: before each agent you start, run `sh ").append(setting.launcher()).append("/tools/ops/launch.sh spend ")
+                .append(token).append("`, which reads this session's spend - its own context and each agent's - against ").append(Spend.CAP)
+                .append("; anything but `go` is stop - start no agent, write what you found and that line in "
+                        + "C:/mc-state/garrison/watch-log.md, and run done below.\n");
         restart(b, restart, run, setting);
         b.append("\nWhen you are done, run this as your last command, with a line of what you found:\n")
                 .append("sh ").append(setting.launcher()).append("/tools/ops/launch.sh done ").append(token).append(" \"<what was found>\"\n");
         return b.toString();
+    }
+
+    /** The brief's line naming its session: what the launcher looks for to know a transcript is that session's. */
+    public static String session(String token) {
+        return "This session is " + token + ".";
     }
 
     private static String state(Finding f) {

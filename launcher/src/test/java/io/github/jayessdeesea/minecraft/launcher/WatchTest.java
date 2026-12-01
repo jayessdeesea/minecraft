@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -24,7 +25,7 @@ class WatchTest {
 
     static final Instant AT = Instant.parse("2026-11-29T12:00:00Z");
     static final Run RUN = new Run("field2", Instant.parse("2026-11-29T09:00:00Z"), "2222bbbb", "200");
-    static final Setting SETTING = new Setting("C:/mc-worktrees/launcher", "C:/the/main/checkout", "http://127.0.0.1:8125/status", "");
+    static final Setting SETTING = new Setting("C:/mc-worktrees/launcher", "C:/the/main/checkout", "http://127.0.0.1:8125/status", "", "");
     static final Instant HALF = AT.minus(Duration.ofMinutes(30));
     static final Window WINDOW = new Window(HALF, Map.of(), fresh(HALF), AT, false);
     static final PassRecord LAST = new PassRecord(HALF, Map.of(), "field2", AT.minus(Duration.ofHours(1)), "quiet");
@@ -55,8 +56,13 @@ class WatchTest {
         return observed(RUN, answers);
     }
 
+    /** A session gone stale is read as having spent this, under the cap. */
+    static final Spend SPENT = new Spend(400_000, List.of());
+
     private static Verdict decide(Observed observed, List<Finding> findings, List<SessionRecord> ledger) {
-        return Watch.decide(observed, WINDOW, Optional.of(LAST), findings, ledger, SETTING);
+        Map<String, SpendReading> spent = new HashMap<>();
+        SessionCap.stale(ledger, observed.at()).forEach(s -> spent.put(s.token(), new SpendReading.Read(SPENT)));
+        return Watch.decide(observed, WINDOW, Optional.of(LAST), findings, ledger, spent, SETTING);
     }
 
     private static Finding dug(Fingerprint print, long count, long dugAt, String session, int staleRetries) {
@@ -182,7 +188,7 @@ class WatchTest {
             Window window = Watch.window(last, Optional.empty(), late, at);
             Observed observed = new Observed(at, late, Optional.of(2), "", live(12), Optional.of(12L), List.of(set == 0 ? refused : answered),
                     Map.of());
-            Verdict verdict = Watch.decide(observed, window, last, findings, List.of(), SETTING);
+            Verdict verdict = Watch.decide(observed, window, last, findings, List.of(), Map.of(), SETTING);
             last = Optional.of(verdict.pass());
             findings = verdict.findings();
             after.add(findings);
@@ -312,12 +318,12 @@ class WatchTest {
         Observed again = new Observed(AT.plus(Duration.ofMinutes(30)), RUN, Optional.empty(), "no answer", live(12), Optional.of(12L),
                 List.of(), Map.of());
         assertEquals(Kind.KNOWN, Watch.decide(again, WINDOW, Optional.of(LAST), List.of(offered),
-                List.of(new Ended(TOKEN, AT, "done", "")), SETTING).kind());
+                List.of(new Ended(TOKEN, AT, "done", "", null)), Map.of(), SETTING).kind());
     }
 
     @Test
     void aStaleSessionsRestartIsOfferedAgain() {
-        Started dead = new Started("w-1", AT.minus(SessionCap.STALE), Watch.SOURCE, Severity.PAGE, List.of(Watch.GARRISON_DOWN));
+        Started dead = new Started("w-1", AT.minus(SessionCap.STALE), Watch.SOURCE, Severity.PAGE, List.of(Watch.GARRISON_DOWN), "");
         Finding offered = new Finding(Watch.GARRISON_DOWN, Severity.PAGE, AT.minus(Duration.ofHours(4)), "field2", "2222bbbb", AT, 1, 1, "w-1",
                 0, AT.minus(SessionCap.STALE), List.of());
         assertNull(Findings.staleClosed(List.of(offered), List.of(dead)).getFirst().restartOfferedAt());
@@ -349,7 +355,7 @@ class WatchTest {
     void aNewDeathIsABriefThatStartsASession() {
         Verdict verdict = decide(observed(rows("page/death", row(DEATH, 1))), List.of(), List.of());
         assertEquals(Kind.BRIEF, verdict.kind());
-        assertEquals(List.of(new Started(TOKEN, AT, Watch.SOURCE, Severity.PAGE, List.of(DEATH))), verdict.append());
+        assertEquals(List.of(new Started(TOKEN, AT, Watch.SOURCE, Severity.PAGE, List.of(DEATH), "")), verdict.append());
         assertEquals(List.of(new Finding(DEATH, Severity.PAGE, AT, "field2", "2222bbbb", AT, 1, 1, TOKEN, 0, null, DEATH_ROW)), verdict.findings());
         assertEquals("2026-11-29T12:00:00Z field2 2222bbbb page soldiers=2 status_rows=12 page/death=1 brief=" + TOKEN, verdict.line());
         assertTrue(verdict.brief().orElseThrow().contains(DEATH.said()), verdict.brief().orElseThrow());
@@ -367,15 +373,15 @@ class WatchTest {
     @Test
     void aDugFindingDoubledIsABriefAgain() {
         Verdict verdict = decide(observed(rows("page/death", row(DEATH, 1))), List.of(dug(DEATH, 1, 1, "w-1", 0)),
-                List.of(new Started("w-1", AT.minus(Duration.ofHours(1)), Watch.SOURCE, Severity.PAGE, List.of(DEATH)),
-                        new Ended("w-1", AT.minus(Duration.ofMinutes(40)), "done", "found it")));
+                List.of(new Started("w-1", AT.minus(Duration.ofHours(1)), Watch.SOURCE, Severity.PAGE, List.of(DEATH), ""),
+                        new Ended("w-1", AT.minus(Duration.ofMinutes(40)), "done", "found it", null)));
         assertEquals(Kind.BRIEF, verdict.kind());
         assertEquals(2, verdict.findings().getFirst().dugAtCount());
     }
 
     @Test
     void aDueFindingWhileASessionIsOpenIsHeldCountedAndNotMarkedDug() {
-        List<SessionRecord> open = List.of(new Started("w-1", AT.minus(Duration.ofMinutes(10)), Watch.SOURCE, Severity.PAGE, List.of(FAULT)));
+        List<SessionRecord> open = List.of(new Started("w-1", AT.minus(Duration.ofMinutes(10)), Watch.SOURCE, Severity.PAGE, List.of(FAULT), ""));
         Verdict verdict = decide(observed(rows("page/death", row(DEATH, 1))), List.of(), open);
         assertEquals(Kind.HELD, verdict.kind());
         assertEquals(List.of(), verdict.append());
@@ -388,8 +394,8 @@ class WatchTest {
     void aDueFindingPastTheCapIsHeld() {
         List<SessionRecord> eight = new ArrayList<>();
         for (int i = 1; i <= SessionCap.MOST; i++) {
-            eight.add(new Started("s" + i, AT.minus(Duration.ofHours(i)), Watch.SOURCE, Severity.PAGE, List.of()));
-            eight.add(new Ended("s" + i, AT.minus(Duration.ofHours(i)).plusSeconds(60), "done", ""));
+            eight.add(new Started("s" + i, AT.minus(Duration.ofHours(i)), Watch.SOURCE, Severity.PAGE, List.of(), ""));
+            eight.add(new Ended("s" + i, AT.minus(Duration.ofHours(i)).plusSeconds(60), "done", "", null));
         }
         Verdict verdict = decide(observed(rows("page/death", row(DEATH, 1))), List.of(), eight);
         assertEquals(Kind.HELD, verdict.kind());
@@ -400,8 +406,8 @@ class WatchTest {
     void aDigDueWithinTheSpacingIsHeld() {
         Fingerprint stuck = new Fingerprint("dig/stuck", "Alice", "held");
         Answer dig = new Answer("dig/stuck", Severity.DIG, Outcome.ROWS, List.of(row(stuck, 1)), "");
-        List<SessionRecord> recent = List.of(new Started("w-1", AT.minus(Duration.ofMinutes(20)), Watch.SOURCE, Severity.PAGE, List.of()),
-                new Ended("w-1", AT.minus(Duration.ofMinutes(10)), "done", ""));
+        List<SessionRecord> recent = List.of(new Started("w-1", AT.minus(Duration.ofMinutes(20)), Watch.SOURCE, Severity.PAGE, List.of(), ""),
+                new Ended("w-1", AT.minus(Duration.ofMinutes(10)), "done", "", null));
         Verdict verdict = decide(observed(dig), List.of(), recent);
         assertEquals(Kind.HELD, verdict.kind());
         assertTrue(verdict.line().endsWith(" held=spacing"), verdict.line());
@@ -411,7 +417,7 @@ class WatchTest {
     void twoDueInOnePassAreOneBrief() {
         Verdict verdict = decide(observed(rows("page/death", row(DEATH, 1)), rows("page/fault", row(FAULT, 1))), List.of(), List.of());
         assertEquals(Kind.BRIEF, verdict.kind());
-        assertEquals(List.of(new Started(TOKEN, AT, Watch.SOURCE, Severity.PAGE, List.of(DEATH, FAULT))), verdict.append());
+        assertEquals(List.of(new Started(TOKEN, AT, Watch.SOURCE, Severity.PAGE, List.of(DEATH, FAULT), "")), verdict.append());
         assertEquals(List.of(1L, 1L), verdict.findings().stream().map(Finding::dugAtCount).toList());
         String brief = verdict.brief().orElseThrow();
         assertTrue(brief.contains(DEATH.said()) && brief.contains(FAULT.said()), brief);
@@ -420,8 +426,8 @@ class WatchTest {
     /** A finding held while a session was open is briefed once the session has ended, though the pass sees it no more. */
     @Test
     void aHeldFindingIsBriefedWhenTheSessionEnds() {
-        List<SessionRecord> ended = List.of(new Started("w-1", AT.minus(Duration.ofMinutes(40)), Watch.SOURCE, Severity.PAGE, List.of(FAULT)),
-                new Ended("w-1", AT.minus(Duration.ofMinutes(5)), "done", "the fault traced"));
+        List<SessionRecord> ended = List.of(new Started("w-1", AT.minus(Duration.ofMinutes(40)), Watch.SOURCE, Severity.PAGE, List.of(FAULT), ""),
+                new Ended("w-1", AT.minus(Duration.ofMinutes(5)), "done", "the fault traced", null));
         Verdict verdict = decide(observed(), List.of(dug(DEATH, 1, 0, null, 0)), ended);
         assertEquals(Kind.BRIEF, verdict.kind());
         assertTrue(verdict.line().endsWith(" page soldiers=2 status_rows=12 brief=" + TOKEN), verdict.line());
@@ -429,11 +435,11 @@ class WatchTest {
 
     @Test
     void aStaleSessionIsClosedAndItsFindingsBriefedOnceMore() {
-        Started dead = new Started("w-1", AT.minus(SessionCap.STALE).minusSeconds(60), Watch.SOURCE, Severity.PAGE, List.of(DEATH));
+        Started dead = new Started("w-1", AT.minus(SessionCap.STALE).minusSeconds(60), Watch.SOURCE, Severity.PAGE, List.of(DEATH), "");
         Verdict verdict = decide(observed(), List.of(dug(DEATH, 1, 1, "w-1", 0)), List.of(dead));
         assertEquals(Kind.BRIEF, verdict.kind());
-        assertEquals(List.of(new Ended("w-1", AT, "stale", "no done within 3 hours"), new Started(TOKEN, AT, Watch.SOURCE, Severity.PAGE, List.of(DEATH))),
-                verdict.append());
+        assertEquals(List.of(new Ended("w-1", AT, "stale", "no done within 3 hours", SPENT.total()),
+                new Started(TOKEN, AT, Watch.SOURCE, Severity.PAGE, List.of(DEATH), "")), verdict.append());
         assertEquals(List.of(new Finding(DEATH, Severity.PAGE, AT.minus(Duration.ofHours(1)), "field2", "2222bbbb", AT.minus(Duration.ofMinutes(30)),
                 1, 1, TOKEN, 1)), verdict.findings());
         assertTrue(verdict.brief().orElseThrow().contains("w-1 went stale"), verdict.brief().orElseThrow());
@@ -441,11 +447,109 @@ class WatchTest {
 
     @Test
     void aSecondStaleSessionIsClosedAndNothingBriefed() {
-        Started dead = new Started("w-2", AT.minus(SessionCap.STALE).minusSeconds(60), Watch.SOURCE, Severity.PAGE, List.of(DEATH));
+        Started dead = new Started("w-2", AT.minus(SessionCap.STALE).minusSeconds(60), Watch.SOURCE, Severity.PAGE, List.of(DEATH), "");
         Verdict verdict = decide(observed(), List.of(dug(DEATH, 1, 1, "w-2", 1)), List.of(dead));
         assertEquals(Kind.QUIET, verdict.kind());
-        assertEquals(List.of(new Ended("w-2", AT, "stale", "no done within 3 hours")), verdict.append());
+        assertEquals(List.of(new Ended("w-2", AT, "stale", "no done within 3 hours", SPENT.total())), verdict.append());
         assertTrue(verdict.line().endsWith(" quiet soldiers=2 status_rows=12 stale=w-2"), verdict.line());
+    }
+
+    // The token cap at a stale close.
+
+    /** A stale session at the cap is closed stale with its spend: that it was capped is derived from the number. */
+    @Test
+    void aStaleSessionAtTheCapIsClosedStaleWithItsSpend() {
+        Started dead = new Started("w-1", AT.minus(SessionCap.STALE).minusSeconds(60), Watch.SOURCE, Severity.PAGE, List.of(DEATH), "abc");
+        Verdict verdict = Watch.decide(observed(), WINDOW, Optional.of(LAST), List.of(dug(DEATH, 1, 1, "w-1", 0)), List.of(dead),
+                Map.of("w-1", new SpendReading.Read(new Spend(1_000_000, List.of(new AgentSpend("a1", 500_000))))), SETTING);
+        assertEquals(new Ended("w-1", AT, "stale", "no done within 3 hours", 1_500_000L), verdict.append().getFirst());
+        assertTrue(verdict.line().contains(" stale=w-1"), verdict.line());
+    }
+
+    // A PAGE preempts a DIG session's lock (operator, 2026-12-01).
+
+    private static final Fingerprint STUCK = new Fingerprint("dig/stuck", "Alice", "held");
+
+    private static Answer stuck() {
+        return new Answer("dig/stuck", Severity.DIG, Outcome.ROWS, List.of(row(STUCK, 1)), "");
+    }
+
+    private static Started open(String token, Severity severity, Fingerprint print) {
+        return new Started(token, AT.minus(Duration.ofMinutes(40)), Watch.SOURCE, severity, List.of(print), "");
+    }
+
+    @Test
+    void aDeathWhileADigSessionIsOpenIsBriefedAndBothAreOpen() {
+        List<SessionRecord> ledger = List.of(open("w-1", Severity.DIG, STUCK));
+        Verdict verdict = decide(observed(rows("page/death", row(DEATH, 1))), List.of(), ledger);
+        assertEquals(Kind.BRIEF, verdict.kind());
+        assertEquals(List.of(new Started(TOKEN, AT, Watch.SOURCE, Severity.PAGE, List.of(DEATH), "")), verdict.append());
+        List<SessionRecord> after = new ArrayList<>(ledger);
+        after.addAll(verdict.append());
+        assertEquals(List.of("w-1", TOKEN), SessionCap.open(after).stream().map(Started::token).toList());
+    }
+
+    /**
+     * The PAGE that preempts a DIG session is given the PAGEs alone: a DIG due waits, undug, until no session is open,
+     * and the brief names it as waiting - neither known nor another session's.
+     */
+    @Test
+    void aPageBriefedWhileADigIsOpenCarriesThePagesAlone() {
+        List<SessionRecord> ledger = List.of(open("w-1", Severity.DIG, FAULT));
+        Verdict verdict = decide(observed(rows("page/death", row(DEATH, 1)), stuck()), List.of(), ledger);
+        assertEquals(List.of(new Started(TOKEN, AT, Watch.SOURCE, Severity.PAGE, List.of(DEATH), "")), verdict.append());
+        String brief = verdict.brief().orElseThrow();
+        String yours = brief.substring(brief.indexOf("Yours, by fingerprint"), brief.indexOf("Due, waiting for the sessions open to end:"));
+        assertTrue(yours.contains(DEATH.said()) && !yours.contains(STUCK.said()), brief);
+        String waiting = brief.substring(brief.indexOf("Due, waiting for the sessions open to end:"), brief.indexOf("Other open findings"));
+        assertTrue(waiting.contains("- " + STUCK.said() + ": 1 in all"), brief);
+        assertFalse(brief.substring(brief.indexOf("Other open findings")).contains(STUCK.said()), brief);
+        Finding left = verdict.findings().stream().filter(f -> f.print().equals(STUCK)).findFirst().orElseThrow();
+        assertEquals(0, left.dugAtCount());
+        assertNull(left.session());
+    }
+
+    @Test
+    void aDigWhileAPageSessionIsOpenIsHeld() {
+        Verdict verdict = decide(observed(stuck()), List.of(), List.of(open("w-1", Severity.PAGE, DEATH)));
+        assertEquals(Kind.HELD, verdict.kind());
+        assertTrue(verdict.line().endsWith(" held=one-at-a-time"), verdict.line());
+    }
+
+    @Test
+    void twoStaleSessionsAreBothClosedInOnePass() {
+        Started dig = new Started("w-1", AT.minus(Duration.ofHours(4)), Watch.SOURCE, Severity.DIG, List.of(STUCK), "");
+        Started page = new Started("w-2", AT.minus(Duration.ofHours(3).plusMinutes(5)), Watch.SOURCE, Severity.PAGE, List.of(DEATH), "");
+        Verdict verdict = decide(observed(), List.of(), List.of(dig, page));
+        assertEquals(List.of(new Ended("w-1", AT, "stale", "no done within 3 hours", SPENT.total()),
+                new Ended("w-2", AT, "stale", "no done within 3 hours", SPENT.total())), verdict.append());
+        assertTrue(verdict.line().endsWith(" stale=w-1,w-2"), verdict.line());
+    }
+
+    /** A spend that couldn't be read never holds the close: it is said, and the findings are taken up as before. */
+    @Test
+    void aStaleSessionWhoseSpendWasntReadIsClosedSayingWhy() {
+        Started dead = new Started("w-1", AT.minus(SessionCap.STALE).minusSeconds(60), Watch.SOURCE, Severity.PAGE, List.of(DEATH), "abc");
+        Verdict verdict = Watch.decide(observed(), WINDOW, Optional.of(LAST), List.of(dug(DEATH, 1, 1, "w-1", 0)), List.of(dead),
+                Map.of("w-1", new SpendReading.Unread("no abc.jsonl")), SETTING);
+        assertEquals(new Ended("w-1", AT, "stale", "no done within 3 hours; spend unread: no abc.jsonl", null), verdict.append().getFirst());
+        assertEquals(Kind.BRIEF, verdict.kind());
+    }
+
+    @Test
+    void aStaleSessionWithNoSpendReadIsTheShellsFaultNamed() {
+        Started dead = new Started("w-1", AT.minus(SessionCap.STALE).minusSeconds(60), Watch.SOURCE, Severity.PAGE, List.of(DEATH), "abc");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> Watch.decide(observed(), WINDOW, Optional.of(LAST), List.of(), List.of(dead), Map.of(), SETTING));
+        assertTrue(e.getMessage().contains("w-1"), e.getMessage());
+    }
+
+    /** A brief's session is started naming the Claude Code session the pass runs in, so its spend can be read. */
+    @Test
+    void aBriefsSessionNamesTheClaudeCodeSessionItRunsIn() {
+        Setting in = new Setting(SETTING.launcher(), SETTING.mainCheckout(), SETTING.statusUrl(), "", "abc");
+        Verdict verdict = Watch.decide(observed(rows("page/death", row(DEATH, 1))), WINDOW, Optional.of(LAST), List.of(), List.of(), Map.of(), in);
+        assertEquals(List.of(new Started(TOKEN, AT, Watch.SOURCE, Severity.PAGE, List.of(DEATH), "abc")), verdict.append());
     }
 
     /** The store not answering is a brief at PAGE, never quiet, and the window isn't moved on: the next pass reads it. */
@@ -472,7 +576,7 @@ class WatchTest {
                 Map.of(Severity.PAGE, fresh, Severity.DIG, HALF), AT, false);
         Observed observed = new Observed(AT, RUN, Optional.of(2), "", live(12), Optional.of(12L), List.of(rows("page/death"), refused, gone),
                 Map.of("page/later", Severity.PAGE, "dig/stuck", Severity.DIG, "dig/new", Severity.DIG));
-        Verdict verdict = Watch.decide(observed, window, Optional.of(LAST), List.of(), List.of(), SETTING);
+        Verdict verdict = Watch.decide(observed, window, Optional.of(LAST), List.of(), List.of(), Map.of(), SETTING);
         assertEquals(Map.of("live", AT, "page/death", AT, "page/fault", HALF.minusSeconds(600), "dig/stuck", HALF.minusSeconds(900),
                 "page/sink-stopped", fresh, "page/later", fresh, "dig/new", HALF), verdict.pass().read());
     }
@@ -480,14 +584,14 @@ class WatchTest {
     @Test
     void theWholeSetAnsweredMovesItsTimeOn() {
         Window full = new Window(HALF, Map.of(), fresh(HALF), AT, true);
-        Verdict verdict = Watch.decide(observed(), full, Optional.empty(), List.of(), List.of(), SETTING);
+        Verdict verdict = Watch.decide(observed(), full, Optional.empty(), List.of(), List.of(), Map.of(), SETTING);
         assertEquals(new PassRecord(HALF, Map.of("live", AT), "field2", AT, "quiet"), verdict.pass());
     }
 
     @Test
     void theFetchsStalenessIsSaidInTheLine() {
-        Setting stale = new Setting(SETTING.launcher(), SETTING.mainCheckout(), SETTING.statusUrl(), "fetch failed");
-        Verdict verdict = Watch.decide(observed(), WINDOW, Optional.empty(), List.of(), List.of(), stale);
+        Setting stale = new Setting(SETTING.launcher(), SETTING.mainCheckout(), SETTING.statusUrl(), "fetch failed", "");
+        Verdict verdict = Watch.decide(observed(), WINDOW, Optional.empty(), List.of(), List.of(), Map.of(), stale);
         assertTrue(verdict.line().endsWith(" quiet soldiers=2 status_rows=12; stale: fetch failed"), verdict.line());
     }
 
@@ -497,8 +601,8 @@ class WatchTest {
         Finding offered = new Finding(Watch.GARRISON_DOWN, Severity.PAGE, AT.minus(Duration.ofHours(1)), "field2", "2222bbbb", HALF, 1, 1,
                 "w-1", 0, AT.minus(Duration.ofMinutes(30)), List.of());
         Verdict verdict = decide(down, List.of(offered),
-                List.of(new Started("w-1", AT.minus(Duration.ofMinutes(30)), Watch.SOURCE, Severity.PAGE, List.of(Watch.GARRISON_DOWN)),
-                        new Ended("w-1", AT.minus(Duration.ofMinutes(20)), "done", "restarted; still down")));
+                List.of(new Started("w-1", AT.minus(Duration.ofMinutes(30)), Watch.SOURCE, Severity.PAGE, List.of(Watch.GARRISON_DOWN), ""),
+                        new Ended("w-1", AT.minus(Duration.ofMinutes(20)), "done", "restarted; still down", null)));
         assertEquals(Kind.BRIEF, verdict.kind());
         assertFalse(verdict.brief().orElseThrow().contains("deploy.sh"), verdict.brief().orElseThrow());
     }

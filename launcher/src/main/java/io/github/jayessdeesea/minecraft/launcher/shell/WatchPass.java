@@ -8,9 +8,11 @@ import io.github.jayessdeesea.minecraft.launcher.Observed;
 import io.github.jayessdeesea.minecraft.launcher.PassRecord;
 import io.github.jayessdeesea.minecraft.launcher.Run;
 import io.github.jayessdeesea.minecraft.launcher.RunLine;
+import io.github.jayessdeesea.minecraft.launcher.SessionCap;
 import io.github.jayessdeesea.minecraft.launcher.SessionRecord;
 import io.github.jayessdeesea.minecraft.launcher.Setting;
 import io.github.jayessdeesea.minecraft.launcher.Severity;
+import io.github.jayessdeesea.minecraft.launcher.SpendReading;
 import io.github.jayessdeesea.minecraft.launcher.Verdict;
 import io.github.jayessdeesea.minecraft.launcher.Watch;
 import io.github.jayessdeesea.minecraft.launcher.Window;
@@ -34,7 +36,8 @@ import java.util.function.BiFunction;
  * One pass of the garrison watch, from the schedule: reads the build running, the garrison and the store, decides
  * ({@code Watch.decide}), and writes - the ledger's records first, then findings.json and pass.json, the passes log's
  * line and the brief's file - before it prints the brief: a crash leaves a session that goes stale, never a lost page.
- * The whole pass holds launch.lock, so passes and a session's {@code done} never interleave.
+ * A session gone stale is closed with its spend, read from its transcripts here so the decision stays pure. The whole
+ * pass holds launch.lock, so passes and a session's {@code done} never interleave.
  */
 public final class WatchPass {
 
@@ -48,6 +51,7 @@ public final class WatchPass {
     private final PrintStream err;
     private final Codec codec = new Codec();
     private final Sessions sessions;
+    private final Transcripts transcripts;
 
     public WatchPass(Places places, Queries queries, GarrisonStatus garrison, InstantSource clock, Duration lockWait,
                      Setting setting, PrintStream out, PrintStream err) {
@@ -60,6 +64,7 @@ public final class WatchPass {
         this.out = out;
         this.err = err;
         this.sessions = new Sessions(places, codec, clock, lockWait);
+        this.transcripts = new Transcripts(places.projects(), codec);
     }
 
     /** 0 with a pass made, its line written; 1 with none, its line an error. */
@@ -152,7 +157,9 @@ public final class WatchPass {
         }
         Optional<Long> statusRows = control.outcome() == Outcome.ROWS ? codec.statusRows(live.body()) : Optional.empty();
         Observed observed = new Observed(at, run, soldiers, status.said(), control, statusRows, answers, unasked);
-        Verdict verdict = Watch.decide(observed, window, lastPass, findings, ledger, setting);
+        Map<String, SpendReading> spent = new LinkedHashMap<>();
+        SessionCap.stale(ledger, at).forEach(s -> spent.put(s.token(), transcripts.reading(s)));
+        Verdict verdict = Watch.decide(observed, window, lastPass, findings, ledger, spent, setting);
 
         sessions.append(verdict.append());
         StateFiles.replace(places.findings(), codec.findings(verdict.findings()));

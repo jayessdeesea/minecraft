@@ -29,9 +29,9 @@ import java.util.Optional;
 
 /**
  * The launcher's JSON, both ways: its state files - the ledger's lines, findings.json, pass.json - with times as
- * {@link Instant#toString} writes them, and what the garrison and the store answer. A ledger line is read only if
- * writing what was read gives the line back: a half-written or hand-made line is named, never read as something near
- * it. What is malformed throws {@link IllegalArgumentException} naming it.
+ * {@link Instant#toString} writes them, and what the garrison, the store and Claude Code's transcripts say. A ledger
+ * line is read only if writing what was read gives the line back: a half-written or hand-made line is named, never read
+ * as something near it. What is malformed throws {@link IllegalArgumentException} naming it.
  */
 public final class Codec {
 
@@ -155,6 +155,60 @@ public final class Codec {
             soldiers += listed.size();
         }
         return soldiers;
+    }
+
+    /**
+     * The assistant turns of a Claude Code transcript, a JSON object a line: each entry's message id and its usage's
+     * input, cache read, cache write and output, in the order written. Other lines, and API errors, are passed over. A
+     * last line with no line ending that isn't JSON is one still being written, and passed over; any other line that
+     * isn't JSON, or a turn without its id or a count, is named: the format is Claude Code's, and a reading of it that
+     * drifted stops agents.
+     */
+    public List<Turn> turns(String text) {
+        List<Turn> turns = new ArrayList<>();
+        String[] lines = text.split("\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].strip();
+            if (line.isEmpty()) {
+                continue;
+            }
+            JsonNode node;
+            try {
+                node = json.readTree(line);
+            } catch (JsonProcessingException e) {
+                if (i == lines.length - 1) {
+                    continue;
+                }
+                throw new IllegalArgumentException("a transcript's line " + (i + 1) + " isn't JSON: " + e.getOriginalMessage(), e);
+            }
+            if (node != null && node.path("type").asText().equals("assistant") && !apiError(node)) {
+                turns.add(turn(node.path("message"), i + 1));
+            }
+        }
+        return turns;
+    }
+
+    /**
+     * An API error Claude Code writes as an assistant entry of its own - model {@code <synthetic>}, a fresh id, counts
+     * 0 - which no model spent: read as the last entry, it would put a transcript's spend at nothing.
+     */
+    private static boolean apiError(JsonNode entry) {
+        return entry.path("isApiErrorMessage").asBoolean(false) || entry.path("message").path("model").asText().equals("<synthetic>");
+    }
+
+    private static Turn turn(JsonNode message, int line) {
+        JsonNode id = message.path("id");
+        JsonNode usage = message.path("usage");
+        if (!id.isTextual() || !usage.isObject()) {
+            throw new IllegalArgumentException("a transcript's turn at line " + line + " has no message id or usage");
+        }
+        return new Turn(id.asText(), usage(usage, "input_tokens", line), usage(usage, "cache_read_input_tokens", line),
+                usage(usage, "cache_creation_input_tokens", line), usage(usage, "output_tokens", line));
+    }
+
+    private static long usage(JsonNode usage, String field, int line) {
+        return count(usage.get(field)).orElseThrow(
+                () -> new IllegalArgumentException("a transcript's turn at line " + line + " has no count " + field));
     }
 
     /** A time as the store's parameters take it: {@code 2026-11-29 10:00:00.000}, UTC. */

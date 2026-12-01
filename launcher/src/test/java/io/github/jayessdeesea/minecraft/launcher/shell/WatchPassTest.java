@@ -6,6 +6,7 @@ import io.github.jayessdeesea.minecraft.launcher.Answer.Outcome;
 import io.github.jayessdeesea.minecraft.launcher.Codec;
 import io.github.jayessdeesea.minecraft.launcher.Finding;
 import io.github.jayessdeesea.minecraft.launcher.PassRecord;
+import io.github.jayessdeesea.minecraft.launcher.SessionCap;
 import io.github.jayessdeesea.minecraft.launcher.SessionRecord;
 import io.github.jayessdeesea.minecraft.launcher.SessionRecord.Ended;
 import io.github.jayessdeesea.minecraft.launcher.SessionRecord.Started;
@@ -32,6 +33,7 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -81,6 +83,8 @@ class WatchPassTest {
     private volatile List<String> digs = List.of();
     private final Clock clock = new Clock();
     private final Codec codec = new Codec();
+    /** The Claude Code session the pass runs in: none, but where a row names one. */
+    private String claudeSession = "";
 
     /** A clock that moves when told. */
     private static final class Clock implements InstantSource {
@@ -158,7 +162,7 @@ class WatchPassTest {
     }
 
     private Places places() {
-        return new Places(dir.resolve("runs.log"), dir.resolve("watch"), dir.resolve("launcher"));
+        return new Places(dir.resolve("runs.log"), dir.resolve("watch"), dir.resolve("launcher"), Optional.of(dir.resolve("projects")));
     }
 
     private record Ran(int exit, String out, String err) {
@@ -167,7 +171,7 @@ class WatchPassTest {
     private Ran run(String stale) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
-        Setting setting = new Setting("C:/mc-worktrees/launcher", "C:/the/main/checkout", url(), stale);
+        Setting setting = new Setting("C:/mc-worktrees/launcher", "C:/the/main/checkout", url(), stale, claudeSession);
         int exit = new WatchPass(places(), queries, new GarrisonStatus(URI.create(url()), Duration.ZERO, Duration.ofSeconds(5)), clock,
                 Duration.ofSeconds(5), setting, new PrintStream(out, true, StandardCharsets.UTF_8),
                 new PrintStream(err, true, StandardCharsets.UTF_8)).pass();
@@ -500,7 +504,144 @@ class WatchPassTest {
         assertEquals(1, done("w-19990101T000000Z"));
         assertEquals(0, done("w-20261129T100000Z"));
         assertEquals(1, done("w-20261129T100000Z"), "ended once");
-        assertEquals(new Ended("w-20261129T100000Z", AT.plusSeconds(60), "done", "found it"), ledger().getLast());
+        assertEquals(new Ended("w-20261129T100000Z", AT.plusSeconds(60), "done",
+                "found it; spend unread: no Claude Code session recorded for w-20261129T100000Z to find its transcript by", null), ledger().getLast());
+    }
+
+    // A PAGE preempts a DIG session's lock (operator, 2026-12-01): at most one DIG and one PAGE open at once.
+
+    private static final String STUCK = "{\"f_unit\":\"Alice\",\"f_cause\":\"held\",\"n\":\"1\","
+            + "\"first_ts\":\"2026-11-29 09:50:00.000\",\"last_ts\":\"2026-11-29 10:00:00.000\",\"evidence\":{\"cell\":[\"1,64,2\"]}}";
+
+    /** A DIG session opened by the first pass's whole set, then a death 30 minutes later: its tokens, DIG first. */
+    private List<String> aDigOpenThenADeath() throws IOException {
+        digs = List.of("dig/stuck");
+        store.put("dig/stuck", new Reply(Outcome.ROWS, STUCK + "\n", ""));
+        assertTrue(pass().out().startsWith("DIG: "), passes().toString());
+        later(Duration.ofMinutes(30));
+        store.put("page/death", new Reply(Outcome.ROWS, DEATH + "\n", ""));
+        Ran page = pass();
+        assertTrue(page.out().startsWith("PAGE: "), passes().toString());
+        store.put("page/death", new Reply(Outcome.ROWS, "", ""));
+        return List.of("w-20261129T100000Z", "w-20261129T103000Z");
+    }
+
+    @Test
+    void aDeathWhileADigSessionIsOpenIsPagedAndEachEndsByItsOwnDone() throws IOException {
+        List<String> tokens = aDigOpenThenADeath();
+        assertEquals(tokens, SessionCap.open(ledger()).stream().map(Started::token).toList());
+        assertEquals(List.of(Severity.DIG, Severity.PAGE), SessionCap.open(ledger()).stream().map(Started::severity).toList());
+        assertEquals(0, done(tokens.get(1)));
+        assertEquals(List.of(tokens.getFirst()), SessionCap.open(ledger()).stream().map(Started::token).toList());
+        assertEquals(0, done(tokens.getFirst()));
+        assertEquals(List.of(), SessionCap.open(ledger()));
+    }
+
+    @Test
+    void aDigSessionAndAPageSessionGoneStaleAreBothClosedInOnePass() throws IOException {
+        List<String> tokens = aDigOpenThenADeath();
+        store.put("dig/stuck", new Reply(Outcome.ROWS, "", ""));
+        later(Duration.ofHours(3).plusMinutes(1));
+        pass();
+        assertTrue(passes().getLast().contains(" stale=" + tokens.getFirst() + "," + tokens.get(1)), passes().getLast());
+        List<String> closed = ledger().stream().filter(r -> r instanceof Ended e && e.how().equals("stale")).map(SessionRecord::token).toList();
+        assertEquals(tokens, closed);
+    }
+
+    @Test
+    void aSecondDeathWhileThePagesSessionIsOpenBesideADigIsHeld() throws IOException {
+        aDigOpenThenADeath();
+        later(Duration.ofMinutes(30));
+        store.put("page/fault", new Reply(Outcome.ROWS, FAULT + "\n", ""));
+        assertEquals("", pass().out());
+        assertTrue(passes().getLast().endsWith(" page/fault=1 held=one-at-a-time"), passes().getLast());
+    }
+
+    // The token cap: a session's spend read from its transcripts at done and at a stale close.
+
+    private static final String CLAUDE = "8b1c0f2e-1111-4222-8333-944455556666";
+
+    /** The session's transcript, its brief naming {@code token}, its last turn's context {@code own}, and an agent's at {@code agent}. */
+    private void transcript(String token, long own, long agent) throws IOException {
+        Path session = dir.resolve("projects/C--mc-worktrees-launcher/" + CLAUDE + ".jsonl");
+        Files.createDirectories(session.resolveSibling(CLAUDE + "/subagents"));
+        Files.writeString(session, "{\"type\":\"user\",\"message\":{\"content\":\"PAGE: ...\\nThis session is " + token + ".\\n\"}}\n" + turn(own));
+        Files.writeString(session.resolveSibling(CLAUDE + "/subagents/agent-a1.jsonl"), turn(agent));
+    }
+
+    private static String turn(long context) {
+        return "{\"type\":\"assistant\",\"message\":{\"id\":\"m\",\"usage\":{\"input_tokens\":0,\"cache_creation_input_tokens\":0,"
+                + "\"cache_read_input_tokens\":" + context + ",\"output_tokens\":0}}}\n";
+    }
+
+    @Test
+    void aBriefsSessionIsStartedNamingTheClaudeCodeSessionItRunsIn() throws IOException {
+        claudeSession = CLAUDE;
+        store.put("page/death", new Reply(Outcome.ROWS, DEATH + "\n", ""));
+        pass();
+        assertEquals(CLAUDE, ((Started) ledger().getFirst()).claudeSession());
+        assertTrue(Files.readString(places().sessions()).contains("\"claudeSession\":\"" + CLAUDE + "\""));
+    }
+
+    @Test
+    void doneRecordsTheSpendUnderTheCapAndAtIt() throws IOException {
+        claudeSession = CLAUDE;
+        store.put("page/death", new Reply(Outcome.ROWS, DEATH + "\n", ""));
+        pass();
+        transcript("w-20261129T100000Z", 300_000, 200_000);
+        assertEquals(0, done("w-20261129T100000Z"));
+        assertEquals(new Ended("w-20261129T100000Z", AT.plusSeconds(60), "done", "found it", 500_000L), ledger().getLast());
+        later(Duration.ofMinutes(30));
+        store.put("page/death", new Reply(Outcome.ROWS, "", ""));
+        store.put("page/fault", new Reply(Outcome.ROWS, FAULT + "\n", ""));
+        pass();
+        transcript("w-20261129T103000Z", 300_000, 1_200_000);
+        assertEquals(0, done("w-20261129T103000Z"));
+        assertEquals(new Ended("w-20261129T103000Z", AT.plusSeconds(60).plus(Duration.ofMinutes(30)), "done", "found it", 1_500_000L),
+                ledger().getLast());
+    }
+
+    @Test
+    void aStaleCloseRecordsTheSpend() throws IOException {
+        claudeSession = CLAUDE;
+        store.put("page/death", new Reply(Outcome.ROWS, DEATH + "\n", ""));
+        pass();
+        transcript("w-20261129T100000Z", 1_000_000, 900_000);
+        store.put("page/death", new Reply(Outcome.ROWS, "", ""));
+        later(Duration.ofHours(3).plusMinutes(1));
+        Ran retry = pass();
+        assertTrue(retry.out().contains("w-20261129T100000Z went stale"), retry.out());
+        Ended closed = (Ended) ledger().get(1);
+        assertEquals(new Ended("w-20261129T100000Z", AT.plus(Duration.ofHours(3).plusMinutes(1)), "stale", "no done within 3 hours", 1_900_000L),
+                closed);
+    }
+
+    /** A transcript that can't be found never holds the close: it is said, and the finding is taken up once more. */
+    @Test
+    void aStaleCloseWithNoTranscriptClosesSayingWhy() throws IOException {
+        claudeSession = CLAUDE;
+        store.put("page/death", new Reply(Outcome.ROWS, DEATH + "\n", ""));
+        pass();
+        store.put("page/death", new Reply(Outcome.ROWS, "", ""));
+        later(Duration.ofHours(3).plusMinutes(1));
+        Ran retry = pass();
+        assertTrue(retry.out().contains("w-20261129T100000Z went stale"), retry.out());
+        Ended closed = (Ended) ledger().get(1);
+        assertEquals("stale", closed.how());
+        assertEquals(null, closed.spent());
+        assertTrue(closed.said().startsWith("no done within 3 hours; spend unread: no " + CLAUDE + ".jsonl in any project under "), closed.said());
+    }
+
+    @Test
+    void spendSaysTheOpenSessionsSpend() throws IOException {
+        claudeSession = CLAUDE;
+        store.put("page/death", new Reply(Outcome.ROWS, DEATH + "\n", ""));
+        pass();
+        transcript("w-20261129T100000Z", 300_000, 200_000);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        assertEquals(0, new Sessions(places(), codec, clock, Duration.ofSeconds(5)).spend("w-20261129T100000Z",
+                new PrintStream(out, true, StandardCharsets.UTF_8), new PrintStream(new ByteArrayOutputStream())));
+        assertEquals("go: spent 500000 of 1500000 - own 300000, agents 200000 (1)\n", out.toString(StandardCharsets.UTF_8));
     }
 
     @Test

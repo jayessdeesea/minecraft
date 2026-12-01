@@ -11,10 +11,12 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * The one cap on sessions, for every source that starts one (the watches, the dispatcher): one at a time, 30 minutes
- * apart, eight in a rolling day, two of them kept for a PAGE, which skips the spacing but not the count
- * (backlog/objective-lifecycle.md, "Decided"). A session open longer than {@link #STALE} holds nothing: it died, and the
- * caller closes it. The lock is the ledger's open {@code Started}, never a file of its own.
+ * The one cap on sessions, for every source that starts one (the watches, the dispatcher): one at a time but that a PAGE
+ * preempts a DIG's lock (operator, 2026-12-01) - a DIG is held while any session is open, a PAGE while a PAGE session
+ * is, so at most one DIG and one PAGE are open at once and a death isn't held behind a dig for hours - 30 minutes apart,
+ * eight in a rolling day, two of them kept for a PAGE, which skips the spacing but not the count
+ * (docs/watches/garrison.md, "The one cap and the session lock"). A session open longer than {@link #STALE} holds
+ * nothing: it died, and the caller closes it. The lock is the ledger's open {@code Started}, never a file of its own.
  */
 public final class SessionCap {
 
@@ -32,7 +34,8 @@ public final class SessionCap {
     /** The cap's answer for a session at {@code asks} at {@code now}, over {@code ledger} as it stands. */
     public static Admission admit(List<SessionRecord> ledger, Severity asks, Instant now) {
         List<Started> stale = stale(ledger, now);
-        if (open(ledger).size() > stale.size()) {
+        List<Started> holding = open(ledger).stream().filter(s -> !stale.contains(s)).toList();
+        if (holding.stream().anyMatch(s -> asks == Severity.DIG || s.severity() == Severity.PAGE)) {
             return new Admission(Ruling.HELD, stale);
         }
         List<Started> today = started(ledger).stream().filter(s -> s.at().isAfter(now.minus(DAY))).toList();
@@ -57,6 +60,18 @@ public final class SessionCap {
     /** The open sessions started {@link #STALE} or more before {@code now}. */
     public static List<Started> stale(List<SessionRecord> ledger, Instant now) {
         return open(ledger).stream().filter(s -> !s.at().isAfter(now.minus(STALE))).toList();
+    }
+
+    /**
+     * A session's end, {@code how} it ended and what it {@code said}, with its spend as read - whether it closed at the
+     * token cap is the spend's to say, never a third {@code how}, so done and stale stay told apart; a spend not read is
+     * said and left null, as a close never waits on a transcript.
+     */
+    public static Ended ended(String token, Instant at, String how, String said, SpendReading reading) {
+        return switch (reading) {
+            case SpendReading.Read read -> new Ended(token, at, how, said, read.spend().total());
+            case SpendReading.Unread unread -> new Ended(token, at, how, (said.isEmpty() ? "" : said + "; ") + "spend unread: " + unread.why(), null);
+        };
     }
 
     private static List<Started> started(List<SessionRecord> ledger) {

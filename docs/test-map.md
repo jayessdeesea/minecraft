@@ -16,7 +16,7 @@ reached through a dot (`Digger.Progress`) is the outer type's. A main class no r
 name in `AREAS` that names no class as stale.
 
 <!-- generated:totals -->
-376 test files: 347 test classes and 29 support classes; 66410 lines of tests against 72964 of main code, 527 main classes in 14 layers once each cycle is taken as one.
+380 test files: 351 test classes and 29 support classes; 67657 lines of tests against 73742 of main code, 534 main classes in 14 layers once each cycle is taken as one.
 <!-- /generated:totals -->
 
 ## The hierarchy
@@ -61,9 +61,9 @@ tiers above it, not on those below, except within a cycle and along the edges "T
 | Command | squad | 18 | 2500 | 20 | 4130 | 155 |
 | Command | platoon | 28 | 3241 | 21 | 4260 | 137 |
 | Command | model | 13 | 1736 | 5 | 976 | 46 |
-| Garrison shell | garrison-shell | 105 | 23100 | 82 | 12187 | 107 |
-| Landing queue | landing | 84 | 8951 | 52 | 10412 | 51 |
-| Launcher | launcher | 30 | 1909 | 9 | 2131 | 8 |
+| Garrison shell | garrison-shell | 105 | 23100 | 82 | 12204 | 107 |
+| Landing queue | landing | 86 | 9342 | 54 | 10901 | 53 |
+| Launcher | launcher | 35 | 2296 | 11 | 2872 | 10 |
 | Test harness | simulator | 0 | 0 | 4 | 196 | 0 |
 | Test harness | suite | 0 | 0 | 1 | 358 | 0 |
 <!-- /generated:tiers -->
@@ -170,9 +170,9 @@ it is a level reading one above its own.
 | Trades | 42 | 4 | 1 | 8 | - | - | - | 13149 |
 | The soldier | 12 | 1 | - | 1 | - | 1 | - | 3605 |
 | Command | 35 | - | 2 | 7 | - | 2 | - | 9366 |
-| Garrison shell | 73 | - | 2 | 1 | 1 | 5 | - | 12187 |
-| Landing queue | 52 | - | - | - | - | - | - | 10412 |
-| Launcher | 9 | - | - | - | - | - | - | 2131 |
+| Garrison shell | 73 | - | 2 | 1 | 1 | 5 | - | 12204 |
+| Landing queue | 54 | - | - | - | - | - | - | 10901 |
+| Launcher | 11 | - | - | - | - | - | - | 2872 |
 | Test harness | 1 | - | 3 | - | - | - | 1 | 554 |
 <!-- /generated:kinds -->
 
@@ -185,7 +185,8 @@ image, its tables made from the app's schema files: the quick tier and the verif
 `ScriptsTest` (landing queue) and `LaunchShTest` (launcher, slow) run the scripts of `tools/ops/` as sh runs them,
 against fakes named in their environment; `TelemetryQueriesTest` (launcher) runs `telemetry.sh` against a store of the
 test's own on loopback. `WatchPassTest` (launcher) runs the watch's pass over a state directory of its own, against a
-garrison on loopback and fake queries.
+garrison on loopback and fake queries; `TranscriptsTest` (launcher) reads a session's spend from Claude Code's
+transcripts laid out in a directory of its own, never the user's.
 
 `bot`'s fakes and `SimServer` are two models of the server, one per tier. Neither is checked against the other, or
 against the real server, so where both answer for the same thing - a chest's window, a slot's contents - each writes
@@ -577,11 +578,11 @@ the server's rule its own way.
 | [OperatorChatScenarioIT](../app/src/test/java/io/github/jayessdeesea/minecraft/app/OperatorChatScenarioIT.java) | by-name IT | 171 | 1 |  | OperatorChat |
 | [PavingRateIT](../app/src/test/java/io/github/jayessdeesea/minecraft/app/PavingRateIT.java) | by-name IT | 134 | 2 | slow | ? |
 | [StuckTriageIT](../app/src/test/java/io/github/jayessdeesea/minecraft/app/StuckTriageIT.java) | by-name IT | 96 | 0 |  | ? |
-| [TelemetryLiveIT](../app/src/test/java/io/github/jayessdeesea/minecraft/app/TelemetryLiveIT.java) | by-name IT | 787 | 15 |  | Telemetry |
+| [TelemetryLiveIT](../app/src/test/java/io/github/jayessdeesea/minecraft/app/TelemetryLiveIT.java) | by-name IT | 804 | 15 |  | Telemetry |
 
 ### Landing queue
 
-#### landing (52)
+#### landing (54)
 
 | Test | Kind | Lines | Tests | Slow | Subject |
 |---|---|---|---|---|---|
@@ -607,7 +608,7 @@ the server's rule its own way.
 | [IntegratorTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/IntegratorTest.java) | unit/table | 375 | 6 |  | Integrator |
 | [InterleavingTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/InterleavingTest.java) | unit/table | 117 | 1 | slow | - |
 | [JobTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/JobTest.java) | unit/table | 104 | 4 |  | Job |
-| [JournalCodecTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/JournalCodecTest.java) | unit/table | 269 | 5 |  | JournalCodec |
+| [JournalCodecTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/JournalCodecTest.java) | unit/table | 299 | 6 |  | JournalCodec |
 | [LandArgsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/LandArgsTest.java) | unit/table | 109 | 14 |  | LandArgs |
 | [MainReadsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/MainReadsTest.java) | unit/table | 53 | 4 |  | MainReads |
 | [MainRefReadsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/MainRefReadsTest.java) | unit/table | 70 | 2 |  | - |
@@ -627,6 +628,8 @@ the server's rule its own way.
 | [ShellPartsTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/ShellPartsTest.java) | unit/table | 607 | 30 |  | - |
 | [StackingTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/StackingTest.java) | unit/table | 97 | 3 |  | Stacking |
 | [StaleTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/StaleTest.java) | unit/table | 107 | 4 |  | Stale |
+| [StateJsonTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/StateJsonTest.java) | unit/table | 209 | 8 | slow | - |
+| [StateViewTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/StateViewTest.java) | unit/table | 250 | 17 |  | StateView |
 | [TriageShellTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/shell/TriageShellTest.java) | unit/table | 455 | 18 | slow | - |
 | [TriageTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/TriageTest.java) | unit/table | 84 | 4 |  | Triage |
 | [ValuesTest](../landing/src/test/java/io/github/jayessdeesea/minecraft/landing/ValuesTest.java) | unit/table | 122 | 7 |  | - |
@@ -640,19 +643,21 @@ the server's rule its own way.
 
 ### Launcher
 
-#### launcher (9)
+#### launcher (11)
 
 | Test | Kind | Lines | Tests | Slow | Subject |
 |---|---|---|---|---|---|
-| [BriefsTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/BriefsTest.java) | unit/table | 154 | 14 |  | Briefs |
-| [CodecTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/CodecTest.java) | unit/table | 96 | 8 |  | Codec |
+| [BriefsTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/BriefsTest.java) | unit/table | 167 | 15 |  | Briefs |
+| [CodecTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/CodecTest.java) | unit/table | 160 | 13 |  | Codec |
 | [FindingsTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/FindingsTest.java) | unit/table | 205 | 16 |  | Findings |
-| [LaunchShTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/shell/LaunchShTest.java) | unit/table | 211 | 8 | slow | - |
-| [MainTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/shell/MainTest.java) | unit/table | 73 | 4 |  | Main |
-| [SessionCapTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/SessionCapTest.java) | unit/table | 110 | 11 |  | SessionCap |
+| [LaunchShTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/shell/LaunchShTest.java) | unit/table | 237 | 10 | slow | - |
+| [MainTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/shell/MainTest.java) | unit/table | 126 | 7 |  | Main |
+| [SessionCapTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/SessionCapTest.java) | unit/table | 189 | 20 |  | SessionCap |
+| [SpendTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/SpendTest.java) | unit/table | 106 | 12 |  | Spend |
 | [TelemetryQueriesTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/shell/TelemetryQueriesTest.java) | unit/table | 109 | 4 |  | TelemetryQueries |
-| [WatchPassTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/shell/WatchPassTest.java) | unit/table | 667 | 38 |  | WatchPass |
-| [WatchTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/WatchTest.java) | unit/table | 506 | 42 |  | Watch |
+| [TranscriptsTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/shell/TranscriptsTest.java) | unit/table | 155 | 10 |  | Transcripts |
+| [WatchPassTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/shell/WatchPassTest.java) | unit/table | 808 | 46 |  | WatchPass |
+| [WatchTest](../launcher/src/test/java/io/github/jayessdeesea/minecraft/launcher/WatchTest.java) | unit/table | 610 | 50 |  | Watch |
 
 ### Test harness
 

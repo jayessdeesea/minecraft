@@ -179,7 +179,7 @@ class FindingsTest {
 
     @Test
     void aStaleSessionsFindingsAreDueOnceMore() {
-        Started dead = new Started("w-1", AT.minus(Duration.ofHours(3)), Watch.SOURCE, Severity.PAGE, List.of(DEATH));
+        Started dead = new Started("w-1", AT.minus(Duration.ofHours(3)), Watch.SOURCE, Severity.PAGE, List.of(DEATH), "");
         Finding given = finding(DEATH, AT, 1, 1, "w-1", 0);
         Finding other = finding(FAULT, AT, 1, 1, "w-0", 0);
         List<Finding> after = Findings.staleClosed(List.of(given, other), List.of(dead));
@@ -189,7 +189,7 @@ class FindingsTest {
 
     @Test
     void aSecondStaleSessionMakesNothingDueAgain() {
-        Started dead = new Started("w-2", AT.minus(Duration.ofHours(3)), Watch.SOURCE, Severity.PAGE, List.of(DEATH));
+        Started dead = new Started("w-2", AT.minus(Duration.ofHours(3)), Watch.SOURCE, Severity.PAGE, List.of(DEATH), "");
         Finding retried = finding(DEATH, AT, 1, 1, "w-2", 1);
         assertEquals(List.of(retried), Findings.staleClosed(List.of(retried), List.of(dead)));
     }
@@ -197,7 +197,7 @@ class FindingsTest {
     /** A finding given since to another session isn't the stale one's to make due. */
     @Test
     void aStaleSessionLeavesAFindingGivenSinceToAnother() {
-        Started dead = new Started("w-1", AT.minus(Duration.ofHours(3)), Watch.SOURCE, Severity.PAGE, List.of(DEATH));
+        Started dead = new Started("w-1", AT.minus(Duration.ofHours(3)), Watch.SOURCE, Severity.PAGE, List.of(DEATH), "");
         Finding regiven = finding(DEATH, AT, 2, 2, "w-3", 0);
         assertEquals(List.of(regiven), Findings.staleClosed(List.of(regiven), List.of(dead)));
     }

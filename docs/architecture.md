@@ -275,10 +275,11 @@ modules:
   and none depends on it (only `app`'s tests, to import it for ArchUnit), since it runs from an
   installed jar to gatekeep this code. No Spring, no Netty; code outside the package
   `landing.shell`, kept for its shell, does no I/O and reads no ambient clock or environment.
-- **`launcher`** — what a scheduled run executes: the garrison watch's findings and the one cap on sessions
-  (docs/watches/garrison.md, "A run from the schedule"). It depends on no other module and none depends on it (only
-  `app`'s tests, as for `landing`); `tools/ops/launch.sh` builds its jar from the tree it runs. Code outside the package
-  `launcher.shell` does no I/O and reads no ambient clock or environment.
+- **`launcher`** — what a scheduled run executes: the garrison watch's findings, the one cap on sessions and the token
+  cap on each (docs/watches/garrison.md, "A run from the schedule"). It depends on no other module and none depends on
+  it (only `app`'s tests, as for `landing`); `tools/ops/launch.sh` builds its jar from the tree it runs. Code outside
+  the package `launcher.shell` does no I/O and reads no ambient clock or environment; the shell alone reads Claude
+  Code's transcripts, for a session's spend.
 - **`app`** — the Spring Boot composition root: `main()`, DI wiring of concrete beans from every
   other module, and the ArchUnit tests that enforce the boundaries above.
 

@@ -17,7 +17,7 @@ rules. What is wired for Claude Code alone lives under `.claude/` and is listed 
 | `rule-designer` | `.claude/agents/` | Read-only: the rule to set for a behaviour with none, its rows and its one home. |
 | `designer` | `.claude/agents/` | Read-only: a change's design before any code - its types, state, pure decisions, commits, the operator's decisions. |
 | `behaviour-implementer` | `.claude/agents/` | Writes one change of behaviour from a design, rows first, in its own worktree; never commits. |
-| Agent ledger | `C:/mc-state/garrison/agent-ledger.md` | A line a run: what each agent cost and whether it held. |
+| Agent ledger | `C:/mc-state/garrison/agent-ledger.md` | A line a run: what each agent cost and whether it held; a launcher session's agents name its token, and its token cap reads the transcripts, not this. |
 | `adversary-tester` | `.claude/agents/` | Tests only, in its own worktree: hunts the input whose answer breaks a written rule, pinned as a row with today's answer. |
 | Denied edits | `.claude/settings.json` | The operator's `garrison.args`, and the landing queue's state under `C:/mc-state/landing/`. |
 

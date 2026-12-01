@@ -1,7 +1,6 @@
 package io.github.jayessdeesea.minecraft.launcher;
 
 import io.github.jayessdeesea.minecraft.launcher.Answer.Outcome;
-import io.github.jayessdeesea.minecraft.launcher.SessionRecord.Ended;
 import io.github.jayessdeesea.minecraft.launcher.SessionRecord.Started;
 import io.github.jayessdeesea.minecraft.launcher.Verdict.Kind;
 
@@ -186,17 +185,18 @@ public final class Watch {
 
     /**
      * The pass's verdict over what it observed in {@code window}, the findings, pass and ledger as they stood. Sessions
-     * gone stale are closed first, so their findings can be due in this pass; then nothing found is quiet (or unproven,
-     * the build too young to show rows), found and nothing due is known, and what is due is one brief - for every due
-     * finding at once - if the cap admits it, else held.
+     * gone stale are closed first, each with its spend as {@code spent} reads it by token, so their findings can be due in
+     * this pass; then nothing found is quiet (or unproven, the build too young to show rows), found and nothing due is
+     * known, and what is due is one brief - for every due finding at once, or its PAGEs alone beside an open DIG
+     * session - if the cap admits it, else held.
      */
     public static Verdict decide(Observed observed, Window window, Optional<PassRecord> last, List<Finding> findings,
-                                 List<SessionRecord> ledger, Setting setting) {
+                                 List<SessionRecord> ledger, Map<String, SpendReading> spent, Setting setting) {
         Instant at = observed.at();
         List<Seen> seen = seen(observed);
         List<Started> stale = SessionCap.stale(ledger, at);
         List<SessionRecord> append = new ArrayList<>(stale.stream()
-                .map(s -> (SessionRecord) new Ended(s.token(), at, "stale", "no done within 3 hours")).toList());
+                .map(s -> (SessionRecord) SessionCap.ended(s.token(), at, "stale", "no done within 3 hours", spent(spent, s))).toList());
         List<SessionRecord> closed = new ArrayList<>(ledger);
         closed.addAll(append);
         Set<String> answered = Stream.concat(Stream.of(observed.control()), observed.answers().stream())
@@ -221,11 +221,14 @@ public final class Watch {
                 kind = Kind.BRIEF;
                 String token = token(at);
                 outcome = " brief=" + token;
+                // A PAGE admitted beside an open DIG session is given the PAGEs alone: a DIG due waits until no session is open.
+                List<Finding> given = SessionCap.open(closed).isEmpty() ? due : due.stream().filter(f -> f.severity() == Severity.PAGE).toList();
+                List<Finding> waiting = due.stream().filter(f -> !given.contains(f)).toList();
                 List<Finding> others = now.stream().filter(f -> !due.contains(f)).toList();
-                Restart restart = restart(due, observed.run(), at);
-                brief = Optional.of(Briefs.text(token, observed, window, seen, due, others, restart, setting));
-                append.add(new Started(token, at, SOURCE, severity, due.stream().map(Finding::print).toList()));
-                now = now.stream().map(f -> !due.contains(f) ? f
+                Restart restart = restart(given, observed.run(), at);
+                brief = Optional.of(Briefs.text(token, observed, window, seen, given, waiting, others, restart, setting));
+                append.add(new Started(token, at, SOURCE, severity, given.stream().map(Finding::print).toList(), setting.claudeSession()));
+                now = now.stream().map(f -> !given.contains(f) ? f
                         : restart == Restart.OFFER && f.print().equals(GARRISON_DOWN) ? f.dug(f.count(), token).restartOffered(at)
                         : f.dug(f.count(), token)).toList();
             }
@@ -235,6 +238,15 @@ public final class Watch {
                 + " soldiers=" + observed.soldiers().orElse(0) + " status_rows=" + observed.statusRows().map(String::valueOf).orElse("unread")
                 + keys(seen) + outcome + staleSaid + (setting.stale().isEmpty() ? "" : "; stale: " + setting.stale());
         return new Verdict(kind, line, brief, now, append, pass(observed, window, last, kind));
+    }
+
+    /** The spend read of a session gone stale: the shell reads one for each, so one missing is its fault, named. */
+    private static SpendReading spent(Map<String, SpendReading> spent, Started stale) {
+        SpendReading reading = spent.get(stale.token());
+        if (reading == null) {
+            throw new IllegalArgumentException("no spend read for " + stale.token() + ", a session gone stale: the pass reads one for each");
+        }
+        return reading;
     }
 
     /** Each key and how many findings it had: {@code page/death=2}. */

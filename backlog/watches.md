@@ -101,6 +101,9 @@ profile and refactor passes fire on the commit count.
 | No session for nothing | the scheduled task's runs | a session only for a new or doubled fingerprint, under the one cap | a week | a session started on a quiet run |
 
 ## Proven
+2. proven in the launcher's rows: a session's spend - its own context at its last turn and each agent's, read from
+   Claude Code's transcripts - kept in its `Ended`, and `launch.sh spend` saying `go` under 1.5M and `stop` at it
+   (`SpendTest`, `TranscriptsTest`, `MainTest`, `WatchPassTest`); live once a launcher session's brief runs it.
 3. proven for the PAGE set (`death`, `fault`, `sink-stopped`), the DIG set (`stuck`, `churning`,
    `idle-with-work-open`, `task-overdue`, `disconnect-repeat`, `table-silent`) and the control `live`:
    `AssertionFixturesTest`, in clickhouse-local from the app's schema files, a case each assertion flags and one it
@@ -165,13 +168,30 @@ repo, not even a backlog item - its question and findings go in its answer and t
 #### The landings after
 | # | Landing | Waits on |
 |---|---|---|
-| L3 | Done when 2: a session's spend - `launch.sh spend <token> <agent> <tokens>` to `C:/mc-state/launcher/spend.jsonl`, pure `Spend.left` against 1.5M, in the brief and asked before each agent | whether a session can read its own count; else written at `done` |
 | L4 | Done when 5: `Finding.fixedBy` (`launch.sh fixed <key> <sha>`), not due while the running commit lacks it; a finding first seen after a deploy and clearly worse gives step 8's revert; `STALE` from the longest session the ledger shows, under 3 h 30 min | L3, the shadow week |
 | L5 | Done when 1, 7, 12: Pacing, Stopping's pass counts and the orders through `POST /chat` leave docs/watches/garrison.md; `.claude/loop.md` and its row go; the canary goes from step 8, CLAUDE.md, docs/development-lifecycle.md and the garrison-checker brief with its unattended chat probe; step 8's reading of landed items stays; the watch log moves under `watch/`; the shadow line leaves the brief | L2, L4, the operator's word on the shadow week |
 | later | Done when 8 to 11 | L5 |
 
 The dispatcher joins by `launch.sh` asking `objectives`' command for its candidate and passing it to
 `SessionCap.admit`: objective-lifecycle's commit 7 becomes "the dispatcher as a source of the launcher".
+Question 23 changes the cap both share: a PAGE is admitted beside an open DIG session, so at most one DIG and one PAGE
+are open; backlog/objective-lifecycle.md's "Decided" (stream claude/recursing-solomon-408615) still says one at a time,
+for that stream to take up - the rule's home is docs/watches/garrison.md's one-cap bullet once L3 lands.
+
+#### L3: a session's spend, and a PAGE past a DIG's lock - built
+By `designer` (Opus); the operator's answers are Questions 19 to 21 and 23. What it is now lives with it: the token cap
+and the one cap in docs/watches/garrison.md ("A run from the schedule"), `launch.sh spend` and its exits in
+DEVELOPMENT.md, the reader in docs/architecture.md; each decision's rows in `SpendTest`, `TranscriptsTest`,
+`SessionCapTest`, `WatchTest`, `WatchPassTest`, `BriefsTest`, `MainTest` and `LaunchShTest`. Where the build settled
+what the design left open: a session's spend is its transcript's last assistant entry, an API error's synthetic entry
+skipped; `capped` is not kept but read from `spent` against the cap, so `how` stays `done` or `stale`; a PAGE briefed
+beside an open DIG session carries the PAGEs alone, a due DIG listed as waiting and briefed once no session is open.
+
+Left, none blocking:
+- A scheduled session's own `CLAUDE_CODE_SESSION_ID` is unverified until a launcher session's `Started` shows it; an
+  empty one makes `spend` stop, the safe way.
+- Right after a landing that touches `launcher/`, the pass's `clean package` and a session's `spend` or `done` can meet
+  on the jar: the session's call stops it, or the pass fails its build and the next pass, 30 minutes on, retries.
 
 #### L2: the DIG set - built
 By `designer` (Opus) on a555d05e; the operator's answers are Questions 15 to 18. What it is now lives with it: the six
@@ -550,6 +570,21 @@ No step changes what the force does.
     (Recommended)" (operator, 2026-11-30).
 18. `disconnect-repeat` and `table-silent` as DIGs in L2. Recommended. `answer:` "Both in L2 (Recommended)" (operator,
     2026-11-30).
+19. What a token is, for the cap: (a) the completions' measure, context at the last turn; (b) input, output and cache
+    write; (c) dollars. Recommended (a). `answer:` "Completion's measure (Recommended)" (operator, 2026-11-30).
+20. Where a session's spend comes from: (a) the launcher reads the transcripts; (b) the session reports its agents'
+    figures, its own unknown till it ends. Recommended (a). `answer:` "Launcher reads transcripts (Recommended)"
+    (operator, 2026-11-30).
+21. The stop and the ledgers: (a) stop at or past 1.5M, the agent ledger kept beside the launcher's reading; (b) stop
+    when what's left is under an estimate for the next agent. Recommended (a). `answer:` "At 1.5M; both ledgers
+    (Recommended)" (operator, 2026-11-30). The launcher task's model: scheduled runs were on Opus; the operator sets
+    Sonnet in the app (2026-11-30).
+22. A dig session's permissions: from the first DIG set (2026-11-30T19:42Z) each dig session stopped at its first read
+    outside the main checkout, never ran `done`, and held the lock till stale, 3 h. (a) the task in Auto mode; (b) narrow
+    allow rules. Recommended (a). `answer:` "I'll set the task to Auto (Recommended)" (operator, 2026-12-01).
+23. A PAGE behind an open DIG session: (a) a PAGE is admitted while only a DIG session is open, still counted in the
+    day's eight and its two kept for PAGE; (b) one session at a time for every severity. Recommended (a). `answer:`
+    "PAGE preempts a DIG (Recommended)" (operator, 2026-12-01) - built with L3.
 
 ## History
 - 2026-11-26 design: the detector design, by `designer`, in Notes.
@@ -574,3 +609,9 @@ No step changes what the force does.
   1: the DIG expiry counted in answered passes, not 9 hours; `task-overdue` by orders and by its run's first status after
   the deadline; `idle-with-work-open` by span ends. Round 2: all held but a tasking lost when its run writes no status a
   whole window, left as `sink-stopped`'s.
+- 2026-11-30 submission, L2, landed 9eb2f008.
+- 2026-11-30 design: L3, a session's spend, by `designer`, in Notes; Questions 19 to 21 answered by the operator.
+- 2026-12-01 L3 built on 939c741a, with Question 23's PAGE past a DIG's lock: `capped` derived, not kept. Review round
+  1: a waiting DIG named as such in the brief, API-error entries skipped, a cut line read, the last entry the spend,
+  `spend` and `done` building no jar. Round 2: all held.
+- 2026-12-01 deploy field756 (a48e79ab), the operator's go: the telemetry stream's C1-C4 and the one-clock still reading.

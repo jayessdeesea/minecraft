@@ -207,4 +207,30 @@ class LaunchShTest {
         Ran ran = launch(launcher, Map.of(), "done", "w-20261129T100000Z", "a skeleton at the wall");
         assertEquals(new Ran(0, "second\n3 done w-20261129T100000Z a skeleton at the wall\nstale=\n", ""), ran);
     }
+
+    /**
+     * {@code spend} and {@code done} run the jar that is there, built only when there is none: the pass builds, so a
+     * session's question never cleans the jar from under a pass that has it open.
+     */
+    @Test
+    void spendAndDoneUseTheJarThereAndBuildOnlyWhenThereIsNone() throws IOException, InterruptedException {
+        Path launcher = launcher();
+        assertEquals(new Ran(0, "first\n2 spend w-1\nstale=\n", ""), launch(launcher, Map.of(), "spend", "w-1"));
+        assertEquals(1, calls().stream().filter(c -> c.startsWith("mvn")).count(), "none there: built once " + calls());
+        Files.writeString(launcher.resolve("launcher/target/built-from"), "something else\n");
+        assertEquals(new Ran(0, "first\n2 spend w-1\nstale=\n", ""), launch(launcher, Map.of(), "spend", "w-1"));
+        assertEquals(new Ran(0, "first\n3 done w-1 found\nstale=\n", ""), launch(launcher, Map.of(), "done", "w-1", "found"));
+        assertEquals(1, calls().stream().filter(c -> c.startsWith("mvn")).count(), "the jar there is used: " + calls());
+    }
+
+    /** {@code spend} runs the jar's spend as {@code done} does: no fetch, and no refusal of the tree. */
+    @Test
+    void spendAsksTheJarWithoutFetchingOrRefusing() throws IOException, InterruptedException {
+        Path launcher = launcher();
+        launch(launcher);
+        git(launcher, "remote", "set-url", "origin", slash(dir.resolve("gone")));
+        Files.writeString(launcher.resolve("stray.txt"), "x");
+        Ran ran = launch(launcher, Map.of(), "spend", "w-20261129T100000Z");
+        assertEquals(new Ran(0, "second\n2 spend w-20261129T100000Z\nstale=\n", ""), ran);
+    }
 }

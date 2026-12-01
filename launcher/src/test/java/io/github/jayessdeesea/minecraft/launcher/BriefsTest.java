@@ -26,7 +26,7 @@ class BriefsTest {
             3, 2, "w-1", 0);
 
     private static String brief(List<Seen> seen, List<Finding> due, List<Finding> others, Restart restart) {
-        return Briefs.text(TOKEN, WatchTest.observed(), WINDOW, seen, due, others, restart, SETTING);
+        return Briefs.text(TOKEN, WatchTest.observed(), WINDOW, seen, due, List.of(), others, restart, SETTING);
     }
 
     private static String plain() {
@@ -90,6 +90,19 @@ class BriefsTest {
         assertTrue(brief.contains("C:/mc-worktrees/launcher must stay clean"), brief);
     }
 
+    /** The token cap: the spend asked before each agent, and anything but {@code go} a stop that ends the session. */
+    @Test
+    void itSaysToAskTheSpendBeforeEachAgentAndToStopOnAnythingButGo() {
+        String brief = plain();
+        List<String> cap = brief.lines().filter(l -> l.startsWith("The token cap:")).toList();
+        assertEquals(1, cap.size(), brief);
+        for (String said : List.of("before each agent", "sh C:/mc-worktrees/launcher/tools/ops/launch.sh spend " + TOKEN, "anything but `go`",
+                "start no agent", "C:/mc-state/garrison/watch-log.md", "done", "1500000")) {
+            assertTrue(cap.getFirst().contains(said), said + ": " + cap.getFirst());
+        }
+        assertTrue(brief.indexOf("The token cap:") < brief.indexOf("When you are done"), brief);
+    }
+
     @Test
     void itsLastLineEndsTheSession() {
         List<String> lines = plain().lines().toList();
@@ -145,7 +158,7 @@ class BriefsTest {
     @Test
     void theBuildReadAndTheSuspectAreEachNamed() {
         Observed other = WatchTest.observed(new Run("field9", AT.minus(Duration.ofHours(5)), "9999eeee", "900"));
-        String brief = Briefs.text(TOKEN, other, WINDOW, List.of(), List.of(DEATH_DUE), List.of(), Restart.NONE, SETTING);
+        String brief = Briefs.text(TOKEN, other, WINDOW, List.of(), List.of(DEATH_DUE), List.of(), List.of(), Restart.NONE, SETTING);
         assertTrue(brief.contains("found what follows in field9 (commit 9999eeee"), brief);
         assertTrue(brief.contains("first seen 2026-11-29T10:00:00Z in field1 (commit 1111aaaa)"), brief);
         assertFalse(brief.contains(RUN.commit()), brief);

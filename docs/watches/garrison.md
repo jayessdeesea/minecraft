@@ -176,17 +176,34 @@ its first error.
   dug and not doubled is known: a line, and it ends. A quiet, known or held run still closes any session gone
   stale (below) in the ledger.
 - **The one cap and the session lock.** Due findings ask the one cap on sessions, shared with the dispatcher, whose
-  ledger is `C:/mc-state/launcher/sessions.jsonl`: one session at a time - an open one is the lock - 29 minutes apart,
-  eight in a rolling 24 hours, two of them kept for a PAGE, which skips the spacing but not the count. Held, the run
-  writes its line and ends, its findings counted and still due. Admitted, it writes the session's start, then the
-  findings and `pass.json`, then prints a brief - every due finding in one, the rows fenced as data (a finding this
-  run didn't see, held or taken up again, with the rows it was last seen with), kept as
+  ledger is `C:/mc-state/launcher/sessions.jsonl`: one session at a time - an open one is the lock - except that a PAGE
+  preempts a DIG's lock (operator, 2026-12-01): a DIG is held while any session is open, a PAGE only while a PAGE
+  session is, so at most one DIG session and one PAGE session are open at once, each ending by its own `done` or going
+  stale on its own; 29 minutes apart, eight in a rolling 24 hours, two of them kept for a PAGE, which skips the spacing
+  but not the count, a preempting PAGE included. Held, the run writes its line and ends, its findings counted and still
+  due. Admitted, it writes the session's start, then the findings and `pass.json`, then prints a brief - every due
+  finding in one, or, beside an open DIG session, the due PAGEs alone, a DIG due listed as waiting and briefed once no
+  session is open; the rows fenced as data (a finding this run didn't see, held or taken up again, with the rows it was
+  last seen with), kept as
   `watch/briefs/<token>.md` - and the run is that session: it follows steps 1 to 4 and 9 for those findings alone, as a
   report (the shadow week, backlog/watches.md, Question 4) - it builds, writes, deploys and orders nothing, and what step
   4 would fix and step 9 would write go in its answer and in the watch log, outside any repo; the launcher's worktree
   stays clean. It ends by running the brief's last line, `launch.sh done <token> "<what was found>"`. A session with no
   `done` in 3 hours went stale: the next run closes it and its findings are due once more, the brief saying the first
   died - once, never a third time.
+- **The token cap.** A session's spend is its own context at its last turn plus each of its agents' at theirs - the
+  measure an agent's completion reports and the agent ledger keeps (backlog/watches.md, Questions 19 to 21) - read by
+  the launcher, never reported by the session: from Claude Code's transcripts, the session's
+  `<projects>/<project>/<id>.jsonl` - exactly one, holding its brief's `This session is <token>.` in it or under
+  `<id>/tool-results/` - and its agents' `<id>/subagents/agent-*.jsonl`, an agent's own agents among them, each read at
+  its last assistant entry's usage, the API errors Claude Code writes as entries of their own passed over; `<id>` is
+  the Claude Code session the run is, kept in the session's start. Before each agent, the brief has the session run
+  `launch.sh spend <token>`: `go` while the spend is under 1,500,000, else `stop`, and anything but `go` - a
+  transcript not found or not read, or launch.lock not got, among it - is stop: it starts no agent, writes what it
+  found and that line in the watch log, and runs `done`. An agent can't be stopped part-way, so a session may overrun
+  by one. Its end, at `done` or a stale close, records the spend (`spent`) beside how it ended, so a session that
+  closed at the cap is one whose `spent` is 1,500,000 or more; one that can't be read then is said in the end's line,
+  and never holds the close.
 - **The one restart.** With the garrison not answering, a brief may restart it once a finding with `deploy.sh` from the
   main checkout, brought to `origin/main` first (`merge --ff-only`); a checkout with changes or that can't come to main
   holds it for the operator, as does a commit on main since the build running with no `Landing-Id` (step 7). It's

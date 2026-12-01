@@ -16,7 +16,8 @@
   <name>launcher</name>
   <description>
     What a scheduled run executes: the garrison watch's pass - its findings by fingerprint, the one cap on sessions
-    and the session lock - and the brief a finding's session follows. Depends on no other module of the project and
+    and the session lock - the brief a finding's session follows, and that session's spend against the token cap,
+    read from Claude Code's transcripts. Depends on no other module of the project and
     none depends on it. No Spring, no Netty; Jackson for its state. Code outside the package launcher.shell does no
     I/O and reads no ambient clock or environment - enforced by the ArchUnit rules in the app module.
   </description>

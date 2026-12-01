@@ -10,7 +10,7 @@ public record Admission(Ruling ruling, List<SessionRecord.Started> stale) {
 
     public enum Ruling {
         ALLOW,
-        /** One at a time: a session is open. */
+        /** One at a time: a session is open - any, for a DIG; a PAGE session, for a PAGE. */
         HELD,
         /** A DIG within {@link SessionCap#SPACING} of the last session started. */
         SPACING,
