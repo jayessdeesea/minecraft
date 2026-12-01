@@ -192,6 +192,10 @@ Left, none blocking:
   empty one makes `spend` stop, the safe way.
 - Right after a landing that touches `launcher/`, the pass's `clean package` and a session's `spend` or `done` can meet
   on the jar: the session's call stops it, or the pass fails its build and the next pass, 30 minutes on, retries.
+- A PAGE held, or given to a session that goes stale, is still dropped once unseen for 4 hours, so a death can expire
+  undug: Liam's (field756, 02:52Z) was found at 03:13Z, held behind a stalled dig session, given at 04:43Z to a session
+  that stalled too, and gone from the 08:12Z brief. A PAGE not yet dug by a session that ended `done` should not expire;
+  for L4, beside `STALE`.
 
 #### L2: the DIG set - built
 By `designer` (Opus) on a555d05e; the operator's answers are Questions 15 to 18. What it is now lives with it: the six
@@ -231,8 +235,8 @@ Left, none blocking:
 `done` at all - seen in the store, not traced.
 
 ### With the telemetry stream
-This item waits on backlog/force-telemetry.md's tables as each lands. The store is that item's: its tables, schema,
-sink, `telemetry.sh` and the operator's views. Which assertions exist, their thresholds and their rules are this
+The store is the telemetry stream's (docs/architecture.md, "Telemetry"): its tables, schema, sink, `telemetry.sh` and
+the operator's views. Which assertions exist, their thresholds and their rules are this
 item's. The fixture tests are the seam between them; a schema change on that side is a new numbered file, never an
 edit.
 
@@ -615,3 +619,7 @@ No step changes what the force does.
   1: a waiting DIG named as such in the brief, API-error entries skipped, a cut line read, the last entry the spend,
   `spend` and `done` building no jar. Round 2: all held.
 - 2026-12-01 deploy field756 (a48e79ab), the operator's go: the telemetry stream's C1-C4 and the one-clock still reading.
+- 2026-12-01 L3 landed a68d852c. The task set to Auto and Sonnet by the operator (Question 22) from 05:43Z. The first
+  dig session to run whole: w-20261201T081208Z, briefed 08:12Z, `done` 08:19Z, spent 394,306 - Pete's lava death traced
+  to `Body.overDrop`, Delta's night lighting to the squad leader's assignment, two questions for the operator in the
+  watch log; Liam's death had expired undug (Left, under L3).
