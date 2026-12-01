@@ -3245,14 +3245,13 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
         List<TaskRegister.Change> changes = state.register.update(now, on, measured, chainOfCommand.orders()::taskingId);
         statuses.forEach(s -> state(s.name()).ifPresent(soldier -> soldier.tasked = state.register.of(s.name()))); // before they're recorded
         chainOfCommand.orders().taskings(squad, changes, now);
-        // Supervise and refine: a soldier stalled on a task is taken off it for its next work, and
-        // tried there again later - longer each time; one done with it is forgotten.
-        for (TaskRegister.Tasking t : state.register.open()) {
-            String key = t.who() + "|" + t.task();
-            if (t.state() == TaskRegister.State.STALLED && !state.relieved.barred(key, now)) {
-                state.relieved.failed(key, now);
-            } else if (t.state() == TaskRegister.State.DONE) {
+        // Supervise and refine (TaskRegister.relieve): taken off a task stalled on for its next work, back later, longer each time; done, forgotten.
+        for (TaskRegister.Relief r : state.register.relieve(now)) {
+            String key = r.tasking().who() + "|" + r.tasking().task();
+            if (r.done()) {
                 state.relieved.worked(key);
+            } else if (!state.relieved.barred(key, now)) {
+                state.relieved.failed(key, now);
             }
         }
     }

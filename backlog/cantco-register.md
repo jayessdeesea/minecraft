@@ -54,7 +54,8 @@ on main: the stairs' stop is said in a soldier's report only while "cut the mine
 (`SoldierState.reportsFor`); under another tasking the chain's next branch reports - a police call's dig its clearer's
 work. Its live check is the item's last line, `soldier.sh`. 2d is on main: a squad CANTCO'd on its step keeps it across
 a restart (`ObjectiveBook.squadOn` reads CANTCO rows), and a step given another squad is taken over, the first squad's
-cached row dropped.
+cached row dropped. 4a is on main: `TaskRegister.relieve(now)` lists each STALLED tasking and each done one
+(`TaskRegister.Relief`), and `register()`'s relief loop reads it, no change of behaviour.
 
 Decided (operator, 2026-11-28):
 1. A stair stopped over a hollow it can't floor: the squad waits at the head and says so up the chain, as mining.md

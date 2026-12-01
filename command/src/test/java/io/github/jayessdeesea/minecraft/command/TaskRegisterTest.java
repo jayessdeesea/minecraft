@@ -265,4 +265,42 @@ class TaskRegisterTest {
         assertEquals(List.of("Given S-1 dig the camp's ground", "Cantco S-1 " + STAIRS), update(0, "Ivy", dig(new Report.Cantco(STAIRS))));
         assertEquals(TaskRegister.State.CANTCO, register.of("Ivy").orElseThrow().state());
     }
+
+    // The relief rows (backlog/cantco-register.md, "Commit 4, redesigned"): what the squad takes a soldier off for now,
+    // and what it forgets. Rows 1, 8 and 9 hold from 4a; 2-7, 10 and 11, a CANTCO on the STALLED clock, from 4b.
+
+    /** Each relief as a row reads it: who, the task, and why - or done. */
+    private List<String> relieve(long now) {
+        return register.relieve(now).stream()
+                .map(r -> r.tasking().who() + " " + r.tasking().task() + ": " + (r.done() ? "done" : r.why())).toList();
+    }
+
+    /** Relief row 1. */
+    @Test
+    void aStalledTaskingIsRelievedAsTheWorldShowsNoProgress() {
+        update(0, "Ivy", digLeft(1, new Report.Working("dig", 1)));
+        update(TaskRegister.VERIFY_MILLIS, "Ivy", digLeft(1, new Report.Working("dig", 1)));
+
+        assertEquals(List.of("Ivy dig the camp's ground: stalled: the world shows no progress"), relieve(TaskRegister.VERIFY_MILLIS));
+    }
+
+    /** Relief row 8: a dig carrying the mine's CANTCO is relieved only as the world shows it stalled. */
+    @Test
+    void aTaskingCarryingAnotherTasksCantcoIsRelievedOnlyAsStalled() {
+        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
+        update(5_000, "Ivy", dig(new Report.Cantco(STAIRS)));
+        assertEquals(List.of(), relieve(5_000));
+
+        update(5_000 + TaskRegister.VERIFY_MILLIS, "Ivy", dig(new Report.Cantco(STAIRS)));
+        assertEquals(List.of("Ivy dig the camp's ground: stalled: the world shows no progress"), relieve(5_000 + TaskRegister.VERIFY_MILLIS));
+    }
+
+    /** Relief row 9. */
+    @Test
+    void aTaskingDoneIsListedDone() {
+        update(0, "Alice", wall(50));
+        update(1_000, "Alice", wall(0));
+
+        assertEquals(List.of("Alice wall the camp: done"), relieve(1_000));
+    }
 }

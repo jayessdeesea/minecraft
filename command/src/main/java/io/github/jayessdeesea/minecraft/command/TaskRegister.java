@@ -206,6 +206,27 @@ public final class TaskRegister {
         return List.copyOf(open.values());
     }
 
+    /** What the echelon acts on of {@code tasking}: done, its failures forgotten; else its soldier taken off it for now, {@code why}. */
+    public record Relief(Tasking tasking, String why) {
+        public boolean done() {
+            return tasking.state() == State.DONE;
+        }
+    }
+
+    /**
+     * Each open tasking to act on at {@code now}: STALLED, the world showing no progress; DONE. A tasking carrying another
+     * task's CANTCO is under way, judged by the world, so listed only once that shows it stalled.
+     */
+    public List<Relief> relieve(long now) {
+        return open.values().stream().<Relief>mapMulti((t, out) -> {
+            switch (t.state()) {
+                case STALLED -> out.accept(new Relief(t, "stalled: the world shows no progress"));
+                case DONE -> out.accept(new Relief(t, ""));
+                case UNDER_WAY, CANTCO -> { }
+            }
+        }).toList();
+    }
+
     /**
      * The dawn review: each task's taskings done and given up unfinished since the last review, then
      * each one still open; the ended ones are forgotten.
