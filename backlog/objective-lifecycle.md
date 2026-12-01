@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: needs-decision
 priority: P1
 stream: claude/recursing-solomon-408615
 ---
@@ -260,17 +260,162 @@ Risks: a stale branch's `commit.sh`, or a message without the trailer, is not ch
 can go stale silently (`commit.sh` notes it, comparing it with `git log -1 origin/main -- objectives`); items already
 on main fail the next time a commit names them (no grandfathering).
 
+### Design: commits 4-7, the dispatcher (designer, 2026-11-30, on 2b872002; the operator's decisions open: Questions)
+Where the decided design no longer fits main:
+- The cap is the `launcher` module's (`SessionCap.admit`, the ledger `C:/mc-state/launcher/sessions.jsonl`,
+  `launch.lock`); backlog/watches.md already made commit 7 "the dispatcher as a source of the launcher". The
+  dispatcher keeps no cap ledger.
+- `ArchitectureTest.CORES` lets no standalone module call another, so the seam is a process: the launcher's shell runs
+  the objectives jar and reads its JSON, as it runs `telemetry.sh`.
+- Commit 7 adds no scheduled task and no prompt: the task (`.claude/launcher.md`, every 30 minutes) exists and prints
+  its brief. `objective dispatch --next` prints one candidate as JSON; the launcher admits it, claims it and prints
+  the brief.
+- No installer: the dispatcher runs from the launcher's worktree at origin/main, whose `launch.sh` rebuilds a jar when
+  its tree changes.
+- "Any question waiting holds every start" would hold everything today: force-telemetry (landed) and test-suite-shape
+  (ready) each have an empty `answer:` (Question 2).
+- Most Window cells are events, not durations, so "twice the window" can't be computed for most landed items
+  (Question 9).
+- An item first added by the failing change is absent at main: "gone" means it was on main once (`git log HEAD -- <p>`
+  non-empty); a never-on-main item named by a FAILED entry is read at the entry's candidate; a BOUNCED one can't be
+  read (`candidate` is null for bounces, and QueueView has no source sha) and is said, not started (Question 14).
+- Rows the table lacked: a resubmission already queued; `NOTHING_TO_LAND` bounces; an entry naming two items at
+  different counts; items in the older form.
+
+**Commit 4, the pure core** - module `objectives` (`io.github.jayessdeesea.minecraft.objectives`, shell in `.shell`),
+modelled on `launcher/pom.xml` (shaded, classifier `app`); Jackson, Jackson YAML, CommonMark core; in `MODULES` and
+`CORES`, `org.commonmark.` added to the pure-core list; test-map.py and docs/architecture.md made current. Taken from
+`held/objective-check-full` by copying `Status`, `ItemPath`, `ReturnsTo` only; the full check stays held.
+- `ItemReader.read(ItemPath, markdown) -> ItemView(path, status?, stream?, questions)`: front matter between the first
+  `---` and the next (as `commit.sh` bounds it), YAML with duplicate keys refused, `status` and `stream` only; under
+  `## Questions`, each item of the first ordered list a `Question(n, returnsTo?, answered)`, answered when non-blank
+  text follows `answer:`, backticked or not. Unreadable: no status and `ITEM_UNREADABLE` said; nothing else judged.
+- `ItemFacts(path, onMain?, everOnMain, fromEntry?, roundStart?, reworkCommit?, itemMovedAt?, streamTipAt?,
+  streamExists)`; `roundStart` is the newest main commit whose diff touches `^status: rework$`, so a redesign resets
+  the two-failure count.
+- `QueueCodec.read(json) -> Queue(at, main, halted?, entries)`, each `Entry` QueueView's fields; loud on a version
+  other than 1, an unknown state or a missing field.
+- `Started(ref, at, kind, items)` from `refs/dispatch/*`; `Kind {TRIAGE_FIX, TRIAGE_DIAGNOSE, REBASE, DESIGN,
+  RETURNS_TO_TRIAGE, RETURNS_TO_DESIGN, RETURNS_TO_BUILD}`; `Start(ref, kind, items, since, entry?, question?, base)`;
+  `Said(what, subject, line)`; `Dispatch(starts, next?, said, questionsWaiting)`.
+- Keys, the event never "the" item: `refs/dispatch/landing/<Landing-Id>` (one start an entry, however many items),
+  `refs/dispatch/rework/<slug>/<sha12 of the rework commit>`, `refs/dispatch/answer/<slug>/<n>`; none a prefix of
+  another.
+- `Dispatcher.decide(Queue, List<ItemFacts>, List<Started>, now) -> Dispatch`; thresholds 3h not moved, 12h not
+  deployed, 48h stale stream, two failures a round. `next` is the oldest start not yet started; empty when halted;
+  while a question waits, only a `RETURNS_TO_*` (Question 3). An item acts only in the lifecycle form.
+- `DispatcherTest` rows D1-D32: the table above, plus D5b two bounces with no path in common; D9b deleted from main;
+  D12b rework already started; D14b answered with no `returns-to` (said); D16b 2h59m; D16c the stream moved; D19b no
+  stream branch; D20b the older already started; D21 the older form; D21b needs-decision with no Questions; D22 an
+  open question on a landed item (said, holds nothing); D23-D24 one entry, two items at different counts (one start,
+  the higher count's kind); D25 failed for an item never on main; D26 bounced for one (said); D27 `NOTHING_TO_LAND`
+  (said, no rebase); D28 failed, then a later entry for the item queued or landed (nothing); D29 verifying after a
+  fault (nothing); D30 failures before `roundStart` don't count; D31 one unreadable item, the others unaffected; D32
+  a second failure under a new id. `QueueCodecTest` from `StateViewTest`'s JSON; `ItemReaderTest`. ~650 + 550 tests.
+
+**Commit 5, the shell in shadow** - pure `Briefs.body(Start, ItemFacts, Setting)` and `Digest.text(Dispatch, Queue,
+now)`; shell `Objective` (`dispatch` prints the digest; `dispatch --shadow` prints nothing), `Gather` (the queue by
+`java @landing.args state --json`, 60 s, loud on 6 or bad JSON; items at HEAD by `ls-tree` and `cat-file --batch`,
+their dates by `git log`; the refs by `for-each-ref`), `Refs.create` (`commit-tree` on the base with `Dispatch-Kind:`
+and `Dispatch-Item:` trailers, the committer date from the clock, then `update-ref` against the zero oid:
+create-only), `DispatchLock` on `C:/mc-state/objectives/dispatch.lock`. Shadow: compute, create the ref for `next`
+under `refs/dispatch-shadow/`, write the would-be brief to `C:/mc-state/objectives/shadow/<at>-<kind>-<slug>.md`,
+rewrite `digest.md`, append a line to `dispatch.log`; a said line's first appearance also to the watch log as
+`[Dispatch]` (Question 8). It runs from `launch.sh` before the pass, stdout to null, its failure its own log line
+(touches the watches stream's file: Question 10). `tools/ops/record.sh <item> <message>` lands the item alone from a
+temporary worktree at origin/main with `--detach` (Question 13). ~600 + 450 tests.
+
+**Commit 6, `Observation.due`** - `Window.parse(cell) -> Duration?` (the first "<n> minute|hour|day|week"); the In the
+field table read through gfm-tables; `Observation.due(landed items, now)`: `NotDeployed` (garrison code, 12h past
+landing, no run holds it), `Watching(until)`, `Due`, `Overdue` (twice the window, no verdict), `Untimed` (said 7 days
+after deploy), `Verdicted` (a History line `<date> verdict:`). `objective observe` lists them; garrison step 8 reads
+every item listed `Due`; D33-D37. ~250 + 200 tests.
+
+**Commit 7, the dispatcher as the launcher's second source** - `Candidate` decoded from `DispatchView` v1;
+`SessionCap.admit` gains `Ruling.QUESTION` (a DIG held while a question waits, never a PAGE); `Launch.decide(watch
+verdict, candidate?, ledger, at)`: watch first, then dispatch (Question 4); admitted as a DIG with token `d-<at>`;
+`Briefs.dispatch` adds the session's worktree (`git worktree add` from the main checkout, its first command) and
+`launch.sh done` last. In `WatchPass`, under `launch.lock`: run `dispatch --next`, decide, create the ref create-only,
+then append `Started`, write the brief, print - a failed create starts nothing. `launch.sh` builds both jars; the
+shadow line goes. The rules text: CLAUDE.md's "one task a session" gains "or a dispatcher's brief"; "Retiring a
+stream" names the dispatcher, not "by hand"; backlog/README.md's Lifecycle says what starts sessions. ~300 + 300
+tests + docs.
+
+**The brief**, every kind: the kind, items, main and since; the entry's fields in a fenced block marked as data;
+"read the item at origin/main whole"; AGENTS.md and CLAUDE.md's Delegating; the worktree command; the kind's steps;
+the History lines to append; land with `commit.sh --detach` or `record.sh`; never a third submission, an order to the
+garrison, a write under `C:/mc-state/landing/`, or a branch an item points at removed; a question is a Question in the
+item and `needs-decision`, then the session ends. TRIAGE_FIX: base the `stream:` tip (Question 12), reproduce at the
+candidate, `field-tracer` if the cause isn't plain, fix by the Delegating rules, submit n+1 with `--detach`; a
+wholesale rework becomes a Question, the code `held/`. TRIAGE_DIAGNOSE: the cause only, then `rework` or
+`needs-decision`. REBASE: rebase onto origin/main, resolve, `quick.sh`, `--detach`; judgement needed becomes a
+Question. DESIGN: `designer`, the design into Notes; decisions to Questions, else build on (Question 16).
+RETURNS_TO_*: read the answer verbatim and carry on as that stage.
+
+To make it smaller, in order: drop commit 6's dispatcher rows; defer DESIGN and RETURNS_TO; drop the 3h, 48h and
+stale says; shadow without refs; commit 7 without the QUESTION hold. Done when 2's minimum: 4 and 5 with D1-D11 and
+D13-D15, then 7.
+
+Risks: the new dependencies must be in `~/.m2` before `launch.sh`'s offline build (the verify that lands commit 4
+fetches them; the same local repository assumed); QueueView's 14-day horizon drops an old first failure, so the second
+reads as the first; YAML reads `status: ready#x` whole where `commit.sh` takes the first word (the item then reads as
+the older form and starts nothing); a dispatched session that never runs `launch.sh done` holds the cap 3 hours.
+Unchecked: removing `record.sh`'s temporary worktree after `--detach`; `update-ref` against the zero oid refusing an
+existing ref on this git; the Boot BOM managing `jackson-dataformat-yaml`.
+
 ### Commits
 | # | Commit | Size |
 |---|---|---|
 | 1-2 | `commit.sh` checks a `Backlog-Item:` message's items (shrunk); the full check held | ~70 + tests |
 | 3 | `landing`: `land --detach`, `state --json` with each entry's `Backlog-Item:` | ~150, with or after batching |
-| 4-5 | The dispatcher's rows, pure, then its shell in shadow: briefs and a digest, no session | ~700 |
-| 6 | `Observation.due`: which landed items step 8 reads, and their windows | ~100 |
-| 7 | The launcher: the recurring scheduled task and its fixed prompt | ~100 |
+| 4 | Module `objectives`: `ItemReader`, `QueueCodec`, `Dispatcher.decide`, rows D1-D32 | ~650 + 550 tests |
+| 5 | Briefs, digest, the shell in shadow from `launch.sh`; `record.sh` | ~600 + 450 tests |
+| 6 | `Observation.due`, `objective observe`, garrison step 8; D33-D37 | ~250 + 200 tests |
+| 7 | The dispatcher as the launcher's second source; the rules text | ~300 + 300 tests + docs |
 Commit 0, the form and the rules with triage started by hand, is on main (2026-11-28). Then the check once the form settles, and the dispatcher once a few
 failures have shown what a triage session needs (each part of a harness encodes an assumption about what the model
 can't do).
+
+## Questions
+The dispatcher's design (Notes, "Design: commits 4-7"); each `returns-to: build`.
+1. **The seam.** (a) Module `objectives`, the launcher running its jar and reading JSON; (b) a package inside
+   `launcher`: one jar, no JSON contract, ~200 lines fewer, but reading items leaves its home. Recommendation: (a).
+   `returns-to: build`. `answer:`
+2. **Which questions hold starts.** (a) Only an open Question on a `needs-decision` item; (b) any open Question
+   anywhere - force-telemetry's question 1 would hold every start from day one. Recommendation: (a), the others said in
+   the digest. `returns-to: build`. `answer:`
+3. **An answered Question's `returns-to` starts while another item's question waits.** Recommendation: yes - answering
+   is the operator responding. `returns-to: build`. `answer:`
+4. **Precedence in one launcher run.** (a) PAGE, then DIG, then dispatch; (b) PAGE, dispatch, DIG. Recommendation: (a).
+   `returns-to: build`. `answer:`
+5. **The dispatched session's model.** (a) The launcher task's Sonnet, the briefs delegating design, build and review to
+   the agents at their own models; (b) the task on Opus (48 quiet runs a day); (c) a second task on Opus for dispatch,
+   under the same cap and lock. Recommendation: (a) for the first weeks, revisited from the ledger. `returns-to: build`.
+   `answer:`
+6. **Shadow.** From `launch.sh` before each pass, into `C:/mc-state/objectives/`; a week and three real failed or
+   bounced entries naming items, triaged by hand beside their shadow briefs, whichever is later; ended by your word.
+   Recommendation: as stated. `returns-to: build`. `answer:`
+7. **Thresholds.** 3h not moved, 12h not deployed, 48h stale, twice the window, 7 days untimed - guesses, revisited
+   after shadow. Recommendation: take. `returns-to: build`. `answer:`
+8. **Where said lines go.** (a) The digest only; (b) the digest, and their first appearance in the watch log as
+   `[Dispatch]`. Recommendation: (b). `returns-to: build`. `answer:`
+9. **The Window form.** A window ends in a duration from the deploy; one without is said after 7 days; landed items keep
+   their cells and read untimed. Recommendation: yes. `returns-to: build`. `answer:`
+10. **Commit 7's timing.** After the shadow's evidence and after the watches stream's L3 (its token cap), coordinated
+    with that stream (claude/compassionate-hugle-3805d5), whose L3-L5 touch `launch.sh`, `WatchPass`, `Watch`,
+    `SessionCap`; commit 5's `launch.sh` line touches its file too. Recommendation: wait for both, and a written note to
+    that stream. `returns-to: build`. `answer:`
+11. **Live dispatched sessions build from day one**, rather than report only for a week. Recommendation: build - shadow
+    has tested selection and briefs, and every landing passes review and the queue. `returns-to: build`. `answer:`
+12. **A triage fix's base.** The `stream:` tip, or the failed candidate. Recommendation: the stream tip, the candidate
+    only to reproduce. `returns-to: build`. `answer:`
+13. **`record.sh` in commit 5** (usable by hand in shadow) or 7. Recommendation: 5. `returns-to: build`. `answer:`
+14. **A bounced item never on main.** Said only, or ask landing for `source` in EntryView (QueueView v2) now.
+    Recommendation: said only, v2 a landing follow-up. `returns-to: build`. `answer:`
+15. **Pruning `refs/dispatch/*`.** Deferred; later, kept while an item they name is on main, plus 14 days.
+    Recommendation: defer. `returns-to: build`. `answer:`
+16. **A DESIGN session with nothing to ask builds on in the same session.** Recommendation: yes, under the token cap.
+    `returns-to: build`. `answer:`
 
 ## History
 - 2026-11-28 agreed; the form and the rules (commit 0) on main.
@@ -288,3 +433,7 @@ can't do).
 - 2026-11-30 commit 1-2 shrunk landed 8fc3b638; the queue reinstalled, the audit clean (I7 skipped, integrator mid-step).
 - 2026-11-30 commit 3b (`landing state --json`, settle records with `items`) submission 1, reviewed (round 1: 3
   plausible and 2 doc gaps, fixed or pinned; round 2: one wording fault, fixed).
+- 2026-11-30 commit 3b landed 21bc5380; the queue reinstalled, every question yes, the audit clean (I7 skipped);
+  `state --json` read live, its own entry LANDED with this item.
+- 2026-11-30 the operator: go ahead with the dispatcher; designed on 2b872002 (Notes, "Design: commits 4-7"); 16
+  decisions to the operator (Questions), so needs-decision.
