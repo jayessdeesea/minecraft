@@ -479,6 +479,22 @@ session's transcripts under `CLAUDE_PROJECTS` (default `%USERPROFILE%/.claude/pr
 `TELEMETRY_URL` to run against another garrison, store and state; `launch.sh` takes `LAUNCH_MVN` and `LAUNCH_JAVA`
 (`LaunchShTest`).
 
+**The dispatcher, in shadow.** Before each pass `launch.sh` builds the `objectives` module's jar the same way
+(`objectives/target/built-from`; a tree whose build failed is not built again until it changes,
+`objectives/target/failed-at`) and runs `java -jar objectives/target/objectives-<version>-app.jar dispatch --shadow`
+within `OBJECTIVES_TIMEOUT` seconds, 180 (backlog/objective-lifecycle.md): its stdout to `/dev/null`, its stderr
+appended to `C:/mc-state/objectives/dispatch.err`, and its failure, its build's included, never stops the pass. A
+shadow pass reads the queue (`java @C:/mc-state/landing/landing.args state --json`, 60 s), every item on `origin/main`
+(`OBJECTIVES_MAIN_REF`; an item whose facts can't be gathered is said unreadable, the pass going on) and the starts made
+(`refs/dispatch-shadow/*`), decides, and under `C:/mc-state/objectives/dispatch.lock` writes: the ref of the start it
+would make, create-only, under `refs/dispatch-shadow/`; the brief it would start to `shadow/<at>-<kind>-<slug>.md`;
+`digest.md`, whole - the halt, the starts due oldest first with their ages and why each is held, what is said, the
+questions waiting; one line of `dispatch.log` (`<at> next=<kind> <key> brief=<file> starts= said= new= waiting=`, or
+`<at> error <why>`); and each said line not said the pass before to `C:/mc-state/garrison/watch-log.md` as `[Dispatch]`,
+the keys said kept in `said.json`. `objective dispatch` (`java -jar <that jar> dispatch`, from any worktree or
+subdirectory) prints the digest and writes nothing. The jar takes `OBJECTIVES_STATE`, `LANDING_ARGS`, `LANDING_JAVA`,
+`GARRISON_RUNS`, `OBJECTIVES_MAIN_CHECKOUT` and `OBJECTIVES_MAIN_REF` to run against another state, queue and checkout (`ObjectiveTest`, `GatherTest`).
+
 A soldier rejoins where it last logged out, so a squad that last ran a scenario starts on the
 arena; `spreadplayers` puts them back on the ground. `minecraft.yield-to-experiments` stands the
 squads still, asking no model anything, while a scenario run holds the experiment lock: both apps

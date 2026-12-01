@@ -19,7 +19,8 @@ A pass may begin in a new context with nothing remembered, so what a run knows i
 reading it - not by rediscovering it:
 - **The goals** - `C:/mc-state/garrison/watch-goals.json`: each goal, what "met" is, its status (`open`, `met`), since
   when, and the evidence. A pass changes a goal's status and evidence, never its wording: the goals are the operator's.
-- **The watch log** - `C:/mc-state/garrison/watch-log.md`, its last entries: what the last pass found, changed and left.
+- **The watch log** - `C:/mc-state/garrison/watch-log.md`, its last entries: what the last pass found, changed and left,
+  read from the last watch pass's entries, the dispatcher's `[Dispatch]` entries between them passed over.
 - **The repository** - `git log --oneline -8` and `git status`: what's committed, what's pushed, what's still in the tree.
 - **The running build** - the last line of `C:/mc-state/garrison/runs.log` against `origin/main`.
 - **The queue** - `landing audit` (docs/conventions.md, "Landing a change"): each `[Fault]` it prints goes in the watch
@@ -143,7 +144,8 @@ watch log and to the operator.
 Every 30 minutes a run starts from the schedule (operator, 2026-11-29), in a worktree of its own detached at
 `origin/main` - what runs is what landed; a tree with changes or on a branch is refused - and runs one command,
 `tools/ops/launch.sh`, which moves to `origin/main` when it's behind, builds the `launcher` module's jar when
-`launcher/` or the root `pom.xml` differs from what it was last built from, and runs the pass. A fetch that fails or
+`launcher/` or the root `pom.xml` differs from what it was last built from, and runs the pass - after the dispatcher
+in shadow, whose said lines reach the watch log as `[Dispatch]` (DEVELOPMENT.md, "The dispatcher, in shadow"). A fetch that fails or
 takes over 30 s goes on with the tree it has, and the pass's line says so; a build that fails is the run's answer, with
 its first error.
 - **What it reads:** the build running (the last line of `C:/mc-state/garrison/runs.log`), `GET /status` - asked again

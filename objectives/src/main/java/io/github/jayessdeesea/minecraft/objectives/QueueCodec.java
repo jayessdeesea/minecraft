@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * {@code landing state --json}'s line read as a {@link Queue}: version 1 only, every field of the form present - null
@@ -24,6 +25,10 @@ public final class QueueCodec {
     private static final List<String> ENTRY = List.of("id", "submitted", "state", "reason", "detail", "named", "culprit",
             "candidate", "builtOn", "items");
     private static final List<String> CHARGE = List.of("batch", "candidate", "failing", "reproduce");
+    /** A commit, as a brief names it and a ref is made on it: 40 hex digits. */
+    private static final Pattern SHA = Pattern.compile("[0-9a-f]{40}");
+    /** An entry's or a batch's id, as landing stamps it ({@code StampedId}): a key's last part, so never a path. */
+    private static final Pattern ID = Pattern.compile("\\d{8}T\\d{6}Z-[0-9a-f]{8}");
 
     private final JsonMapper json = JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
 
@@ -46,15 +51,23 @@ public final class QueueCodec {
         for (JsonNode entry : array(root, "entries", "the queue")) {
             entries.add(entry(entry));
         }
-        return new Queue(instant(root, "at", "the queue"), text(root, "main", "the queue"),
+        return new Queue(instant(root, "at", "the queue"), formed(text(root, "main", "the queue"), SHA, "the queue's main"),
                 textOrNull(root, "halted", "the queue"), entries);
+    }
+
+    /** {@code value}, or none, when of its form; else loud. */
+    private static String formed(String value, Pattern form, String what) {
+        if (value != null && !form.matcher(value).matches()) {
+            throw new IllegalArgumentException(what + " '" + value + "' is not of its form " + form.pattern());
+        }
+        return value;
     }
 
     private Queue.Entry entry(JsonNode node) {
         if (!node.isObject()) {
             throw new IllegalArgumentException("an entry that isn't an object: " + node);
         }
-        String id = text(node, "id", "an entry");
+        String id = formed(text(node, "id", "an entry"), ID, "an entry's id");
         String of = "entry " + id;
         only(node, ENTRY, of);
         String word = text(node, "state", of);
@@ -64,7 +77,8 @@ public final class QueueCodec {
         JsonNode culprit = field(node, "culprit", of);
         return new Queue.Entry(id, instant(node, "submitted", of), state, textOrNull(node, "reason", of),
                 textOrNull(node, "detail", of), texts(node, "named", of), culprit.isNull() ? null : charge(culprit, of),
-                textOrNull(node, "candidate", of), textOrNull(node, "builtOn", of), texts(node, "items", of));
+                formed(textOrNull(node, "candidate", of), SHA, of + "'s candidate"),
+                formed(textOrNull(node, "builtOn", of), SHA, of + "'s builtOn"), texts(node, "items", of));
     }
 
     private Queue.Charge charge(JsonNode node, String of) {
@@ -73,7 +87,8 @@ public final class QueueCodec {
             throw new IllegalArgumentException(culprit + " isn't an object: " + node);
         }
         only(node, CHARGE, culprit);
-        return new Queue.Charge(text(node, "batch", culprit), text(node, "candidate", culprit),
+        return new Queue.Charge(formed(text(node, "batch", culprit), ID, culprit + "'s batch"),
+                formed(text(node, "candidate", culprit), SHA, culprit + "'s candidate"),
                 texts(node, "failing", culprit), textOrNull(node, "reproduce", culprit));
     }
 

@@ -57,16 +57,25 @@ class LaunchShTest {
      * launcher/version, failing when FAKE_MVN_FAIL is set, and a fake java that prints the jar and its arguments.
      */
     private Path launcher() throws IOException, InterruptedException {
+        return launcher(false);
+    }
+
+    /** The same, with an objectives/version beside launcher/'s when {@code objectives}: the dispatcher's jar built too. */
+    private Path launcher(boolean objectives) throws IOException, InterruptedException {
         Path calls = dir.resolve("calls");
         Files.writeString(dir.resolve("mvn"), "#!/bin/sh\necho \"mvn $*\" >> '" + slash(calls) + "'\n"
                 + "if [ -n \"${FAKE_MVN_FAIL:-}\" ]; then echo '[INFO] Scanning'; echo '[ERROR] COMPILATION ERROR : one'; echo '[ERROR] two'; exit 1; fi\n"
-                + "mkdir -p launcher/target && cp launcher/version launcher/target/launcher-0.1.0-SNAPSHOT-app.jar\n");
-        Files.writeString(dir.resolve("java"), "#!/bin/sh\necho \"java $*\" >> '" + slash(calls) + "'\ncat \"$2\"\nshift 2\n"
+                + "if [ \"$4\" = objectives ] && [ -n \"${FAKE_MVN_FAIL_OBJECTIVES:-}\" ]; then echo '[ERROR] objectives broke'; exit 1; fi\n"
+                + "m=$4; mkdir -p $m/target && cp $m/version $m/target/$m-0.1.0-SNAPSHOT-app.jar\n");
+        Files.writeString(dir.resolve("java"), "#!/bin/sh\necho \"java $*\" >> '" + slash(calls) + "'\ncat \"$2\"\n"
+                + "if [ \"$3\" = dispatch ] && [ -n \"${FAKE_DISPATCH_FAIL:-}\" ]; then echo 'dispatch: broke' >&2; exit 1; fi\n"
+                + "if [ \"$3\" = dispatch ] && [ -n \"${FAKE_DISPATCH_SLEEP:-}\" ]; then sleep \"$FAKE_DISPATCH_SLEEP\"; fi\nshift 2\n"
                 + "echo \"$# $*\"\necho \"stale=${LAUNCH_STALE:-}\"\n");
         Path script = dir.resolve("make.sh");
         Files.writeString(script, "set -e\ng() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main \"$@\"; }\n"
                 + "g init -q origin && cd origin && mkdir -p tools/ops launcher docs && cp '" + slash(OPS.resolve("launch.sh")) + "' tools/ops/\n"
                 + "printf 'target/\\n' > .gitignore && printf '* -text\\n' > .gitattributes && echo '<project/>' > pom.xml && echo first > launcher/version && echo a > docs/a.md\n"
+                + (objectives ? "mkdir objectives && echo dispatcher > objectives/version\n" : "")
                 + "g add . && g commit -q -m first\n"
                 + "echo second > launcher/version && g commit -q -am second\n"
                 + "cd .. && g clone -q origin launcher && cd launcher && g checkout -q --detach HEAD~1\n");
@@ -75,7 +84,13 @@ class LaunchShTest {
     }
 
     private Map<String, String> fakes() {
-        return Map.of("LAUNCH_MVN", slash(dir.resolve("mvn")), "LAUNCH_JAVA", slash(dir.resolve("java")));
+        return Map.of("LAUNCH_MVN", slash(dir.resolve("mvn")), "LAUNCH_JAVA", slash(dir.resolve("java")), "OBJECTIVES_STATE",
+                slash(dir.resolve("objectives")));
+    }
+
+    private String dispatchErr() throws IOException {
+        Path err = dir.resolve("objectives").resolve("dispatch.err");
+        return Files.exists(err) ? Files.readString(err) : "";
     }
 
     private Ran launch(Path launcher, Map<String, String> env, String... args) throws IOException, InterruptedException {
@@ -232,5 +247,66 @@ class LaunchShTest {
         Files.writeString(launcher.resolve("stray.txt"), "x");
         Ran ran = launch(launcher, Map.of(), "spend", "w-20261129T100000Z");
         assertEquals(new Ran(0, "second\n2 spend w-20261129T100000Z\nstale=\n", ""), ran);
+    }
+
+    /**
+     * Before the pass, the dispatcher's jar is built beside the launcher's and run in shadow: nothing of it reaches
+     * stdout, which is the brief's.
+     */
+    @Test
+    void theShadowDispatchRunsBeforeThePassAndNothingOfItReachesStdout() throws IOException, InterruptedException {
+        Ran ran = launch(launcher(true));
+        assertEquals(new Ran(0, "second\n1 pass\nstale=\n", ""), ran);
+        assertEquals(List.of("mvn -o -q -pl launcher clean package -DskipTests",
+                "mvn -o -q -pl objectives clean package -DskipTests",
+                "java -jar objectives/target/objectives-0.1.0-SNAPSHOT-app.jar dispatch --shadow",
+                "java -jar launcher/target/launcher-0.1.0-SNAPSHOT-app.jar pass"), calls());
+        assertEquals("", dispatchErr());
+    }
+
+    /** A shadow that fails leaves the pass to run, what it said in dispatch.err. */
+    @Test
+    void aShadowThatFailsLeavesThePassToRun() throws IOException, InterruptedException {
+        Ran ran = launch(launcher(true), Map.of("FAKE_DISPATCH_FAIL", "1"));
+        assertEquals(new Ran(0, "second\n1 pass\nstale=\n", ""), ran);
+        assertTrue(dispatchErr().contains("dispatch: broke"), dispatchErr());
+    }
+
+    /**
+     * A dispatcher whose build failed is not built again at the same tree - a failed offline build costs every pass its
+     * time - but is once the tree changes.
+     */
+    @Test
+    void aFailedDispatcherBuildIsNotRetriedAtTheSameTree() throws IOException, InterruptedException {
+        Path launcher = launcher(true);
+        Ran first = launch(launcher, Map.of("FAKE_MVN_FAIL_OBJECTIVES", "1"));
+        assertEquals(new Ran(0, "second\n1 pass\nstale=\n", ""), first);
+        assertTrue(dispatchErr().contains("objectives broke"), dispatchErr());
+        Ran second = launch(launcher, Map.of("FAKE_MVN_FAIL_OBJECTIVES", "1"));
+        assertEquals(0, second.exit(), second.toString());
+        assertEquals(1, calls().stream().filter(c -> c.contains("-pl objectives")).count(), calls().toString());
+        assertTrue(dispatchErr().contains("not built again"), dispatchErr());
+        commitToOrigin("objectives/version", "fixed");
+        launch(launcher);
+        assertEquals(2, calls().stream().filter(c -> c.contains("-pl objectives")).count(), calls().toString());
+        assertTrue(calls().stream().anyMatch(c -> c.endsWith("dispatch --shadow")), calls().toString());
+    }
+
+    /** A shadow that outlives its bound is ended, and the pass runs. */
+    @Test
+    void aShadowPastItsBoundIsEndedAndThePassRuns() throws IOException, InterruptedException {
+        long start = System.nanoTime();
+        Ran ran = launch(launcher(true), Map.of("FAKE_DISPATCH_SLEEP", "30", "OBJECTIVES_TIMEOUT", "2"));
+        assertEquals(new Ran(0, "second\n1 pass\nstale=\n", ""), ran);
+        assertTrue(System.nanoTime() - start < java.util.concurrent.TimeUnit.SECONDS.toNanos(25), "the shadow was not ended");
+    }
+
+    /** A dispatcher that can't be built - here no objectives/ at HEAD - leaves the pass to run, said in dispatch.err. */
+    @Test
+    void aDispatcherNotBuiltLeavesThePassToRun() throws IOException, InterruptedException {
+        Ran ran = launch(launcher(false));
+        assertEquals(new Ran(0, "second\n1 pass\nstale=\n", ""), ran);
+        assertTrue(dispatchErr().contains("no objectives/"), dispatchErr());
+        assertFalse(calls().stream().anyMatch(c -> c.contains("dispatch")), calls().toString());
     }
 }

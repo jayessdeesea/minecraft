@@ -127,4 +127,24 @@ class QueueCodecTest {
         assertThrows(IllegalArgumentException.class, () -> codec.read(FORM.replace("2026-11-26T12:00:01Z", "yesterday")));
         assertThrows(IllegalArgumentException.class, () -> codec.read(FORM + " {}"));
     }
+
+    /**
+     * A commit the brief would name, or an id a ref would be keyed by, not of its form is loud: a 40-hex sha for main,
+     * a candidate and builtOn; landing's id form for an entry and a batch.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "\"id\":\"20261126T120001Z-00000001\"|\"id\":\"e1\"",
+            "\"id\":\"20261126T120001Z-00000001\"|\"id\":\"20261126T120001Z-00000001/../x\"",
+            "\"batch\":\"20261126T130001Z-00000001\"|\"batch\":\"b-1\"",
+            "\"candidate\":\"0000000000000000000000000000000000000101\",\"failing\"|\"candidate\":\"c0ffee\",\"failing\"",
+            "},\"candidate\":\"0000000000000000000000000000000000000101\"|},\"candidate\":\"HEAD~1\"",
+            "\"builtOn\":\"0000000000000000000000000000000000000001\"|\"builtOn\":\"main\"",
+            "\"main\":\"0000000000000000000000000000000000000001\"|\"main\":\"--upload-pack=x\""})
+    void aShaOrAnIdNotOfItsFormIsRefused(String swap) {
+        String[] s = swap.split("\\|");
+        assertTrue(CHARGED.contains(s[0]), s[0]);
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> codec.read(CHARGED.replace(s[0], s[1])));
+        assertTrue(e.getMessage().contains("form"), e.getMessage());
+    }
 }

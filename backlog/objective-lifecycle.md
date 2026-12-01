@@ -95,6 +95,18 @@ landing goes back to a session that has to sit waiting in `land`; nothing says h
   Questions differing from the revision before in their count or in a `returns-to` - is not an event but said
   (`ANSWER_TAKEN_UP`), as is the item set back to `needs-decision` after that start, a round being asked open; only the
   operator deletes a `refs/dispatch/*` ref, by hand, to let a start that never moved run again.
+- **`record.sh`'s base** (operator, 2026-11-30, "Take all", the designer's three recommendations): (1) a record merges
+  the stream's change onto main's copy over the last copy of main the branch's item took in - its record that landed, a
+  `record.sh --take`, else the merge base - kept in `refs/record/<branch>/<slug>`, and the merged copy is written back
+  into the caller's worktree; (2) a record while the branch's last one is still queued is refused (5), never stacked;
+  (3) `record.sh` prunes its own branch's refs for items gone from main, and no other ref. A dispatched session's first
+  step on each item is the take.
+- **`record.sh` split out** (operator, 2026-12-01, "Split and take all"): `record.sh` leaves commit 5 and is its own
+  commit, 5b, built to this rule, which replaces "written back unstaged" above: a record commits its write-back on the
+  caller's branch - one commit touching only the item, with a `Record-Commit:` trailer - and a record ref is the base
+  only when HEAD contains that commit, else the merge base, said. History is merged as a union of entries: main's
+  first, then the caller's new ones, no duplicates; the caller only appends, and an edited entry is refused. Questions
+  stay merged three ways.
 
 ### The lifecycle and the item's form
 In backlog/README.md ("Item format", "Lifecycle"), their one home. The dispatcher acts only on an item in that form
@@ -353,7 +365,26 @@ under `refs/dispatch-shadow/`, write the would-be brief to `C:/mc-state/objectiv
 rewrite `digest.md`, append a line to `dispatch.log`; a said line's first appearance also to the watch log as
 `[Dispatch]` (Question 8). It runs from `launch.sh` before the pass, stdout to null, its failure its own log line
 (touches the watches stream's file: Question 10). `tools/ops/record.sh <item> <message>` lands the item alone from a
-temporary worktree at origin/main with `--detach` (Question 13). ~600 + 450 tests.
+temporary worktree at origin/main with `--detach` (Question 13; split out as commit 5b, Decided). ~600 + 450 tests.
+  As built: `Briefs.body(Start, List<ItemFacts>, Setting)`, the facts one an item of the start in its order, `Setting`
+  the main checkout; the worktree command is in the body, so commit 7's launcher adds only `launch.sh done`: branch
+  `dispatch/<key>`, directory `<main>/.claude/worktrees/dispatch-<key, its / as ->`, from the first item's stream tip for
+  TRIAGE_FIX, REBASE, RETURNS_TO_TRIAGE and RETURNS_TO_BUILD (with no such branch the entry's candidate, else
+  origin/main), from origin/main for the others, and the session sets `stream:` to its branch. `Digest.text` takes the
+  facts too: a question's age is from when its item last changed on main. Plain `dispatch` takes no lock and writes
+  nothing; both read `refs/dispatch-shadow/`. `said.json` holds the keys said the pass before, so a line said again
+  after it stopped is said again; the watch log gets one `[Dispatch]` entry a pass, each said line one bullet.
+  `record.sh` is not in commit 5: it is commit 5b (Decided, 2026-12-01), its build to the earlier rule kept on the local
+  branch `held/record-sh`. The briefs keep their `record.sh` lines - each kind's first step on an item on main the take
+  (`record.sh --take <item> --from <the item's stream:>`), then the read; a RETURNS_TO brief's order take, read Question
+  n's answer, flip the status, record; after a record, the file is what was queued, and exit 5 means wait - since a
+  brief is only written in shadow, and run by nothing until commit 7, by which 5b has landed. Gather reads main as `origin/main` from the repository's top, not HEAD; `roundStart` and `reworkCommit`
+  come from the item read at each revision (`Round.of`, as `Answer.of`), for an item rework on main or named by an
+  entry, so rework is rework however YAML writes it; an item whose facts can't be gathered or are refused is said
+  unreadable, never a failed pass. `QueueCodec` refuses a main, candidate or builtOn that isn't a sha, and an id or
+  batch not of landing's form. A shadow pass reads its time once it holds the lock; `launch.sh` bounds it at 180 s
+  (`OBJECTIVES_TIMEOUT`) and builds the dispatcher again only when a tree whose build failed changes. The paths from `OBJECTIVES_STATE`, `LANDING_ARGS`,
+  `LANDING_JAVA`, `GARRISON_RUNS` and `OBJECTIVES_MAIN_CHECKOUT` (DEVELOPMENT.md, "The dispatcher, in shadow").
 
 **Commit 6, `Observation.due`** - `Window.parse(cell) -> Duration?` (the first "<n> minute|hour|day|week"); the In the
 field table read through gfm-tables; `Observation.due(landed items, now)`: `NotDeployed` (garrison code, 12h past
@@ -399,7 +430,8 @@ existing ref on this git; the Boot BOM managing `jackson-dataformat-yaml`.
 | 1-2 | `commit.sh` checks a `Backlog-Item:` message's items (shrunk); the full check held | ~70 + tests |
 | 3 | `landing`: `land --detach`, `state --json` with each entry's `Backlog-Item:` | ~150, with or after batching |
 | 4 | Module `objectives`: `ItemReader`, `QueueCodec`, `Dispatcher.decide`, rows D1-D32 | ~650 + 550 tests |
-| 5 | Briefs, digest, the shell in shadow from `launch.sh`; `record.sh` | ~600 + 450 tests |
+| 5 | Briefs, digest, the shell in shadow from `launch.sh` | ~600 + 450 tests |
+| 5b | `record.sh`: an item landed alone, its write-back committed on the caller's branch (Decided, 2026-12-01) | ~250 + 400 tests |
 | 6 | `Observation.due`, `objective observe`, garrison step 8; D33-D37 | ~250 + 200 tests |
 | 7 | The dispatcher as the launcher's second source; the rules text | ~300 + 300 tests + docs |
 Commit 0, the form and the rules with triage started by hand, is on main (2026-11-28). Then the check once the form settles, and the dispatcher once a few
@@ -479,3 +511,13 @@ The dispatcher's design (Notes, "Design: commits 4-7"); each `returns-to: build`
   submission 1.
 - 2026-12-01 commit 4 bounced (CONFLICT, docs/architecture.md: the watches stream's token cap changed the launcher's
   line); rebased onto bcbb91c2, submitted again.
+- 2026-11-30 commit 5 (briefs, digest, the shell in shadow from `launch.sh`; `record.sh`) built on commit 4, its rows
+  passing; not yet reviewed.
+- 2026-11-30 commit 5 review round 1 (7 findings, 2 high: rework read by a regex, record.sh copying over main's item;
+  and 2 risks): each fixed with a row. Round 2: six held; `record.sh`'s merge base refused a stream's second record
+  and left its temporary directory on a refusal: back to design (the base rule, Decided), the operator's three
+  decisions taken ("Take all"); rebuilt with rows R1-R14.
+- 2026-12-01 the operator: "Split and take all" - `record.sh` out of commit 5 as commit 5b, to the rule in Decided; its
+  build so far kept on `held/record-sh`; commit 5 without it.
+- 2026-12-01 commit 4 landed db91fed8 (`landing/` untouched: no reinstall). Commit 5 rebased onto 9d6cd324 (the
+  watches stream's `launch.sh`: `spend` and the jar there kept, the shadow laid on it); submission 1.

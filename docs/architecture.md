@@ -288,7 +288,9 @@ modules:
   writes it (`QueueCodec`) and the starts already made. It depends on no other module and none depends on it (only
   `app`'s tests, as for `landing`), so the queue starts no session; the launcher is to run its jar and read its JSON.
   Jackson reads the queue and an item's front matter, CommonMark its Markdown. Code outside the package
-  `objectives.shell` does no I/O and reads no ambient clock or environment; the shell is not built yet.
+  `objectives.shell` does no I/O and reads no ambient clock or environment; the shell (`Objective`) runs in shadow
+  from `tools/ops/launch.sh`, reading git and `landing state --json` as processes (DEVELOPMENT.md, "The dispatcher, in
+  shadow").
 - **`app`** — the Spring Boot composition root: `main()`, DI wiring of concrete beans from every
   other module, and the ArchUnit tests that enforce the boundaries above.
 

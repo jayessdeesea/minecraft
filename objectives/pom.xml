@@ -48,8 +48,8 @@
 
   <build>
     <plugins>
-      <!-- One runnable jar, its dependencies shaded in, beside the plain jar the app's tests import; its main class
-           comes with the shell. -->
+      <!-- One runnable jar, its dependencies shaded in, beside the plain jar the app's tests import: what launch.sh
+           runs in shadow before each pass, its main class the shell's Objective. -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-shade-plugin</artifactId>
@@ -76,6 +76,9 @@
                 </filter>
               </filters>
               <transformers>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                  <mainClass>io.github.jayessdeesea.minecraft.objectives.shell.Objective</mainClass>
+                </transformer>
                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
               </transformers>
             </configuration>
