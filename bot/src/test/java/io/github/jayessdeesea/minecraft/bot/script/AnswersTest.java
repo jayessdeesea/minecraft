@@ -6,6 +6,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.api.Test;
 
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -40,17 +41,24 @@ class AnswersTest {
         assertEquals("Waiting", line(BlockAnswer.of(second, 5, AIR)));
     }
 
+    /**
+     * Decided by its own answer - the inventory as its own Contents left it, kept by its count - never by the inventory as
+     * it is now: before its answer it waits; with its answer's snapshot gone, it was never known.
+     */
     static Stream<Arguments> slots() {
         return Stream.of(
-                Arguments.of(3, 3, true, "Confirmed"),                                                  // holds
-                Arguments.of(3, 4, false, "Refused the server's inventory came back without it"),      // not holding, a new Contents since
-                Arguments.of(3, 3, false, "Waiting"));                                                 // neither
+                Arguments.of(5, 4, Optional.of(true), "Waiting"),                                       // not yet answered, though it looks done
+                Arguments.of(5, 5, Optional.of(true), "Confirmed"),                                     // its answer holds
+                Arguments.of(5, 5, Optional.of(false), "Refused the server's inventory came back without it"),
+                Arguments.of(5, 7, Optional.of(true), "Confirmed"),                                     // its own held, though a later click's since doesn't
+                Arguments.of(5, 7, Optional.of(false), "Refused the server's inventory came back without it"), // its own didn't, though the inventory since does
+                Arguments.of(5, 9, Optional.empty(), "Unanswered its answer was not kept"));             // its snapshot gone
     }
 
     @ParameterizedTest
     @MethodSource("slots")
-    void aSlotAct(int contentsAtSend, int contentsNow, boolean outcomeHolds, String expected) {
-        assertEquals(expected, line(SlotAnswer.of(contentsAtSend, contentsNow, outcomeHolds)));
+    void aSlotAct(int answerAt, int counted, Optional<Boolean> snapshot, String expected) {
+        assertEquals(expected, line(SlotAnswer.of(answerAt, counted, snapshot, holds -> holds)));
     }
 
     static Stream<Arguments> pickups() {
@@ -79,6 +87,7 @@ class AnswersTest {
             case Answered.Waiting w -> "Waiting";
             case Answered.Confirmed c -> ("Confirmed " + c.note()).strip();
             case Answered.Refused r -> "Refused " + r.why();
+            case Answered.Unanswered u -> "Unanswered " + u.why();
         };
     }
 

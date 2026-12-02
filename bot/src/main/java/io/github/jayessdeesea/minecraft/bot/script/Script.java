@@ -77,6 +77,7 @@ public final class Script {
             return new Expect(description, () -> switch (answer.get()) {
                 case Answered.Confirmed _ -> true;
                 case Answered.Waiting _ -> false;
+                case Answered.Unanswered _ -> false; // past knowing: the step's deadline says it went unanswered
                 case Answered.Refused(String why) -> throw new IllegalStateException(why);
             }, Math.max(kind.deadlineTicks(), withinTicks), kind.expectedTicks(), act);
         }

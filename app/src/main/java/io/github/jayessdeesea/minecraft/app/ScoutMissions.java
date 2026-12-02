@@ -3,6 +3,8 @@ package io.github.jayessdeesea.minecraft.app;
 import io.github.jayessdeesea.minecraft.bot.Hands;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.nav.TerrainSurveyor;
+import io.github.jayessdeesea.minecraft.bot.script.SlotWait;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.supply.Herder;
 import io.github.jayessdeesea.minecraft.bot.supply.Livestock;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
@@ -55,8 +57,6 @@ final class ScoutMissions {
     static final long FOOD_WAIT_MILLIS = 3 * 60_000;
     /** How much of the kind's food a soldier with none draws: one in the hand leads, and under a loaf's wheat none is baked. */
     static final int FOOD_DRAWN = 2;
-    /** Ticks a swap's answer is waited for before another is sent. */
-    private static final int SWAP_ANSWER_TICKS = 40;
     /** How near a walk's end a soldier is ordered, across and up or down: inside what its herder counts as there. */
     private static final double NEAR = 1.0, LEVELS = 4;
 
@@ -70,13 +70,14 @@ final class ScoutMissions {
         volatile long shortSince = -1;
         /** Whether its squad is held to other work this cycle - the night's shelter: its herder isn't ticked, its walks' time not counted. */
         volatile boolean held = true;
-        /** Ticks left to wait for the server's answer to a swap of the food into the hotbar: its own tick's only. */
-        int swapWait;
+        /** Its swap of the food into the hotbar, in flight till the server's inventory shows it there: its own tick's only. */
+        final SlotWait<Inventory.Snapshot> swap;
 
         Scout(String soldier, ScoutMission mission, ScoutSectors.Sector sector) {
             this.mission = mission;
             this.kind = Livestock.valueOf(mission.animal().name());
             this.herder = new Herder(soldier, kind, sector, mission.place(), mission.bringTo());
+            this.swap = new SlotWait<>(soldier);
         }
 
         boolean done() {
@@ -261,9 +262,11 @@ final class ScoutMissions {
     /**
      * {@code soldier}'s turn at its herder: ticked while it scouts and isn't {@code threatened}, the kind's food taken
      * in hand when the herder wants it there and the hands are free, put away when it doesn't. Under way - the hands
-     * its own - while the food is to be in hand. A shore it meets is said up the net, once.
+     * its own - while the food is to be in hand. A shore it meets is said up the net, once. Its swap's answer is timed
+     * into {@code timings}, the herder's.
      */
-    Hands.Turn turn(String soldier, String squad, PlaySession session, Inventory inventory, Position at, WorldView world, boolean threatened) {
+    Hands.Turn turn(String soldier, String squad, PlaySession session, Inventory inventory, Position at, WorldView world, boolean threatened,
+                    Timings.Kept timings) {
         return new Hands.Turn() {
             @Override
             public boolean active() {
@@ -275,7 +278,11 @@ final class ScoutMissions {
             @Override
             public void tick(boolean free) {
                 Scout scout = scouts.get(soldier);
-                if (scout == null || threatened || scout.held || scout.done()) {
+                if (scout == null) {
+                    return;
+                }
+                scout.swap.tick(inventory::replaced, inventory::answer, inventory::realign, timings);
+                if (threatened || scout.held || scout.done()) {
                     return;
                 }
                 ItemClass food = scout.kind.food();
@@ -299,14 +306,14 @@ final class ScoutMissions {
                     int slot = inventory.slotOf(food);
                     int hotbar = slot >= Inventory.HOTBAR_FIRST ? slot - Inventory.HOTBAR_FIRST : inventory.spareHotbarSlot();
                     if (slot < Inventory.HOTBAR_FIRST) {
-                        // One swap, then the server's resend of the inventory is waited for: a second sent on the stale
+                        // One swap, done when its own answer shows the food in the hotbar: a second sent on the stale
                         // state swaps it back.
-                        if (scout.swapWait > 0) {
-                            scout.swapWait--;
+                        if (scout.swap.busy(session::inventoryClickable)) {
                             return;
                         }
-                        scout.swapWait = SWAP_ANSWER_TICKS;
+                        int into = Inventory.HOTBAR_FIRST + hotbar, item = inventory.itemAt(slot);
                         session.swapWithHotbar(0, 0, slot, hotbar);
+                        scout.swap.sent("swap", session.clicksSent(), answer -> answer.itemAt(into) == item);
                     }
                     hold(hotbar);
                 } else if (!step.holdsFood() && inHand && free) {

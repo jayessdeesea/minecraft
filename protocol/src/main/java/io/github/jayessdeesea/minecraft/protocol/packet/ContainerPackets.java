@@ -56,6 +56,11 @@ public final class ContainerPackets {
     public record ContainerClick(int containerId, int stateId, int slot, int button, int mode) implements Packet {
 
         public static final int PACKET_ID = 0x12;
+        /**
+         * A stateId the server's never is - its own counts up from 0 and wraps at 32767 - so a click sent with it is always
+         * answered by a full Contents of its window.
+         */
+        public static final int NEVER_CURRENT = -1;
         /** Ordinary click: button 0 picks up or puts down the whole stack, button 1 half or one. */
         public static final int PICKUP = 0;
         /** Shift-click: moves the stack to the other side (chest to inventory; armour onto the body). */

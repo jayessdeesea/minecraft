@@ -1,11 +1,16 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
 import io.github.jayessdeesea.minecraft.bot.FakeSession;
+import io.github.jayessdeesea.minecraft.bot.Hands;
+import io.github.jayessdeesea.minecraft.bot.script.Timed;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry.ItemClass;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
 
@@ -102,11 +107,16 @@ class PackTest {
         io.github.jayessdeesea.minecraft.protocol.PlaySession session = FakeSession.proxy(
                         (proxy, method, args) -> {
                             if (method.getName().equals("throwStack")) {
-                                throws_.add((Integer) args[2]); // picked straight back up: the pack stays as it was
+                                int slot = (Integer) args[2];
+                                throws_.add(slot);
+                                int[] stack = {inventory.itemAt(slot), inventory.countAt(slot)};
+                                inventory.setSlot(slot, null);
+                                inventory.contentsAnswered(); // thrown: its answer confirms it
+                                inventory.setSlot(slot, stack); // and picked straight back up: the pack as it was
                             }
-                            return null;
+                            return method.getName().equals("clicksSent") ? throws_.size() : null;
                         });
-        Pack pack = new Pack("Dana", session, inventory);
+        Pack pack = new Pack("Dana", session, inventory, new Timings.Kept(Hands.Routine.RATIONS));
 
         for (int tick = 0; tick < 2000; tick++) {
             pack.tick(true);
@@ -129,11 +139,16 @@ class PackTest {
         io.github.jayessdeesea.minecraft.protocol.PlaySession session = FakeSession.proxy(
                         (proxy, method, args) -> {
                             if (method.getName().equals("throwStack")) {
-                                throws_.add((Integer) args[2]); // picked straight back up: the pack stays as it was
+                                int slot = (Integer) args[2];
+                                throws_.add(slot);
+                                int[] stack = {inventory.itemAt(slot), inventory.countAt(slot)};
+                                inventory.setSlot(slot, null);
+                                inventory.contentsAnswered(); // thrown: its answer confirms it
+                                inventory.setSlot(slot, stack); // and picked straight back up: the pack as it was
                             }
-                            return null;
+                            return method.getName().equals("clicksSent") ? throws_.size() : null;
                         });
-        Pack pack = new Pack("Pete", session, inventory);
+        Pack pack = new Pack("Pete", session, inventory, new Timings.Kept(Hands.Routine.RATIONS));
 
         for (int tick = 0; tick < 2000; tick++) {
             pack.tick(true);
@@ -244,16 +259,493 @@ class PackTest {
         io.github.jayessdeesea.minecraft.protocol.PlaySession session = FakeSession.proxy(
                         (proxy, method, args) -> {
                             if (method.getName().equals("throwStack")) {
-                                throws_.add((Integer) args[2]); // thrown, and picked straight back up: the slot stays as it was
+                                int slot = (Integer) args[2];
+                                throws_.add(slot);
+                                int[] stack = {inventory.itemAt(slot), inventory.countAt(slot)};
+                                inventory.setSlot(slot, null);
+                                inventory.contentsAnswered(); // thrown: its answer confirms it
+                                inventory.setSlot(slot, stack); // and picked straight back up: the pack as it was
                             }
-                            return null;
+                            return method.getName().equals("clicksSent") ? throws_.size() : null;
                         });
-        Pack pack = new Pack("Carol", session, inventory);
+        Pack pack = new Pack("Carol", session, inventory, new Timings.Kept(Hands.Routine.RATIONS));
 
         for (int tick = 0; tick < 2000; tick++) {
             pack.tick(true);
         }
 
         assertEquals(1, throws_.size(), "thrown once in 100 s, not every time it came back");
+    }
+
+    /**
+     * A pack's clicks, by the tick each was sent: what the fake server was sent, the test answering as it chooses. Every
+     * click here is the inventory's own (window 0), counted as the session counts them.
+     */
+    private static final class Clicks {
+        final List<String> sent = new ArrayList<>();
+        int tick;
+
+        io.github.jayessdeesea.minecraft.protocol.PlaySession session() {
+            return FakeSession.proxy((proxy, method, args) -> {
+                if (method.getName().equals("swapWithHotbar") || method.getName().equals("throwStack") || method.getName().equals("click")) {
+                    sent.add(tick + " " + method.getName() + " " + args[2]);
+                }
+                return method.getName().equals("clicksSent") ? sent.size() : null;
+            });
+        }
+
+        long of(String method) {
+            return sent.stream().filter(s -> s.contains(" " + method + " ")).count();
+        }
+    }
+
+    /** A sword and a pickaxe in the pack: two swaps to make, the sword's first. */
+    private static Inventory twoToSwap() {
+        Inventory inventory = new Inventory();
+        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{DiggerTest.item("stone_sword"), 1});
+        inventory.setSlot(Inventory.MAIN_FIRST + 1, new int[]{DiggerTest.item("stone_pickaxe"), 1});
+        return inventory;
+    }
+
+    /** The server's answer to the sword's swap: the sword in the weapon's slot, then the full Contents counted. */
+    private static void swapped(Inventory inventory) {
+        inventory.setSlot(Inventory.HOTBAR_FIRST + Hotbar.WEAPON, new int[]{inventory.itemAt(Inventory.MAIN_FIRST), 1});
+        inventory.setSlot(Inventory.MAIN_FIRST, null);
+        inventory.contentsAnswered();
+    }
+
+    private static void tickTo(Pack pack, Clicks clicks, int last) {
+        while (clicks.tick < last) {
+            clicks.tick++;
+            pack.tick(true);
+        }
+    }
+
+    /**
+     * A swap is done when the server's inventory shows it, never after a wait (backlog/confirmed-acts.md, G3): answered
+     * by the next tick, it is a confirmed step row of 1 tick, and the next swap goes on the tick after.
+     */
+    @Test
+    void aSwapConfirmedIsTimedAndTheNextGoesOnTheTickAfter() {
+        Inventory inventory = twoToSwap();
+        Clicks clicks = new Clicks();
+        Timings.Kept timings = new Timings.Kept(Hands.Routine.RATIONS);
+        Pack pack = new Pack("Alice", clicks.session(), inventory, timings);
+
+        tickTo(pack, clicks, 1);
+        swapped(inventory);
+        tickTo(pack, clicks, 3);
+
+        assertEquals(List.of("1 swapWithHotbar " + Inventory.MAIN_FIRST, "3 swapWithHotbar " + (Inventory.MAIN_FIRST + 1)), clicks.sent);
+        assertEquals(List.of(new Timed("RATIONS", "swap", "slot", 3, 1, Timed.Outcome.CONFIRMED)), timings.takeTimings());
+    }
+
+    /** A swap the server's inventory came back without is refused at once, timed, and not sent again at once. */
+    @Test
+    void aSwapRefusedFailsAtOnceAndIsntSentAgainAtOnce() {
+        Inventory inventory = twoToSwap();
+        Clicks clicks = new Clicks();
+        Timings.Kept timings = new Timings.Kept(Hands.Routine.RATIONS);
+        Pack pack = new Pack("Alice", clicks.session(), inventory, timings);
+
+        tickTo(pack, clicks, 1);
+        inventory.contentsAnswered(); // a full Contents, the sword where it was
+        tickTo(pack, clicks, 40);
+
+        assertEquals(List.of("1 swapWithHotbar " + Inventory.MAIN_FIRST), clicks.sent, "not the same swap again at once");
+        assertEquals(List.of(new Timed("RATIONS", "swap", "slot", 3, 1, Timed.Outcome.REFUSED)), timings.takeTimings());
+    }
+
+    /** A swap answered 5 ticks on is waited for, sent once, and confirmed late: an overrun of its 3 expected. */
+    @Test
+    void aSwapAnsweredLateIsWaitedForAndAnOverrun() {
+        Inventory inventory = twoToSwap();
+        Clicks clicks = new Clicks();
+        Timings.Kept timings = new Timings.Kept(Hands.Routine.RATIONS);
+        Pack pack = new Pack("Alice", clicks.session(), inventory, timings);
+
+        tickTo(pack, clicks, 5);
+        swapped(inventory);
+        tickTo(pack, clicks, 6);
+
+        assertEquals(List.of("1 swapWithHotbar " + Inventory.MAIN_FIRST), clicks.sent);
+        List<Timed> timed = timings.takeTimings();
+        assertEquals(List.of(new Timed("RATIONS", "swap", "slot", 3, 5, Timed.Outcome.CONFIRMED)), timed);
+        assertTrue(timed.getFirst().note().overrun().isPresent(), "5 ticks is over 1.25 x 3");
+    }
+
+    /** A swap never answered fails at its deadline - 40 ticks - and isn't sent again at once: never a second swap on a stale inventory. */
+    @Test
+    void aSwapNeverAnsweredFailsAtItsDeadlineAndIsntSentAgainAtOnce() {
+        Inventory inventory = twoToSwap();
+        Clicks clicks = new Clicks();
+        Timings.Kept timings = new Timings.Kept(Hands.Routine.RATIONS);
+        Pack pack = new Pack("Alice", clicks.session(), inventory, timings);
+
+        tickTo(pack, clicks, 79);
+
+        assertEquals(List.of("1 swapWithHotbar " + Inventory.MAIN_FIRST), clicks.sent, "one swap in flight, then held off");
+        assertEquals(List.of(new Timed("RATIONS", "swap", "slot", 3, 40, Timed.Outcome.UNANSWERED)), timings.takeTimings());
+    }
+
+    /**
+     * A merge is three clicks, each answered by a full Contents: the first two, showing the stack picked up and not yet
+     * put down, don't refuse it; the stacks merged confirm it.
+     */
+    @Test
+    void aMergeIsConfirmedByTheStacksMergedNotRefusedByItsFirstClicksAnswers() {
+        Inventory inventory = new Inventory();
+        int dirt = item(ItemClass.DIRT);
+        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{dirt, 10});
+        inventory.setSlot(Inventory.HOTBAR_FIRST + Hotbar.BLOCKS, new int[]{dirt, 20}); // the blocks' slot holds the bigger stack: no swap first
+        Clicks clicks = new Clicks();
+        Timings.Kept timings = new Timings.Kept(Hands.Routine.RATIONS);
+        Pack pack = new Pack("Alice", clicks.session(), inventory, timings);
+
+        tickTo(pack, clicks, 1);
+        assertEquals(3, clicks.of("click"), clicks.sent.toString());
+        inventory.setSlot(Inventory.MAIN_FIRST, null); // the first click's answer: the 10 on the cursor
+        inventory.contentsAnswered();
+        tickTo(pack, clicks, 2);
+        inventory.setSlot(Inventory.HOTBAR_FIRST + Hotbar.BLOCKS, new int[]{dirt, 30}); // the second's: put onto the 20
+        inventory.contentsAnswered();
+        inventory.contentsAnswered(); // the third's: nothing left to put back
+        tickTo(pack, clicks, 3);
+
+        assertEquals(List.of(new Timed("RATIONS", "merge", "slot", 3, 2, Timed.Outcome.CONFIRMED)), timings.takeTimings());
+    }
+
+    /** A pack full of torches but for a little junk: the junk to throw. */
+    private static Inventory junkToThrow() {
+        Inventory inventory = new Inventory();
+        for (int slot = Inventory.MAIN_FIRST; slot <= Inventory.HOTBAR_LAST; slot++) {
+            inventory.setSlot(slot, new int[]{item(ItemClass.TORCH), 64});
+        }
+        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{JUNK, 3});
+        return inventory;
+    }
+
+    /** A stack thrown away counts once the server's inventory shows it gone, never as it is sent. */
+    @Test
+    void aThrowCountsWhenTheServerShowsItGone() {
+        Inventory inventory = junkToThrow();
+        Clicks clicks = new Clicks();
+        Timings.Kept timings = new Timings.Kept(Hands.Routine.RATIONS);
+        Pack pack = new Pack("Alice", clicks.session(), inventory, timings);
+
+        tickTo(pack, clicks, 1);
+        long sent = pack.thrown();
+        inventory.setSlot(Inventory.MAIN_FIRST, null);
+        inventory.contentsAnswered();
+        tickTo(pack, clicks, 2);
+
+        assertEquals(List.of("1 throwStack " + Inventory.MAIN_FIRST), clicks.sent);
+        assertEquals(0, sent, "not counted as sent");
+        assertEquals(1, pack.thrown(), "counted as confirmed");
+        assertEquals(List.of(new Timed("RATIONS", "throw", "slot", 3, 1, Timed.Outcome.CONFIRMED)), timings.takeTimings());
+    }
+
+    /** A throw the server's inventory came back without is refused, never counted. */
+    @Test
+    void aThrowRefusedIsntCounted() {
+        Inventory inventory = junkToThrow();
+        Clicks clicks = new Clicks();
+        Timings.Kept timings = new Timings.Kept(Hands.Routine.RATIONS);
+        Pack pack = new Pack("Alice", clicks.session(), inventory, timings);
+
+        tickTo(pack, clicks, 1);
+        inventory.contentsAnswered();
+        tickTo(pack, clicks, 2);
+
+        assertEquals(0, pack.thrown());
+        assertEquals(List.of(new Timed("RATIONS", "throw", "slot", 3, 1, Timed.Outcome.REFUSED)), timings.takeTimings());
+    }
+
+    /**
+     * A swap of one stack of an item onto another of the same - 64 dirt into the blocks' slot over 20 - shows nothing new
+     * till the server answers: it waits for its own Contents, never confirmed by the slot it already looked like, nor
+     * sent again on the stale inventory to swap the stacks back.
+     */
+    @Test
+    void aSameItemSwapWaitsForItsOwnContents() {
+        Inventory inventory = new Inventory();
+        int dirt = item(ItemClass.DIRT);
+        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{dirt, 64});
+        inventory.setSlot(Inventory.HOTBAR_FIRST + Hotbar.BLOCKS, new int[]{dirt, 20});
+        Clicks clicks = new Clicks();
+        Timings.Kept timings = new Timings.Kept(Hands.Routine.RATIONS);
+        Pack pack = new Pack("Alice", clicks.session(), inventory, timings);
+
+        tickTo(pack, clicks, 5);
+        assertEquals(List.of(), timings.takeTimings(), "nothing decided before its answer");
+        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{dirt, 20});
+        inventory.setSlot(Inventory.HOTBAR_FIRST + Hotbar.BLOCKS, new int[]{dirt, 64});
+        inventory.contentsAnswered();
+        tickTo(pack, clicks, 6);
+
+        assertEquals(List.of("1 swapWithHotbar " + Inventory.MAIN_FIRST), clicks.sent);
+        assertEquals(List.of(new Timed("RATIONS", "swap", "slot", 3, 5, Timed.Outcome.CONFIRMED)), timings.takeTimings());
+    }
+
+    /** A merge into one stack holds after its second click's answer, and is still decided only at its third's. */
+    @Test
+    void aOneStackMergeIsntDecidedBeforeItsThirdClicksAnswer() {
+        Inventory inventory = new Inventory();
+        int dirt = item(ItemClass.DIRT);
+        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{dirt, 10});
+        inventory.setSlot(Inventory.HOTBAR_FIRST + Hotbar.BLOCKS, new int[]{dirt, 20});
+        Clicks clicks = new Clicks();
+        Timings.Kept timings = new Timings.Kept(Hands.Routine.RATIONS);
+        Pack pack = new Pack("Alice", clicks.session(), inventory, timings);
+
+        tickTo(pack, clicks, 1);
+        inventory.setSlot(Inventory.MAIN_FIRST, null); // the first click's answer
+        inventory.contentsAnswered();
+        inventory.setSlot(Inventory.HOTBAR_FIRST + Hotbar.BLOCKS, new int[]{dirt, 30}); // the second's: merged
+        inventory.contentsAnswered();
+        tickTo(pack, clicks, 3);
+        assertEquals(List.of(), timings.takeTimings(), "the third click not yet answered");
+        inventory.contentsAnswered(); // the third's
+        tickTo(pack, clicks, 4);
+
+        assertEquals(List.of(new Timed("RATIONS", "merge", "slot", 3, 3, Timed.Outcome.CONFIRMED)), timings.takeTimings());
+    }
+
+    /** A throw's slot going down by a Set Slot - something else used from it - before its Contents doesn't confirm it. */
+    @Test
+    void aThrowIsntConfirmedByASetSlotBeforeItsContents() {
+        Inventory inventory = junkToThrow();
+        Clicks clicks = new Clicks();
+        Timings.Kept timings = new Timings.Kept(Hands.Routine.RATIONS);
+        Pack pack = new Pack("Alice", clicks.session(), inventory, timings);
+
+        tickTo(pack, clicks, 1);
+        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{JUNK, 2}); // a Set Slot, no Contents
+        tickTo(pack, clicks, 3);
+        assertEquals(0, pack.thrown(), "not on a Set Slot");
+        inventory.setSlot(Inventory.MAIN_FIRST, null);
+        inventory.contentsAnswered();
+        tickTo(pack, clicks, 4);
+
+        assertEquals(1, pack.thrown());
+        assertEquals(List.of(new Timed("RATIONS", "throw", "slot", 3, 3, Timed.Outcome.CONFIRMED)), timings.takeTimings());
+    }
+
+    private static final io.github.jayessdeesea.minecraft.command.Position SENT_FROM = new io.github.jayessdeesea.minecraft.command.Position(3.5, 64, -2.5);
+
+    /** Its pack shed where the thrown stack lies: ticked, the first tick, from {@link #SENT_FROM}, marked there; then from elsewhere. */
+    private static void tickMarking(Pack pack, Clicks clicks, int last) {
+        while (clicks.tick < last) {
+            clicks.tick++;
+            pack.tick(true, Pack.FULL_AT, java.util.Map.of(), Optional.of(clicks.tick == 1 ? SENT_FROM
+                    : new io.github.jayessdeesea.minecraft.command.Position(40.5, 64, 40.5)));
+        }
+    }
+
+    /**
+     * A throw marks the ground it was sent from as it is sent - where the stack lies, whatever the answer, so nobody fetches
+     * it back meanwhile - and counts once confirmed.
+     */
+    @Test
+    void aThrowIsMarkedWhereItWasSentAsItIsSent() {
+        Inventory inventory = junkToThrow();
+        Clicks clicks = new Clicks();
+        Pack pack = new Pack("Alice", clicks.session(), inventory, new Timings.Kept(Hands.Routine.RATIONS));
+
+        tickMarking(pack, clicks, 1);
+        assertEquals(List.of(SENT_FROM), pack.takeMarked(), "as it is sent");
+        inventory.setSlot(Inventory.MAIN_FIRST, null);
+        inventory.contentsAnswered();
+        tickMarking(pack, clicks, 2);
+
+        assertEquals(List.of(), pack.takeMarked(), "once only");
+        assertEquals(1, pack.thrown());
+    }
+
+    /**
+     * A throw refused lies nowhere: not counted, and its stack not taken for one picked back up - after the hold-off it may
+     * be thrown again, not passed over for five minutes.
+     */
+    @Test
+    void aRefusedThrowIsntCountedNorTakenForPickedBackUp() {
+        Inventory inventory = junkToThrow();
+        Clicks clicks = new Clicks();
+        Pack pack = new Pack("Alice", clicks.session(), inventory, new Timings.Kept(Hands.Routine.RATIONS));
+
+        tickTo(pack, clicks, 1);
+        inventory.contentsAnswered(); // the stack where it was
+        tickTo(pack, clicks, 50);
+
+        assertEquals(0, pack.thrown());
+        assertEquals(2, clicks.of("throwStack"), "thrown again after the hold-off: " + clicks.sent);
+    }
+
+    /** A throw never answered may lie on the ground: it is marked where it was sent from, so nobody fetches it, and not counted. */
+    @Test
+    void anUnansweredThrowIsMarkedButNotCounted() {
+        Inventory inventory = junkToThrow();
+        Clicks clicks = new Clicks();
+        Pack pack = new Pack("Alice", clicks.session(), inventory, new Timings.Kept(Hands.Routine.RATIONS));
+
+        tickMarking(pack, clicks, 41);
+
+        assertEquals(List.of(SENT_FROM), pack.takeMarked());
+        assertEquals(0, pack.thrown());
+    }
+
+    /** With a window open its swap would be dropped unanswered: nothing is sent till it closes, then the swap goes. */
+    @Test
+    void aPackSendsNothingWithAWindowOpen() {
+        Inventory inventory = twoToSwap();
+        boolean[] clickable = {false};
+        List<String> sent = new ArrayList<>();
+        io.github.jayessdeesea.minecraft.protocol.PlaySession session = FakeSession.proxy((proxy, method, args) -> switch (method.getName()) {
+            case "inventoryClickable" -> clickable[0];
+            case "swapWithHotbar" -> {
+                if (!clickable[0]) {
+                    throw new IllegalStateException("a window is open");
+                }
+                sent.add("swap");
+                yield null;
+            }
+            case "clicksSent" -> sent.size();
+            default -> null;
+        });
+        Pack pack = new Pack("Alice", session, inventory, new Timings.Kept(Hands.Routine.RATIONS));
+
+        for (int tick = 0; tick < 5; tick++) {
+            pack.tick(true);
+        }
+        assertEquals(List.of(), sent);
+        clickable[0] = true;
+        pack.tick(true);
+
+        assertEquals(List.of("swap"), sent);
+    }
+
+    /**
+     * A merge's onto stack a block short at its third click's answer - one placed on the route meanwhile - merged all the
+     * same: confirmed, since the two are no longer both part-stacks.
+     */
+    @Test
+    void aMergeWhoseStackLostABlockToARoutePlacementIsConfirmed() {
+        Inventory inventory = new Inventory();
+        int dirt = item(ItemClass.DIRT);
+        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{dirt, 10});
+        inventory.setSlot(Inventory.HOTBAR_FIRST + Hotbar.BLOCKS, new int[]{dirt, 20});
+        Clicks clicks = new Clicks();
+        Timings.Kept timings = new Timings.Kept(Hands.Routine.RATIONS);
+        Pack pack = new Pack("Alice", clicks.session(), inventory, timings);
+
+        tickTo(pack, clicks, 1);
+        inventory.setSlot(Inventory.MAIN_FIRST, null);
+        inventory.contentsAnswered();
+        inventory.setSlot(Inventory.HOTBAR_FIRST + Hotbar.BLOCKS, new int[]{dirt, 30});
+        inventory.contentsAnswered();
+        inventory.setSlot(Inventory.HOTBAR_FIRST + Hotbar.BLOCKS, new int[]{dirt, 29}); // a block placed on the route
+        inventory.contentsAnswered();
+        tickTo(pack, clicks, 2);
+
+        assertEquals(List.of(new Timed("RATIONS", "merge", "slot", 3, 1, Timed.Outcome.CONFIRMED)), timings.takeTimings());
+    }
+
+    /** A throw decided on its own answer: its slot emptied there, though a later click's since filled it again. */
+    @Test
+    void aThrowIsConfirmedOnItsOwnAnswerThoughALaterClickRefilledTheSlot() {
+        Inventory inventory = junkToThrow();
+        Clicks clicks = new Clicks();
+        Timings.Kept timings = new Timings.Kept(Hands.Routine.RATIONS);
+        Pack pack = new Pack("Alice", clicks.session(), inventory, timings);
+
+        tickTo(pack, clicks, 1);
+        inventory.setSlot(Inventory.MAIN_FIRST, null);
+        inventory.contentsAnswered(); // its own answer
+        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{JUNK, 3});
+        inventory.contentsAnswered(); // another routine's click's, since
+        tickTo(pack, clicks, 2);
+
+        assertEquals(1, pack.thrown());
+        assertEquals(List.of(new Timed("RATIONS", "throw", "slot", 3, 1, Timed.Outcome.CONFIRMED)), timings.takeTimings());
+    }
+
+    /** A merge whose first click the session refused tried nothing: not barred as tried, it goes on a later tick. */
+    @Test
+    void aMergeWhoseFirstClickThrewIsntBarred() {
+        Inventory inventory = new Inventory();
+        int dirt = item(ItemClass.DIRT);
+        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{dirt, 10});
+        inventory.setSlot(Inventory.HOTBAR_FIRST + Hotbar.BLOCKS, new int[]{dirt, 20});
+        boolean[] refuse = {true};
+        List<String> sent = new ArrayList<>();
+        io.github.jayessdeesea.minecraft.protocol.PlaySession session = FakeSession.proxy((proxy, method, args) -> switch (method.getName()) {
+            case "click" -> {
+                if (refuse[0]) {
+                    refuse[0] = false;
+                    throw new IllegalStateException("window 3 is open");
+                }
+                sent.add("click");
+                yield null;
+            }
+            case "clicksSent" -> sent.size();
+            default -> null;
+        });
+        Pack pack = new Pack("Alice", session, inventory, new Timings.Kept(Hands.Routine.RATIONS));
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> pack.tick(true));
+        for (int tick = 0; tick < 5; tick++) {
+            pack.tick(true);
+        }
+
+        assertEquals(List.of("click", "click", "click"), sent, "merged on a later tick");
+    }
+
+    /**
+     * A throw whose click the session refused - a window opened between the check and the click - went nowhere: its stack
+     * isn't taken for one thrown and picked back up, and is thrown on a later tick.
+     */
+    @Test
+    void aThrowWhoseClickThrewBarsNothing() {
+        Inventory inventory = junkToThrow();
+        boolean[] refuse = {true};
+        List<String> sent = new ArrayList<>();
+        io.github.jayessdeesea.minecraft.protocol.PlaySession session = FakeSession.proxy((proxy, method, args) -> switch (method.getName()) {
+            case "throwStack" -> {
+                if (refuse[0]) {
+                    refuse[0] = false;
+                    throw new IllegalStateException("window 3 is open");
+                }
+                sent.add("throw");
+                yield null;
+            }
+            case "clicksSent" -> sent.size();
+            default -> null;
+        });
+        Pack pack = new Pack("Alice", session, inventory, new Timings.Kept(Hands.Routine.RATIONS));
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> pack.tick(true));
+        for (int tick = 0; tick < 5; tick++) {
+            pack.tick(true);
+        }
+
+        assertEquals(List.of("throw"), sent, "thrown on a later tick");
+    }
+
+    /** An act whose answer is followed by 300 others before it is read - a crafter's grid, a handover - is still decided on its own. */
+    @Test
+    void anActIsDecidedOnItsOwnAnswerThough300MoreCameBeforeItWasRead() {
+        Inventory inventory = junkToThrow();
+        Clicks clicks = new Clicks();
+        Timings.Kept timings = new Timings.Kept(Hands.Routine.RATIONS);
+        Pack pack = new Pack("Alice", clicks.session(), inventory, timings);
+
+        tickTo(pack, clicks, 1);
+        inventory.setSlot(Inventory.MAIN_FIRST, null);
+        inventory.contentsAnswered(); // its own
+        for (int other = 0; other < 300; other++) {
+            inventory.contentsAnswered(); // other routines' clicks, in the same tick
+        }
+        tickTo(pack, clicks, 2);
+
+        assertEquals(List.of(new Timed("RATIONS", "throw", "slot", 3, 1, Timed.Outcome.CONFIRMED)), timings.takeTimings());
     }
 }

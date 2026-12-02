@@ -32,6 +32,10 @@ final class NettyPlaySession implements PlaySession {
     private final PlayState playState;
     /** Block-interaction sequence; the server acknowledges each. */
     private final AtomicInteger sequence = new AtomicInteger();
+    /** The clicks in the inventory's own window sent: each answered by one full Contents, in order. */
+    private final AtomicInteger clicksSent = new AtomicInteger();
+    /** The window the server opened and nobody has closed since, or -1: written by the I/O thread and by a close sent. */
+    private volatile int openWindow = -1;
     /** The highest sequence the server has acknowledged: written by the I/O thread, read by the soldier's tick. */
     private final AtomicInteger acknowledged = new AtomicInteger();
     /** The cells its block acts wait on, and what its own server sent for each: the I/O thread writes, the tick reads. */
@@ -59,6 +63,7 @@ final class NettyPlaySession implements PlaySession {
 
     @Override
     public void respawn() {
+        openWindow = -1; // the new player starts on its own inventory, as the vanilla client's does: no close is sent
         channel.writeAndFlush(new ClientCommandPacket(ClientCommandPacket.PERFORM_RESPAWN));
     }
 
@@ -122,27 +127,33 @@ final class NettyPlaySession implements PlaySession {
 
     @Override
     public void quickMove(int containerId, int stateId, int slot) {
-        channel.writeAndFlush(new ContainerPackets.ContainerClick(containerId, stateId, slot, 0, ContainerPackets.ContainerClick.QUICK_MOVE));
+        clicked(containerId, slot);
+        channel.writeAndFlush(new ContainerPackets.ContainerClick(containerId, stateOf(containerId, stateId), slot, 0, ContainerPackets.ContainerClick.QUICK_MOVE));
     }
 
     @Override
     public void click(int containerId, int stateId, int slot, boolean rightButton) {
-        channel.writeAndFlush(new ContainerPackets.ContainerClick(containerId, stateId, slot, rightButton ? 1 : 0, ContainerPackets.ContainerClick.PICKUP));
+        clicked(containerId, slot);
+        channel.writeAndFlush(new ContainerPackets.ContainerClick(containerId, stateOf(containerId, stateId), slot, rightButton ? 1 : 0,
+                ContainerPackets.ContainerClick.PICKUP));
     }
 
     @Override
     public void swapWithHotbar(int containerId, int stateId, int slot, int hotbarSlot) {
-        channel.writeAndFlush(new ContainerPackets.ContainerClick(containerId, stateId, slot, hotbarSlot, ContainerPackets.ContainerClick.SWAP));
+        clicked(containerId, slot);
+        channel.writeAndFlush(new ContainerPackets.ContainerClick(containerId, stateOf(containerId, stateId), slot, hotbarSlot, ContainerPackets.ContainerClick.SWAP));
     }
 
     @Override
     public void throwOne(int containerId, int stateId, int slot) {
-        channel.writeAndFlush(new ContainerPackets.ContainerClick(containerId, stateId, slot, 0, ContainerPackets.ContainerClick.THROW));
+        clicked(containerId, slot);
+        channel.writeAndFlush(new ContainerPackets.ContainerClick(containerId, stateOf(containerId, stateId), slot, 0, ContainerPackets.ContainerClick.THROW));
     }
 
     @Override
     public void throwStack(int containerId, int stateId, int slot) {
-        channel.writeAndFlush(new ContainerPackets.ContainerClick(containerId, stateId, slot, 1, ContainerPackets.ContainerClick.THROW));
+        clicked(containerId, slot);
+        channel.writeAndFlush(new ContainerPackets.ContainerClick(containerId, stateOf(containerId, stateId), slot, 1, ContainerPackets.ContainerClick.THROW));
     }
 
     @Override
@@ -157,6 +168,49 @@ final class NettyPlaySession implements PlaySession {
         int sent = sequence.incrementAndGet();
         channel.writeAndFlush(PlayerActionPacket.dig(PlayerActionPacket.STOP_DESTROY_BLOCK, x, y, z, sent));
         return sent;
+    }
+
+    @Override
+    public int clicksSent() {
+        return clicksSent.get();
+    }
+
+    @Override
+    public boolean inventoryClickable() {
+        return openWindow < 0;
+    }
+
+    /** The server opened window {@code id}: the inventory's clicks wait till it is closed. Before any listener hears of it. */
+    void opened(int id) {
+        openWindow = id;
+    }
+
+    /** The server closed window {@code id}. */
+    void closed(int id) {
+        openWindow = -1;
+    }
+
+    /**
+     * A click at {@code slot} of {@code containerId} about to go: in the inventory's own window, refused unless the slot is
+     * one it has and no other window is open - the server would drop it unanswered - then counted, before it is written,
+     * so its answer can't come first.
+     */
+    private void clicked(int containerId, int slot) {
+        if (containerId != 0) {
+            return;
+        }
+        if (slot != -999 && (slot < -1 || slot > 45)) {
+            throw new IllegalArgumentException("slot " + slot + " isn't one of the inventory's");
+        }
+        if (!inventoryClickable()) {
+            throw new IllegalStateException("window " + openWindow + " is open: a click in the inventory's would go unanswered");
+        }
+        clicksSent.incrementAndGet();
+    }
+
+    /** The stateId a click in {@code containerId} goes with: in the inventory's own, one the server's never is, so its answer is a full Contents. */
+    private static int stateOf(int containerId, int stateId) {
+        return containerId == 0 ? ContainerPackets.ContainerClick.NEVER_CURRENT : stateId;
     }
 
     @Override
@@ -191,6 +245,7 @@ final class NettyPlaySession implements PlaySession {
 
     @Override
     public void closeContainer(int containerId) {
+        openWindow = -1; // the server closes whatever is open, whichever id is sent
         channel.writeAndFlush(new ContainerPackets.CloseContainer(containerId));
     }
 

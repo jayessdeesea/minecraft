@@ -5676,7 +5676,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                     }
                 }, update -> {
                     Kit kit = switch (update) {
-                        case InventoryUpdate.Contents(var slots, var complete) -> Slots.setContents(inventory, slots, enchantmentNames.get());
+                        case InventoryUpdate.Contents(var slots, var complete) -> Slots.setContents(inventory, slots, enchantmentNames.get(), Slots.clicksSent(sessionReady));
                         case InventoryUpdate.Slot(int slot, var item) -> setSlot(inventory, slot, item, enchantmentNames.get());
                         case InventoryUpdate.HeldSlot(int hotbarSlot) -> inventory.selectHotbar(hotbarSlot);
                     };
@@ -5708,28 +5708,8 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                             }
                         });
                     }
-                }, container -> {
-                    SupplyRun run = supplyRun.get();
-                    if (run != null) {
-                        run.onContainer(container);
-                    }
-                    Torchmaker torchmaker = torchmakerRef.get();
-                    if (torchmaker != null) {
-                        torchmaker.onContainer(container);
-                    }
-                    Armourer armourer = armourerRef.get();
-                    if (armourer != null) {
-                        armourer.onContainer(container);
-                    }
-                    Depositor depositor = depositorRef.get();
-                    if (depositor != null) {
-                        depositor.onContainer(container);
-                    }
-                    Fitter chestFitter = storeFitters.get(definition.name());
-                    if (chestFitter != null) {
-                        chestFitter.onContainer(container);
-                    }
-                },
+                }, new ContainerDispatch(supplyRun::get, torchmakerRef::get, armourerRef::get, depositorRef::get,
+                        () -> storeFitters.get(definition.name()), id -> sessionReady.thenAccept(session -> session.closeContainer(id))),
                 // Configuration syncs the registries before any inventory arrives.
                 (registry, entries) -> {
                     if (registry.equals("minecraft:enchantment")) {
@@ -5885,7 +5865,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
         Builder placer = new Builder(name, session, inventory, state.timings(Hands.Routine.PLACING));
         placers.put(name, placer);
         Rations rations = new Rations(name, session, inventory);
-        Pack pack = new Pack(name, session, inventory);
+        Pack pack = new Pack(name, session, inventory, state.timings(Hands.Routine.RATIONS));
         Breacher doorway = new Breacher(name, session, inventory, state.timings(Hands.Routine.DOORWAY));
         // Cutting steps is part of moving, like a pillar step's block: no routine has the hands for it.
         Breacher stepCutter = new Breacher(name, session, inventory, state.timings(SoldierState.ROUTE));
@@ -6358,16 +6338,13 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                 boolean packFree = free && !threatened && !rations.active();
                 if (flattenWorks.holds(name) && !cutsAMine) {
                     // A keep builder sheds before its load trip's mark, so a trip carries what's worth the walk.
-                    long before = pack.thrown();
-                    pack.tick(packFree, KEEP_FULL_AT + 1, StockLevels.throwPast(KEEP_PACK, k -> stockedAt(k, Optional.empty())));
-                    if (pack.thrown() != before) {
-                        thrownAt.put(status.position(), clockwork.millis());
-                    }
+                    pack.tick(packFree, KEEP_FULL_AT + 1, StockLevels.throwPast(KEEP_PACK, k -> stockedAt(k, Optional.empty())), Optional.of(status.position()));
                 } else {
                     pack.tick(packFree, cutsAMine ? Pack.MINER_DIRT_KEPT : Pack.DIRT_KEPT,
                             cutsAMine ? Pack.MINER_COBBLESTONE_KEPT : Pack.COBBLESTONE_KEPT,
                             StockLevels.atMost(ItemClass.RAW_COPPER, k -> stockedAt(k, Optional.empty())));
                 }
+                pack.takeMarked().forEach(lies -> thrownAt.put(lies, clockwork.millis())); // where each was sent from, known thrown
             }));
             Kit eating = status.condition().flatMap(c -> c.kit()).orElse(null);
             boolean hungry = status.condition().filter(c -> c.kit().isPresent()).map(SoldierErrands::wantsFood).orElse(false);
@@ -6404,7 +6381,8 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                     Hunter.radius(food), quarry, world, free && huntWanted,
                     WeaponStats.melee(eating == null ? Optional.empty() : eating.weapon()).ticksToCharge())
                     .ifPresent(session::attack)));
-            turns.put(Hands.Routine.HERDER, chainOfCommand.scoutMissions.turn(name, unitOf(name, definition.squad()), session, inventory, status.position(), world, threatened));
+            turns.put(Hands.Routine.HERDER, chainOfCommand.scoutMissions.turn(name, unitOf(name, definition.squad()), session, inventory,
+                    status.position(), world, threatened, state.timings(Hands.Routine.HERDER)));
             turns.put(Hands.Routine.ARMOURER, turn(armourer::active,
                     free -> armourer.tick(status.position(), world, free ? craftable : Set.of(), threatened, workshop, dutyBook.table(name))));
             turns.put(Hands.Routine.BUILDER, turn(() -> fort != null && fort.allInside() && !builder.done(), free -> {
@@ -6713,7 +6691,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             state.acted(chainOfCommand.journal(), clockwork.millis(), Stream.of(rations, run, armourer, torchmaker, depositor, storeFitter));
             // Stand-to: hands free, the soldier wears the best armour it carries and holds its best
             // weapon - not the seeds or the dirt its last job left in its hand.
-            if (hands.isEmpty() && standTo.merge(name, -1, Integer::sum) <= 0) {
+            if (hands.isEmpty() && session.inventoryClickable() && standTo.merge(name, -1, Integer::sum) <= 0) {
                 standTo.put(name, STAND_TO_TICKS);
                 synchronized (inventory) {
                     Quartermaster.equip(inventory)

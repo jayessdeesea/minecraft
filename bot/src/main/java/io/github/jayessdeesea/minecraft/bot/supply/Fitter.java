@@ -183,8 +183,9 @@ public final class Fitter implements Acts {
         return table.lookAt().or(furnace::lookAt).or(chest::lookAt);
     }
 
-    public void onContainer(ContainerUpdate update) {
-        crafter.onContainer(update);
+    /** Whether its crafter's window the update was. */
+    public boolean onContainer(ContainerUpdate update) {
+        return crafter.onContainer(update);
     }
 
     private static String label(Workstation station) {

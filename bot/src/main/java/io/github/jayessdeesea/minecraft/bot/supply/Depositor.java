@@ -622,10 +622,9 @@ public final class Depositor implements Acts {
         return false;
     }
 
-    public synchronized void onContainer(ContainerUpdate update) {
-        if (script != null) {
-            chest.onContainer(update);
-        }
+    /** Whether its chest's window the update was, while it's under way. */
+    public synchronized boolean onContainer(ContainerUpdate update) {
+        return script != null && chest.onContainer(update);
     }
 
     private void finish() {

@@ -33,15 +33,21 @@ final class Slots {
     }
 
     /**
-     * The inventory's full Contents, every slot as {@link #setSlot} applies one, then counted as answered
+     * The inventory's full Contents, every slot as {@link #setSlot} applies one, then counted as a click's answer
      * ({@link Inventory#contentsAnswered}) - after the last slot is in, so a click that reads the count first and its
-     * outcome after never sees the count without the slots.
+     * outcome after never sees the count without the slots - while the {@code clicksSent} on its connection outnumber the
+     * answers: one no click asked for, at login or a respawn, answers none (bot.script.SlotAnswer).
      */
-    static Kit setContents(Inventory inventory, List<Optional<ItemSlot>> slots, List<String> enchantmentNames) {
+    static Kit setContents(Inventory inventory, List<Optional<ItemSlot>> slots, List<String> enchantmentNames, int clicksSent) {
         for (int slot = 0; slot < slots.size(); slot++) {
             setSlot(inventory, slot, slots.get(slot), enchantmentNames);
         }
-        return inventory.contentsAnswered();
+        return inventory.contentsAnswered(clicksSent);
+    }
+
+    /** The clicks sent on the connection {@code ready}, 0 before it is. */
+    static int clicksSent(java.util.concurrent.CompletableFuture<io.github.jayessdeesea.minecraft.protocol.PlaySession> ready) {
+        return Optional.ofNullable(ready.getNow(null)).map(io.github.jayessdeesea.minecraft.protocol.PlaySession::clicksSent).orElse(0);
     }
 
     /** {@code it} in {@code set} exactly while {@code in}: membership that follows a condition, cycle by cycle. */

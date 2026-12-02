@@ -250,8 +250,14 @@ public final class PlayClientHandler extends SimpleChannelInboundHandler<Packet>
             }
             session.acknowledge(ack.sequence());
         } else if (packet instanceof ContainerPackets.OpenScreen open) {
+            if (session != null) { // the gate first: a routine hearing of the window never clicks the inventory past it
+                session.opened(open.containerId());
+            }
             listeners.onContainer().accept(new ContainerUpdate.Opened(open.containerId(), open.menuType()));
         } else if (packet instanceof ContainerPackets.ContainerClosed closed) {
+            if (session != null) {
+                session.closed(closed.containerId());
+            }
             listeners.onContainer().accept(new ContainerUpdate.Closed(closed.containerId()));
         } else if (packet instanceof PlayerChatPacket chat) {
             listeners.onChat().accept(new ChatMessage(chat.sender(), chat.message()));

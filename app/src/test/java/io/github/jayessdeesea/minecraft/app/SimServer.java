@@ -294,6 +294,11 @@ final class SimServer {
         return total;
     }
 
+    /** How many swaps with the hotbar the server has handled for {@code name}: a re-sent swap shows as one more. */
+    long swaps(String name) {
+        return log.stream().filter(l -> l.startsWith(name + " swapped slot ")).count();
+    }
+
     /** The item in {@code name}'s window slot {@code slot} - 5 to 8 its armour, head first - or -1 with none. */
     int itemAt(String name, int slot) { return players.get(name).slots[slot] == null ? -1 : players.get(name).slots[slot][0]; }
 
@@ -423,29 +428,12 @@ final class SimServer {
         }
 
         private void give(int item) {
-            for (int pass = 0; pass < 2; pass++) {
-                for (int slot : order()) {
-                    int[] s = slots[slot];
-                    if (pass == 0 && s != null && s[0] == item && s[1] < maxStack(item) || pass == 1 && s == null) {
-                        slots[slot] = s == null ? new int[]{item, 1} : new int[]{item, s[1] + 1};
-                        sendSlot(slot);
-                        return;
-                    }
-                }
+            int slot = SimItems.pickUp(slots, item);
+            if (slot >= 0) {
+                sendSlot(slot);
+            } else {
+                log.add(name + "'s inventory is full: " + item + " left on the ground");
             }
-            log.add(name + "'s inventory is full: " + item + " left on the ground");
-        }
-
-        /** Where a picked-up item goes: the hotbar first, then the main inventory. */
-        private int[] order() {
-            int[] order = new int[36];
-            for (int i = 0; i < 9; i++) {
-                order[i] = 36 + i;
-            }
-            for (int i = 0; i < 27; i++) {
-                order[9 + i] = 9 + i;
-            }
-            return order;
         }
 
         @Override
@@ -481,7 +469,10 @@ final class SimServer {
 
         @Override
         public void respawn() {
+            clicks.closed(); // the new player starts on its own inventory, as the live session's does
             stream.act(() -> {
+                open = null;
+                openId = -1;
                 // Kit dropped where it died - not modelled as items on the ground: it's gone.
                 Arrays.fill(slots, null);
                 health = 20;
@@ -564,6 +555,19 @@ final class SimServer {
             watched.unwatch(x, y, z);
         }
 
+        /** Its inventory's clicks sent, and the window it has heard opened, as the live session keeps them. */
+        private final SimClicks clicks = new SimClicks();
+
+        @Override
+        public int clicksSent() {
+            return clicks.sent();
+        }
+
+        @Override
+        public boolean inventoryClickable() {
+            return clicks.clickable();
+        }
+
         @Override
         public int useBlock(int x, int y, int z) {
             int state = block(x, y, z);
@@ -587,6 +591,7 @@ final class SimServer {
                 // A chest the world was made with holds nothing till something's put in: as the server's.
                 chests.computeIfAbsent(open, k -> new int[CHEST_SLOTS][]);
                 openId = nextId++;
+                clicks.opened(openId);
                 listeners.onContainer().accept(new ContainerUpdate.Opened(openId, GENERIC_9X3_MENU));
                 sync();
                 return;
@@ -599,6 +604,7 @@ final class SimServer {
                 open = key(x, y, z);
                 openId = nextId++;
                 tableGrid = new int[10][];
+                clicks.opened(openId);
                 listeners.onContainer().accept(new ContainerUpdate.Opened(openId, state == FURNACE ? FURNACE_MENU : CRAFTING_MENU));
                 sync();
                 return;
@@ -649,28 +655,6 @@ final class SimServer {
 
         private int indexFor(int window, int slot) {
             return window == 0 || slot < containerSize() ? slot : slot - containerSize() + 9;
-        }
-
-        /** Into the inventory: onto a stack of the same item with room, then into the first empty slot. */
-        private void store(int[] item) {
-            int left = item[1];
-            for (int slot = 9; slot < 45 && left > 0; slot++) {
-                if (slots[slot] != null && slots[slot][0] == item[0] && slots[slot][1] < maxStack(item[0])) {
-                    int fits = Math.min(left, maxStack(item[0]) - slots[slot][1]);
-                    slots[slot] = new int[]{item[0], slots[slot][1] + fits};
-                    left -= fits;
-                }
-            }
-            for (int slot = 9; slot < 45 && left > 0; slot++) {
-                if (slots[slot] == null) {
-                    int fits = Math.min(left, maxStack(item[0]));
-                    slots[slot] = new int[]{item[0], fits};
-                    left -= fits;
-                }
-            }
-            if (left > 0) {
-                throw new AssertionError(name + "'s inventory is full");
-            }
         }
 
         /** The inventory to the soldier: its own window, or through the open container's. */
@@ -781,9 +765,22 @@ final class SimServer {
         }
         @Override public void swingArm() { } // the charge started over: the simulation keeps no charge
 
+        /**
+         * A click at {@code slot} of {@code window}: gated and counted as the live session does it, then handled as the
+         * server does - one in the inventory's own window dropped unanswered while another is open.
+         */
+        private void clicked(int window, int slot, Runnable handled) {
+            clicks.clicked(window, slot);
+            stream.act(SimAnswers.Kind.SLOT, () -> {
+                if (window != 0 || open == null) {
+                    handled.run();
+                }
+            });
+        }
+
         @Override
         public void quickMove(int window, int stateId, int slot) {
-            stream.act(SimAnswers.Kind.SLOT, () -> quickMoveNow(window, slot));
+            clicked(window, slot, () -> quickMoveNow(window, slot));
         }
 
         private void quickMoveNow(int window, int slot) {
@@ -794,7 +791,7 @@ final class SimServer {
                 int[][] chest = chests.get(open);
                 if (slot < CHEST_SLOTS) {
                     if (chest[slot] != null) {
-                        store(chest[slot]);
+                        SimItems.store(slots, name, chest[slot]);
                         chest[slot] = null;
                     }
                 } else {
@@ -812,7 +809,7 @@ final class SimServer {
             if (window != 0 && furnaceOpen()) {
                 int[][] f = furnaces.get(open);
                 if (slot < 3 && f[slot] != null) {
-                    store(f[slot]);
+                    SimItems.store(slots, name, f[slot]);
                     f[slot] = null;
                 } else if (slot >= 3) {
                     throw new UnsupportedOperationException("simulated: shift-click into a furnace");
@@ -828,7 +825,7 @@ final class SimServer {
                             take(grid, cell);
                         }
                     }
-                    store(new int[]{r.item().map(SimItems::itemNamed).orElseGet(() -> itemOf(r.makes())), r.yield()});
+                    SimItems.store(slots, name, new int[]{r.item().map(SimItems::itemNamed).orElseGet(() -> itemOf(r.makes())), r.yield()});
                     log.add(name + " crafted " + r.name() + (window == 0 ? "" : " at " + open)); // at a table: its cell, by key
                 }
             } else if (window == 0 && slot >= 5 && slot <= 8 || window == 0 && slot == 45) {
@@ -852,7 +849,7 @@ final class SimServer {
 
         @Override
         public void click(int window, int stateId, int slot, boolean right) {
-            stream.act(SimAnswers.Kind.SLOT, () -> clickNow(window, slot, right));
+            clicked(window, slot, () -> clickNow(window, slot, right));
         }
 
         private void clickNow(int window, int slot, boolean right) {
@@ -882,7 +879,7 @@ final class SimServer {
 
         @Override
         public void swapWithHotbar(int containerId, int stateId, int slot, int hotbarSlot) {
-            stream.act(SimAnswers.Kind.SLOT, () -> swapWithHotbarNow(containerId, slot, hotbarSlot));
+            clicked(containerId, slot, () -> swapWithHotbarNow(containerId, slot, hotbarSlot));
         }
 
         private void swapWithHotbarNow(int containerId, int slot, int hotbarSlot) {
@@ -894,11 +891,12 @@ final class SimServer {
             slots[slot] = slots[other];
             slots[other] = a;
             sync();
+            log.add(name + " swapped slot " + slot + " with hotbar " + hotbarSlot);
         }
 
         @Override
         public void throwOne(int containerId, int stateId, int slot) {
-            stream.act(SimAnswers.Kind.SLOT, () -> throwOneNow(containerId, slot));
+            clicked(containerId, slot, () -> throwOneNow(containerId, slot));
         }
 
         private void throwOneNow(int containerId, int slot) {
@@ -920,7 +918,7 @@ final class SimServer {
 
         @Override
         public void throwStack(int containerId, int stateId, int slot) {
-            stream.act(SimAnswers.Kind.SLOT, () -> throwStackNow(containerId, slot));
+            clicked(containerId, slot, () -> throwStackNow(containerId, slot));
         }
 
         private void throwStackNow(int containerId, int slot) {
@@ -948,26 +946,32 @@ final class SimServer {
 
         @Override
         public void closeContainer(int window) {
+            clicks.closed();
             stream.act(() -> {
                 int[][] grid = window == 0 ? grid2 : window == openId && !furnaceOpen() ? tableGrid : null;
                 if (grid != null) {
                     for (int cell = 1; cell < grid.length; cell++) {
                         if (grid[cell] != null) {
-                            store(grid[cell]);
+                            SimItems.store(slots, name, grid[cell]);
                             grid[cell] = null;
                         }
                     }
                 }
                 if (cursor != null) {
-                    store(cursor);
+                    SimItems.store(slots, name, cursor);
                     cursor = null;
                 }
-                if (window != 0 && window == openId) {
+                if (open != null) { // whichever id is sent, as the server closes what is open
+                    int closed = openId;
                     open = null;
                     openId = -1;
-                    listeners.onContainer().accept(new ContainerUpdate.Closed(window));
+                    listeners.onContainer().accept(new ContainerUpdate.Closed(closed));
                 }
-                sync();
+                // As the server: what the grid and cursor gave back comes as slot updates, never a full Contents - that is
+                // a click's answer.
+                for (int slot = 0; slot < slots.length; slot++) {
+                    sendSlot(slot);
+                }
             });
         }
 

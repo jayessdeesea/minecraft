@@ -1,12 +1,18 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.script.SlotWait;
+import io.github.jayessdeesea.minecraft.bot.script.Timed;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry.ItemClass;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 import org.apache.logging.log4j.LogManager;
+import io.github.jayessdeesea.minecraft.command.Position;
 import org.apache.logging.log4j.Logger;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -27,13 +33,22 @@ public final class Pack {
      * throw restarting the errand the soldier was on.
      */
     static final int THROW_FROM = SEEDS_KEPT + 64;
-    /** Ticks to wait after a throw for the server's resent inventory, so a stack isn't thrown twice. */
-    static final int SETTLE_TICKS = 20;
 
     private final String name;
     private final PlaySession session;
     private final Inventory inventory;
-    private int settle;
+    /** Its timed acts: each click's answer, the routine's that keeps the pack. */
+    private final Timings.Kept timings;
+    /**
+     * Its swap, merge or throw in flight, done when its own answer shows it: one at a time, since every click goes with
+     * stateId -1, which the server's never is, so the server answers each with the whole inventory - a second sent on the
+     * stale one would throw a stack twice or swap one back.
+     */
+    private final SlotWait<Inventory.Snapshot> clicks;
+    /** The item of the throw in flight, or -1: a refused one's isn't taken for picked back up. */
+    private int throwing = -1;
+    /** Where throws were sent from since the caller last took them. */
+    private final List<Position> marked = new ArrayList<>();
     private long ticks;
     /** How many of each item it had left after throwing some away, by item id - to see one picked back up. */
     private final java.util.Map<Integer, Integer> leftAfter = new java.util.HashMap<>();
@@ -46,19 +61,32 @@ public final class Pack {
      */
     static final long THROWN_FOR = 6000;
 
-    public Pack(String name, PlaySession session, Inventory inventory) {
+    public Pack(String name, PlaySession session, Inventory inventory, Timings.Kept timings) {
         this.name = name;
         this.session = session;
         this.inventory = inventory;
+        this.timings = timings;
+        this.clicks = new SlotWait<>(name);
     }
 
     /** Each tick: with its hands {@code free}, throws away a stack of seeds it doesn't need. */
     /** Stacks thrown away so far: a caller marks the ground they lie on, so nobody fetches them back. */
     private long thrown;
 
-    /** How many stacks it has thrown away. */
+    /** How many stacks it has thrown away: each once the server's inventory showed it gone. */
     public synchronized long thrown() {
         return thrown;
+    }
+
+    /**
+     * Where the stacks thrown since the last take lie - where each was sent from, by the caller of
+     * {@link #tick(boolean, int, java.util.Map, Optional)} - for nobody to fetch them back: marked as each is sent, whatever
+     * its answer, since it may lie there from then.
+     */
+    public synchronized List<Position> takeMarked() {
+        List<Position> taken = List.copyOf(marked);
+        marked.clear();
+        return taken;
     }
 
     public synchronized void tick(boolean free) {
@@ -97,7 +125,19 @@ public final class Pack {
      * something better comes along, and optimize the travel away).
      */
     public synchronized void tick(boolean free, int fullAt, java.util.Map<ItemClass, Integer> kept) {
+        tick(free, fullAt, kept, Optional.empty());
+    }
+
+    /** As {@link #tick(boolean, int, java.util.Map)}, a stack thrown this tick marked {@code markAt} ({@link #takeMarked}). */
+    public synchronized void tick(boolean free, int fullAt, java.util.Map<ItemClass, Integer> kept, Optional<Position> markAt) {
         ticks++;
+        Optional<SlotWait.Ended> ended = clicks.tick(inventory::replaced, inventory::answer, inventory::realign, timings);
+        ended.filter(e -> e.act().act().equals("throw")).ifPresent(e -> thrown(e.outcome()));
+        // The inventory is the server's of before the click till it answers; the next act is the next tick's, on the
+        // inventory the answer left whole.
+        if (clicks.inFlight().isPresent() || ended.isPresent()) {
+            return;
+        }
         leftAfter.entrySet().removeIf(e -> {
             if (countOf(e.getKey()) > e.getValue()) {
                 pickedBack.put(e.getKey(), ticks);
@@ -105,19 +145,19 @@ public final class Pack {
             }
             return false;
         });
-        if (settle > 0) {
-            settle--;
-            return;
-        }
-        if (!free) {
+        if (clicks.busy(session::inventoryClickable) || !free) {
             return;
         }
         // The hotbar as a player keeps it (Hotbar): the sword, the pickaxe, food, torches in their
         // places, nothing there that isn't switched to in a hurry. A swap at a time.
         Optional<Hotbar.Swap> swap = Hotbar.next(inventory);
         if (swap.isPresent()) {
-            session.swapWithHotbar(0, 0, swap.get().slot(), swap.get().hotbar()); // stale state: the server resends the inventory
-            settle = SETTLE_TICKS;
+            int slot = swap.get().slot(), into = Inventory.HOTBAR_FIRST + swap.get().hotbar();
+            int moved = inventory.itemAt(slot), out = inventory.itemAt(into);
+            session.swapWithHotbar(0, 0, slot, swap.get().hotbar()); // stale state: the server resends the inventory
+            // Done when what was in the slot is in the hotbar's - or, moved out to an empty slot, what was there is in it:
+            // by item, not count, which a routine using the stack since changes.
+            clicks.sent("swap", session.clicksSent(), answer -> moved >= 0 ? answer.itemAt(into) == moved : answer.itemAt(slot) == out);
             return;
         }
         // Part-stacks of one item merged into one: two slots for a few blocks each is a slot wasted
@@ -125,14 +165,18 @@ public final class Pack {
         Optional<int[]> merge = mergeable(inventory, (a, b) -> ticks - mergeTried.getOrDefault(inventory.itemAt(a), Long.MIN_VALUE / 2) < THROWN_FOR);
         if (merge.isPresent()) {
             int from = merge.get()[0], onto = merge.get()[1];
-            LOG.info("{} puts its {} of item {} onto the {} in slot {}", name, inventory.countAt(from), inventory.itemAt(from),
-                    inventory.countAt(onto), onto);
-            mergeTried.put(inventory.itemAt(from), ticks);
-            // Picked up, put onto the other - the stack takes what it can - and what's left put back.
+            int item = inventory.itemAt(from), fromCount = inventory.countAt(from), ontoCount = inventory.countAt(onto);
+            int total = fromCount + ontoCount;
+            // Picked up, put onto the other - the stack takes what it can - and what's left put back. Said and barred once
+            // its first click went: one the session refused tried nothing.
             session.click(0, 0, from, false); // stale state: the server resends the inventory
+            mergeTried.put(item, ticks);
+            LOG.info("{} puts its {} of item {} onto the {} in slot {}", name, fromCount, item, ontoCount, onto);
             session.click(0, 0, onto, false);
             session.click(0, 0, from, false);
-            settle = SETTLE_TICKS;
+            // Done, at the third click's answer, unless both are part-stacks of it still: by what's in them, not their counts,
+            // which a block placed meanwhile changes.
+            clicks.sent("merge", session.clicksSent(), answer -> !(partStack(answer, from, item) && partStack(answer, onto, item)));
             return;
         }
         // A pack near full sheds what no routine uses - rotten flesh, bones, gravel - before seeds.
@@ -140,12 +184,8 @@ public final class Pack {
                 ? unused(inventory, item -> ticks - pickedBack.getOrDefault(item, Long.MIN_VALUE / 2) < THROWN_FOR) : Optional.empty();
         if (junk.isPresent()) {
             int slot = junk.get();
-            LOG.info("{} throws away {} of item {}, which nothing it does uses - its pack is nearly full", name,
-                    inventory.countAt(slot), inventory.itemAt(slot));
-            leftAfter.put(inventory.itemAt(slot), countOf(inventory.itemAt(slot)) - inventory.countAt(slot));
-            session.throwStack(0, 0, slot); // stale state: the server resends the inventory
-            thrown++;
-            settle = SETTLE_TICKS;
+            throwAway(slot, markAt, String.format(java.util.Locale.ROOT, "throws away %d of item %d, which nothing it does uses - its pack is nearly full",
+                    inventory.countAt(slot), inventory.itemAt(slot)));
             return;
         }
         // Then the bulk it carries beyond what its work wants, worth least first: dirt, then seeds,
@@ -165,12 +205,8 @@ public final class Pack {
             bulk = bulk.filter(slot -> ticks - pickedBack.getOrDefault(inventory.itemAt(slot), Long.MIN_VALUE / 2) >= THROWN_FOR);
             if (bulk.isPresent()) {
                 int slot = bulk.get();
-                LOG.info("{} throws away {} of item {} - its pack is full, and it's worth least of what it carries", name,
-                        inventory.countAt(slot), inventory.itemAt(slot));
-                leftAfter.put(inventory.itemAt(slot), countOf(inventory.itemAt(slot)) - inventory.countAt(slot));
-                session.throwStack(0, 0, slot); // stale state: the server resends the inventory
-            thrown++;
-                settle = SETTLE_TICKS;
+                throwAway(slot, markAt, String.format(java.util.Locale.ROOT, "throws away %d of item %d - its pack is full, and it's worth least of what it carries",
+                        inventory.countAt(slot), inventory.itemAt(slot)));
                 return;
             }
         }
@@ -181,13 +217,43 @@ public final class Pack {
         // 3 to 6 s, 22 times, each throw picked back up where it fell.
         surplusSeeds(inventory).filter(slot -> ticks - pickedBack.getOrDefault(inventory.itemAt(slot), Long.MIN_VALUE / 2) >= THROWN_FOR)
                 .ifPresent(slot -> {
-            LOG.info("{} throws away {} seeds, keeping {} - its pack is for what's worth more", name, inventory.countAt(slot),
-                    inventory.count(ItemClass.SEEDS) - inventory.countAt(slot));
-            leftAfter.put(inventory.itemAt(slot), countOf(inventory.itemAt(slot)) - inventory.countAt(slot));
-            session.throwStack(0, 0, slot); // stale state: the server resends the inventory
-            thrown++;
-            settle = SETTLE_TICKS;
+            throwAway(slot, markAt, String.format(java.util.Locale.ROOT, "throws away %d seeds, keeping %d - its pack is for what's worth more",
+                    inventory.countAt(slot), inventory.count(ItemClass.SEEDS) - inventory.countAt(slot)));
         });
+    }
+
+    /**
+     * The stack in {@code slot} thrown away, sent from {@code markAt}: done, at its answer, when the slot no longer holds
+     * it; counted in {@link #thrown} then. {@code said} is its line, written once the click went.
+     */
+    private void throwAway(int slot, Optional<Position> markAt, String said) {
+        int item = inventory.itemAt(slot), count = inventory.countAt(slot), left = countOf(item) - count;
+        session.throwStack(0, 0, slot); // stale state: the server resends the inventory
+        LOG.info("{} {}", name, said); // once the click went: one the session refused threw nothing
+        leftAfter.put(item, left); // after the click went: one the session refused bars nothing
+        clicks.sent("throw", session.clicksSent(), answer -> answer.itemAt(slot) != item);
+        throwing = item;
+        markAt.ifPresent(marked::add);
+    }
+
+    /**
+     * The throw in flight ended {@code outcome}: confirmed, it is counted; refused, it lies nowhere - not counted, and its
+     * stack not taken for one picked back up; unanswered, whether it lies there is unknown - not counted, its ground left
+     * marked.
+     */
+    private void thrown(Timed.Outcome outcome) {
+        switch (outcome) {
+            case CONFIRMED -> thrown++;
+            case REFUSED -> leftAfter.remove(throwing);
+            case UNANSWERED -> LOG.warn("{}'s throw went unanswered: whether its stack lies on the ground is unknown - not counted, its ground marked",
+                    name);
+        }
+        throwing = -1;
+    }
+
+    /** Whether {@code slot} holds less than a stack of {@code item} in {@code answer}. */
+    private static boolean partStack(Inventory.Snapshot answer, int slot, int item) {
+        return answer.itemAt(slot) == item && answer.countAt(slot) < STACK;
     }
 
     /** How many of item {@code item} it carries, every stack. */

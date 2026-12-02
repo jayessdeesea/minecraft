@@ -17,7 +17,6 @@ routines are written in it. These are not:
 |---|---|---|---|
 | A route's block placed (pillar, bridge, step) | `ChunkCache.standIn`, `RouteSteps.tick`, `Mover`, `Footing.place`/`placeClearing` | the send: the cache shows the block before the server does, a timer (`STAND_IN_MILLIS`) rolls it back | the block update |
 | Harvest, sow, torch broken in passing | `InPassing`, `Builder` ~228, `RouteSteps.tick` | the send; `harvested`/`sown` count sends | the block update; counters count confirmed changes |
-| Hotbar swap, merge, throw | `Pack.SETTLE_TICKS`, `ScoutMissions.swapWait` | 20 or 40 ticks, nothing read | the slot update |
 | Equip at stand-to | `SoldierRunner` ~6779, `Armourer` ~448 | re-derived every 40 ticks | the equipment update |
 
 **A dig is the one wait the protocol imposes.** The server never says a block is ready to break: the client holds the
@@ -58,23 +57,24 @@ covering its sequence, and both arrive on the client's one I/O thread in order: 
 hold what was wanted, is refused at once** - it fails no act that landed. That order is one connection's: every
 connection writes the one shared world model, the last writer winning, so a squadmate's connection a tick behind can
 write an older state for the cell after this one's update and ack. The answer reads the cell as its own connection was
-sent it (`PlaySession.watch`/`seen`, kept by `protocol.WatchedCells`), and the shared model only when it was sent none. An ack with no update at all (out of range,
-build limit) is a real refusal. Every container click we send carries stateId 0, so the server answers it with a full
-Set Container Content (rarely, on a matching id, slot updates instead); a click for the wrong container gets no answer.
+sent it (`PlaySession.watch`/`seen`, kept by `protocol.WatchedCells`), and the shared model only when it was sent none.
+An ack with no update at all (out of range, build limit) is a real refusal. Every click in the inventory's window we
+send carries stateId -1, which the server's never is, so the server answers it with a full Set Container Content; a
+click for a container it doesn't hold open, or with a slot it rejects, gets no answer.
 
 ### State: each pending act hangs off the work that sent it
 | Value / state | Home | Owner |
 |---|---|---|
 | `Overrun(act, expectedTicks, ticks)`, `FACTOR = 1.25`, `of(...)`, `line(owner)` | `command.Overrun`, pure | constant |
 | Highest sequence acked: `PlaySession.acknowledged()`; block acts return their `int` sequence | `NettyPlaySession` (volatile, written by I/O; the tick reads the ack before the cache) | the connection; a reconnect starts at 0 |
-| `BlockAct(act, cell, seq, sentTick, wanted)`, `SlotAct(act, contentsAtSend, sentTick)` | `bot.script` | the work that sent it |
-| Full-Contents answers counted: `Inventory.replaced()` | `Inventory.replaceAll` | the connection's inventory |
+| `BlockAct(act, cell, seq, sentTick, wanted)`, `SlotAct(act, answerAt, sentTick)` | `bot.script` | the work that sent it |
+| Window-0 clicks sent: `PlaySession.clicksSent()`, gated by `inventoryClickable()`; their Contents answers counted, the last 512 kept: `Inventory.replaced()`, `answer(n)`, `realign(n)` | `NettyPlaySession`; `Inventory` | the connection; its inventory |
 | `Timed(routine, step, act, expectedTicks, ticks, Outcome{CONFIRMED,REFUSED,UNANSWERED})`, `Timings.Kept` | `bot.script`, the shape of `Acts.Kept` | one per routine per soldier |
 | `Answer { BLOCK(3,40), SLOT(3,40), WINDOW(3,40), PICKUP(25,100) }`: expected and deadline ticks | `bot.script.Answer` | constant |
 
 Pending acts: `Mover.inFlight` (route block), `InPassing.pending: Map<BlockPos, BlockAct>` per Farmer (replaces
-`sownAt`), `Builder.clearing`, `Pack.inFlight` (replaces `settle`), the scout's `swap` (replaces `swapWait`),
-`SoldierState.StandTo` (off the runner's fields), `Armourer.equipping`, `Hunter.pickup` (built, G4). Nothing survives a reconnect: an act's sequence is never acked on a
+`sownAt`), `Builder.clearing`, `Pack.clicks` (a `SlotWait`, replaces `settle`), the scout's `swap` (a `SlotWait`, replaces
+`swapWait`), `SoldierState.StandTo` (off the runner's fields), `Armourer.equipping`, `Hunter.pickup` (built, G4). Nothing survives a reconnect: an act's sequence is never acked on a
 new session, so it fails loud at its deadline. The hunter's pickup is the exception: it goes, untimed, with its
 connection's `Hunter`, as an interrupted act does.
 
@@ -95,8 +95,20 @@ connection's `Hunter`, as an interrupted act does.
 Two in flight: each decided by its own sequence. `wanted`: route step solid; sow wheat above; harvest not ripe wheat;
 dig target gone; torch clear not a torch.
 
-`SlotAnswer.of(contentsAtSend, contentsNow, outcomeHolds)`: holds - Confirmed; not holding and a new Contents since -
-Refused("the server's inventory came back without it"); neither - Waiting.
+`SlotAnswer.of(answerAt, counted, snapshot, holds)`, `answerAt` the clicks sent once the act's last click went and
+`snapshot` the inventory as its own answer left it: `counted < answerAt` - Waiting; its snapshot holding - Confirmed, not
+holding - Refused("the server's inventory came back without it"), whatever the inventory is by the time it's read;
+its snapshot gone - Unanswered, as at the deadline, and the count re-aligned to `answerAt`. Window-0 clicks go with
+stateId -1, so each is answered by a Contents unless the server drops it (container id, `stillValid`, an invalid slot):
+the session refuses an invalid slot and a click while a window it knows of is open; an open nobody claims is closed.
+Residuals, pinned by rows: a Contents no click is owed arriving while a click awaits its answer is taken for it; a
+dropped click's Contents arriving late, after the re-align, with the next act in flight, refuses that act. Accepted,
+not built for: a click the server drops in the round trip before an open it sent reaches the client - the gate still
+open when it went - leaves the count one behind till one act goes falsely unanswered and re-aligns it: one false
+unanswered act, and its hold-off, a drop; and a window opened between the check and a merge's second or third click
+makes that click throw with the first already counted - the same drift, the same bound. The last 512 answers are kept,
+more than any routine's clicks in a tick (a crafter's 2x2 grid, under 270; a handover, 64); a respawn clears the gate,
+as the new player starts on its own inventory; a crafter claims only the window it is opening.
 
 `PickupAnswer.of(before, now, quarryRemoved, dropsNear)`: count up - Confirmed; quarry not removed - Waiting; removed
 with drops near - Waiting (walk to them); removed, none near - Confirmed("none dropped, or another took it").
@@ -130,12 +142,13 @@ answer within the Expect's deadline counted from the act. A routine's `Timings.K
 `SoldierState.timings(routine)`, which the tick drains; a `Script` made without one is refused at its making if a step
 states an expected time (or fails as it acts, for a step that says its expectation only then). Threaded: the runner's
 `Handover`, the `Hunter` (G4), and every routine that builds a `Digger`, `Breacher`, `Mason` or `Builder` (G7) - the
-runner's `stepCutter` under `SoldierState.ROUTE`, no routine holding the hands for it. Still to thread, each in its
-gap's commit: `Pack`, and the `Armourer`'s equip acts (no script yet).
+runner's `stepCutter` under `SoldierState.ROUTE`, no routine holding the hands for it, and `Pack` and the scout's swap
+(G3, `SlotWait`, under `RATIONS` and `HERDER`). Still to thread, in its gap's commit: the `Armourer`'s equip acts (no
+script yet).
 Shared pieces 3-5 are built: the ack decoded, `acknowledged()`, `int` sequences; `SimServer` acks after the update, in
 one in-order stream of acts per player that a scenario can hold `Late(n)` or `Never` by kind (`SimAnswers`); the pure
 `BlockAnswer`/`SlotAnswer`/`PickupAnswer`/`Answer`. A `useBlock`'s kind (window or block) is judged as it is sent, so
-a late sim sets one kind at a time. `Inventory.replaced()` counts the inventory's own full Contents (window 0,
+a late sim sets one kind at a time. `Inventory.replaced()` counts the inventory's own full Contents that answer its clicks (window 0,
 `Slots.setContents`); a window's Contents (`ChestWindow`, `Crafter`, through `setWindowSlot`) is not counted, left
 for the gap that needs it. Then a commit a gap, its sims
 first - late (passes slower, overruns said) and never (fails at the deadline, a known failure until the fix flips it).
@@ -173,8 +186,19 @@ before G4); a dead animal, still tracked for its ~20-tick death animation, can b
 hand, which re-takes the strike count, and an item's removal handled before its slot update reads none near with the
 old count - each then confirms with the note "none dropped" on a real kill (the note and its ticks wrong, the answer
 right).
-Still to build: G2 in-passing harvest/sow/torch counted on confirmation; G1 the route (the risky one); G3 `Pack` and the
-scout's swap; G6 stand-to and the Armourer.
+G3 is built: `Pack` and the scout's swap keep their one click in flight in a `bot.script.SlotWait` (the pack's under
+`RATIONS`, the scout's under `HERDER`), not on `Script` - a routine with no script; G6's `SlotAct`s can take the same.
+A merge's three clicks are one act, decided at the third's answer: confirmed unless both stacks are part-stacks still.
+A swap is judged by item, a throw by the slot no longer holding its item. A refused or unanswered act holds the
+routine's clicks off 40 ticks, doubling in a row to five minutes; the same act may be sent again after that wait. A
+keep builder's throw marks its ground (`thrownAt`) where it was sent from, as it is sent; a refused throw isn't taken
+for picked back up.
+Open from G3's gate: a step it blocks is failed under another name - Mason's as "no cobblestone carried" (its cell
+passed over), a route step counted toward the cell's refusals and its torch still dug; `Footing.hold` and Builder's own
+swap aren't gated, so with a window open they throw and the step or the build fails. Each should wait for the window
+instead.
+Still to build: G2 in-passing harvest/sow/torch counted on confirmation; G1 the route (the risky one); G6 stand-to and
+the Armourer.
 
 ### Operator decisions (operator, 2026-12-01)
 1. A pillar block not yet confirmed when the soldier must land on it is predicted in the soldier's own collision only,
@@ -192,3 +216,10 @@ scout's swap; G6 stand-to and the Armourer.
 6. A route placement refused or unanswered counts as a refusal in `refusedStep` and forces a replan (not a CANTCO).
 7. Out of scope: `Digger`'s `MAYBE_DROP_TICKS` pickup wait, Handover's `PICKUP_DELAY_TICKS` (a game rule),
    `PlacementAudit.SENT_MILLIS` (naming, not confirmation).
+
+### Operator decisions for G3 (designer, 2026-12-02) - pending (stream built on the recommendations)
+1. A throw's ground is marked when it is sent, whatever the answer.
+2. A click in the inventory's window while another window is open throws in the session; `Footing` checks first and
+   places nothing (an empty answer).
+3. The gate is only a window the session knows is open.
+4. An act that goes unanswered re-aligns the count to its `answerAt`.

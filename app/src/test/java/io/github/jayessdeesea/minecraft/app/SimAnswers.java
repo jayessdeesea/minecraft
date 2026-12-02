@@ -20,7 +20,7 @@ final class SimAnswers {
 
     enum Kind { BLOCK, SLOT, WINDOW }
 
-    sealed interface When permits AtOnce, Late, Never {
+    sealed interface When permits AtOnce, Late, Never, DropOne {
     }
 
     record AtOnce() implements When {
@@ -37,6 +37,10 @@ final class SimAnswers {
     }
 
     record Never() implements When {
+    }
+
+    /** The next act of the kind dropped unanswered - a slot the server rejects, a window it thinks open - the rest at once. */
+    record DropOne() implements When {
     }
 
     static final When AT_ONCE = new AtOnce(), NEVER = new Never();
@@ -80,7 +84,12 @@ final class SimAnswers {
 
         /** An act of {@code kind} with no sequence - a container click. */
         void act(Kind kind, Runnable act) {
-            send(when.getOrDefault(kind, AT_ONCE), act);
+            When answer = when.getOrDefault(kind, AT_ONCE);
+            if (answer instanceof DropOne) {
+                when.put(kind, AT_ONCE); // this one dropped, unanswered: the stream goes on
+                return;
+            }
+            send(answer, act);
         }
 
         /** A block act: sent under the next sequence, which is returned, and acknowledged once it is handled. */
@@ -98,6 +107,7 @@ final class SimAnswers {
                 case AtOnce a -> tick;
                 case Late late -> tick + late.ticks();
                 case Never n -> Long.MAX_VALUE;
+                case DropOne d -> throw new IllegalStateException("a dropped act is never sent on");
             };
             if (held.isEmpty() && due == tick) {
                 act.run();

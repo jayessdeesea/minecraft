@@ -78,8 +78,14 @@ public final class Footing {
         return placed(cell, item, support).isPresent();
     }
 
-    /** As {@link #place(BlockPos, ItemClass, BlockFace)}: the placement's sequence, for its answer, or empty with none to place. */
+    /**
+     * As {@link #place(BlockPos, ItemClass, BlockFace)}: the placement's sequence, for its answer, or empty with none to
+     * place - or none it may: a block that needs a swap into the hotbar while another window is open isn't placed.
+     */
     public synchronized OptionalInt placed(BlockPos cell, ItemClass item, BlockFace support) {
+        if (swapBlocked(item)) {
+            return OptionalInt.empty();
+        }
         idleTicks = 0;
         inHand = item;
         int held = Inventory.HOTBAR_FIRST + inventory.heldHotbarSlot();
@@ -112,15 +118,27 @@ public final class Footing {
 
     /**
      * As {@link #placeClearing}: the placement's sequence, which covers the dig before it - the server takes both in the
-     * order sent - or empty with none to place.
+     * order sent - or empty with none to place, or none it may (a swap with another window open: not even the dig goes).
      */
     public synchronized OptionalInt placedClearing(BlockPos cell, ItemClass item, BlockFace support) {
-        if (inventory.slotOf(item) < 0) {
+        if (inventory.slotOf(item) < 0 || swapBlocked(item)) {
             return OptionalInt.empty();
         }
         session.startDigging(cell.x(), cell.y(), cell.z());
         session.finishDigging(cell.x(), cell.y(), cell.z());
         return placed(cell, item, support);
+    }
+
+    /**
+     * Whether placing {@code item} needs a swap into the hotbar the inventory's window won't take now - a window is open,
+     * and the server would drop it unanswered.
+     */
+    private boolean swapBlocked(ItemClass item) {
+        if (session.inventoryClickable() || ItemClassRegistry.classOf(inventory.itemAt(Inventory.HOTBAR_FIRST + inventory.heldHotbarSlot())).equals(Optional.of(item))) {
+            return false;
+        }
+        int slot = inventory.slotOf(item);
+        return slot >= 0 && slot != Inventory.HOTBAR_FIRST + spareHotbarSlot();
     }
 
     /**

@@ -95,6 +95,20 @@ class PlayClientHandlerTest {
         assertEquals(7, session.acknowledged());
     }
 
+    /** A window the server opens gates the inventory's clicks, before any listener hears of it; its closing lifts the gate. */
+    @Test
+    void aWindowOpenedGatesTheInventorysClicksTillItCloses() {
+        CompletableFuture<PlaySession> result = new CompletableFuture<>();
+        EmbeddedChannel channel = newChannel(new AtomicReference<>(), result);
+        channel.writeInbound(PLAY_LOGIN);
+        PlaySession session = result.getNow(null);
+
+        channel.writeInbound(new io.github.jayessdeesea.minecraft.protocol.packet.ContainerPackets.OpenScreen(3, 2));
+        assertEquals(false, session.inventoryClickable());
+        channel.writeInbound(new io.github.jayessdeesea.minecraft.protocol.packet.ContainerPackets.ContainerClosed(3));
+        assertEquals(true, session.inventoryClickable());
+    }
+
     /** An ack before Play has no session to raise: the connection fails, saying so. */
     @Test
     void anAckBeforePlayFailsTheJoinSayingSo() {

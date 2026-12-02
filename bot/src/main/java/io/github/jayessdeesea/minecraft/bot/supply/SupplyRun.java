@@ -111,10 +111,13 @@ public final class SupplyRun implements Acts {
                         ChestWindow.ANSWER_TICKS)));
     }
 
-    public synchronized void onContainer(ContainerUpdate update) {
+    /** Whether its chest's window the update was, while it's under way. */
+    public synchronized boolean onContainer(ContainerUpdate update) {
         if (script != null && chest.onContainer(update)) {
             kitChanged.run();
+            return true;
         }
+        return false;
     }
 
     private void equip() {

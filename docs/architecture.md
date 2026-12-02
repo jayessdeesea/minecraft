@@ -150,6 +150,26 @@ in as an argument, never held as ambient/global state. This is deliberate, not i
     (`app.SoldierState.timings`; a step cut on the way, which no routine holds the hands for, `SoldierState.ROUTE`'s).
     The `Hunter` reads its kill's pickup by `PickupAnswer` - it waits where the kill fell, on its drops, till their count
     rises or nothing is left to pick up, never a fixed pause. The rest of the acts are backlog/confirmed-acts.md's.
+  - **A container click is decided on its own answer.** Every click in the inventory's window goes with stateId -1
+    (`ContainerClick.NEVER_CURRENT`), which the server's never is, so the server answers each with one full Contents,
+    in order - unless it drops the click unanswered: a container id that isn't the one it holds open, or a slot it
+    rejects. So the session refuses those before they are counted or sent: a slot the inventory hasn't throws, and so
+    does a click in it while a window the session knows of is open (`PlaySession.inventoryClickable()`, set by the
+    server's open and cleared by either side's close, and by a respawn, which starts the player on its own inventory);
+    a routine that would click checks first (`Footing` doesn't place a block that needs a swap, the pack and a scout
+    wait, stand-to waits). A window the server opens that no routine
+    claims is closed (`app.ContainerDispatch`). The session counts the clicks sent (`PlaySession.clicksSent()`), the
+    inventory the Contents that answer them (`Inventory.replaced()`; one no click is owed - at login, a respawn's -
+    answers none) and keeps the inventory as each of the last 512 left it (`Inventory.answer(n)`) - more than any
+    routine sends in a tick. An act is decided on its own answer's snapshot once the count reaches the clicks sent with its last click - never on the inventory as it
+    is by then, which a later click or a Set Slot may have changed (`SlotAnswer`); before that nothing decides it, and
+    one with no answer by its deadline, or whose snapshot is gone, is unanswered and re-aligns the count past it
+    (`Inventory.realign`), so the next act's answer is its own. A routine with no script - the pack's swap, merge and
+    throw (`bot.supply.Pack`), a scout's swap of its food into the hotbar (`app.ScoutMissions`) - keeps one act in
+    flight in a `bot.script.SlotWait`: nothing else is clicked on the stale inventory till it is answered, each answer
+    is timed against `Answer.SLOT` into the routine's timings, and a refused or unanswered act is said loud and holds
+    the routine's clicks off - 40 ticks, doubling each failure in a row, five minutes at most - so the same act is never
+    sent again at once. A stack thrown marks the ground it was thrown from as it is sent, and counts once confirmed.
 
 - **One routine has the hands at a time, by one priority order** (`bot.Hands`). Routines tick in
   that order, each told whether it's free: free while no other is under way. Nothing preempts;

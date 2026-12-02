@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class InventoryTest {
 
@@ -102,5 +103,49 @@ class InventoryTest {
         int spare = inventory.spareHotbarSlot();
         org.junit.jupiter.api.Assertions.assertTrue(spare != 0, "not the sword in hand");
         org.junit.jupiter.api.Assertions.assertEquals(pickaxe, inventory.itemAt(Inventory.HOTBAR_FIRST + spare), "a second pickaxe");
+    }
+
+    /** Each click's answer keeps the inventory as its Contents left it, by its count: a later update never changes it. */
+    @Test
+    void anAnswersSnapshotIsStableAfterLaterUpdates() {
+        Inventory inventory = new Inventory();
+        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{ARROW, 5});
+        inventory.contentsAnswered(1);
+        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{ARROW, 9});
+        inventory.contentsAnswered(2);
+
+        assertEquals(5, inventory.answer(1).orElseThrow().countAt(Inventory.MAIN_FIRST));
+        assertEquals(9, inventory.answer(2).orElseThrow().countAt(Inventory.MAIN_FIRST));
+        assertEquals(java.util.Optional.empty(), inventory.answer(3), "not yet answered");
+    }
+
+    /** The last 512 answers are kept - more than a tick of any routine's clicks: one older is gone. */
+    @Test
+    void theLast512AnswersAreKept() {
+        Inventory inventory = new Inventory();
+        for (int i = 1; i <= 513; i++) {
+            inventory.contentsAnswered(i);
+        }
+
+        assertEquals(java.util.Optional.empty(), inventory.answer(1));
+        assertTrue(inventory.answer(2).isPresent());
+        assertTrue(inventory.answer(513).isPresent());
+    }
+
+    /** A Contents no click is owed is counted for none; a re-align never lowers the count, and raises it only to what it's given. */
+    @Test
+    void theCountIsOnlyClicksAnsweredAndARealignNeverLowersIt() {
+        Inventory inventory = new Inventory();
+        inventory.contentsAnswered(0);
+        assertEquals(0, inventory.replaced(), "at login: no click owed");
+        inventory.contentsAnswered(3);
+        inventory.contentsAnswered(3);
+        inventory.contentsAnswered(3);
+
+        inventory.realign(2);
+        assertEquals(3, inventory.replaced(), "never lowered");
+        inventory.realign(5);
+        assertEquals(5, inventory.replaced(), "raised to the click it was owed, no further");
+        assertEquals(java.util.Optional.empty(), inventory.answer(5), "a click re-aligned past has no answer kept");
     }
 }

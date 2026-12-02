@@ -131,9 +131,9 @@ public final class Torchmaker implements Acts {
 
     private static final Logger LOG = LogManager.getLogger(Torchmaker.class);
 
-    public void onContainer(ContainerUpdate update) {
-        crafter.onContainer(update);
-        fitter.onContainer(update);
+    /** Whether its crafter's or its fitter's window the update was: both hear it. */
+    public boolean onContainer(ContainerUpdate update) {
+        return crafter.onContainer(update) | fitter.onContainer(update);
     }
 
     /** What it crafted since the last take, the torchmaker's: its crafter's and its fitter's crafts. */

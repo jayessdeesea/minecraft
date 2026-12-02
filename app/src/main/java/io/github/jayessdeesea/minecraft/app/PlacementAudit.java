@@ -105,7 +105,6 @@ final class PlacementAudit {
         return (PlaySession) Proxy.newProxyInstance(PlaySession.class.getClassLoader(), new Class<?>[]{PlaySession.class}, (proxy, method, args) -> {
             switch (method.getName()) {
                 case "useBlockFace" -> placed(soldier, (int) args[0], (int) args[1], (int) args[2], (BlockFace) args[3], inventory);
-                case "swapWithHotbar" -> swapped(soldier, (int) args[2], (int) args[3], inventory);
                 case "finishDigging" -> broke(soldier, (int) args[0], (int) args[1], (int) args[2], inventory);
                 case "selectHotbarSlot" -> selected.put(soldier, (int) args[0]);
                 case "attack" -> struck(soldier, Optional.ofNullable(entities.apply((int) args[0])).orElse(""), inventory);
@@ -123,8 +122,13 @@ final class PlacementAudit {
                 default -> {
                 }
             }
+            // A swap is read as it is sent, before the server's answer moves it, and recorded once it went: one the session
+            // refused moved nothing.
+            Runnable swap = method.getName().equals("swapWithHotbar") ? swapped(soldier, (int) args[2], (int) args[3], inventory) : () -> { };
             try {
-                return method.invoke(session, args);
+                Object answer = method.invoke(session, args);
+                swap.run();
+                return answer;
             } catch (InvocationTargetException e) {
                 throw e.getCause();
             }
@@ -172,14 +176,16 @@ final class PlacementAudit {
     }
 
     /** {@code soldier}'s swap of inventory {@code slot} with hotbar slot {@code hotbar}: what each holds is the other's, till the server answers. */
-    private void swapped(String soldier, int slot, int hotbar, Inventory inventory) {
+    private Runnable swapped(String soldier, int slot, int hotbar, Inventory inventory) {
         Map<Integer, long[]> mine = sent.computeIfAbsent(soldier, k -> new ConcurrentHashMap<>());
         long now = clock.getAsLong();
         long[] before = mine.get(-1 - slot); // a slot swapped from just before: what went there
         int into = before != null && now - before[1] < SENT_MILLIS ? (int) before[0] : inventory.itemAt(slot);
         int out = held(soldier, hotbar, inventory);
-        mine.put(hotbar, new long[]{into, now});
-        mine.put(-1 - slot, new long[]{out, now});
+        return () -> {
+            mine.put(hotbar, new long[]{into, now});
+            mine.put(-1 - slot, new long[]{out, now});
+        };
     }
 
     /** What {@code soldier} holds in its main hand, by name: "hand" with nothing. */

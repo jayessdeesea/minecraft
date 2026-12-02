@@ -38,6 +38,25 @@ public final class Inventory {
     private int heldHotbarSlot;
     /** Full Contents answers applied ({@link #contentsAnswered}), read without the lock by a click waiting on its answer. */
     private final AtomicInteger replaced = new AtomicInteger();
+    /**
+     * Answers kept: the inventory as each of the last {@link #KEPT} Contents left it, by its count modulo {@link #KEPT} -
+     * more than any routine's clicks in one tick (a crafter's 2x2 grid laid stack by stack, under 270), so an act read on
+     * the tick after its answer still finds it.
+     */
+    static final int KEPT = 512;
+    private final Snapshot[] answers = new Snapshot[KEPT];
+
+    /** The inventory as a click's answer left it, kept by its count: what an act is decided on, whatever came since. */
+    public record Snapshot(int answer, int[] items, int[] counts) {
+
+        public int itemAt(int slot) {
+            return items[slot];
+        }
+
+        public int countAt(int slot) {
+            return counts[slot];
+        }
+    }
 
     public Inventory() {
         Arrays.fill(itemIds, -1);
@@ -71,11 +90,34 @@ public final class Inventory {
 
     /**
      * A full Contents of this inventory applied, its last slot already in: counted in {@link #replaced}, since a
-     * container click is answered by one.
+     * container click is answered by one, and the inventory as it left it kept as that answer ({@link #answer}).
      */
-    public Kit contentsAnswered() {
-        replaced.incrementAndGet();
+    public synchronized Kit contentsAnswered() {
+        int answer = replaced.incrementAndGet();
+        answers[answer % KEPT] = new Snapshot(answer, itemIds.clone(), counts.clone());
         return kit();
+    }
+
+    /**
+     * As {@link #contentsAnswered()} while the {@code clicksSent} on its connection outnumber the answers counted; one no
+     * click is owed - the one at login, a respawn's, one late for a click re-aligned past - answers none.
+     */
+    public synchronized Kit contentsAnswered(int clicksSent) {
+        return replaced.get() < clicksSent ? contentsAnswered() : kit();
+    }
+
+    /** The inventory as the {@code n}th Contents answer left it, while it is among the last {@link #KEPT}; else empty. */
+    public synchronized Optional<Snapshot> answer(int n) {
+        Snapshot kept = answers[Math.floorMod(n, KEPT)];
+        return kept != null && kept.answer() == n ? Optional.of(kept) : Optional.empty();
+    }
+
+    /**
+     * The count brought up to {@code upTo} - a click never answered, given up at its deadline - so the next click's answer is
+     * its own; never lowered. A click re-aligned past has no answer kept.
+     */
+    public synchronized void realign(int upTo) {
+        replaced.accumulateAndGet(upTo, Math::max);
     }
 
     /** One slot: {@code item} is {itemId, count}, or null for empty. */

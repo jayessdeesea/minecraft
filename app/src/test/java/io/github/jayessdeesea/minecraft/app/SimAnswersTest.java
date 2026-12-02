@@ -52,6 +52,83 @@ class SimAnswersTest {
         assertEquals(seq, alice.session().acknowledged());
     }
 
+    /**
+     * Every click in the inventory's own window answered by exactly one full Contents of it, and counted as sent, as the
+     * live session counts them: the count says which Contents answers which click.
+     */
+    @Test
+    void eachInventoryClickIsAnsweredByOneContents() {
+        OneSoldier alice = new OneSoldier();
+
+        alice.session().swapWithHotbar(0, 0, 9, 1);
+        alice.session().click(0, 0, 37, false);
+        alice.session().click(0, 0, 37, false);
+        alice.session().throwOne(0, 0, 36);
+        alice.session().throwStack(0, 0, 36);
+
+        assertEquals(5, alice.session().clicksSent());
+        assertEquals(5, alice.inventory.stream().filter(u -> u instanceof io.github.jayessdeesea.minecraft.protocol.InventoryUpdate.Contents).count());
+    }
+
+    /**
+     * A soldier with a chest open sends no click in its inventory's window - the server would drop it unanswered - and
+     * once the chest is closed its click is answered by its one Contents.
+     */
+    @Test
+    void aChestOpenGatesTheInventorysClicksTillItCloses() {
+        OneSoldier alice = new OneSoldier();
+        alice.server.stockedChest(4, GROUND + 1, 0, SimServer.ITEM_DIRT, 1);
+        alice.session().useBlock(4, GROUND + 1, 0);
+        int window = alice.containers.stream().filter(u -> u instanceof ContainerUpdate.Opened).map(u -> ((ContainerUpdate.Opened) u).containerId())
+                .findFirst().orElseThrow();
+        alice.inventory.clear();
+
+        assertFalse(alice.session().inventoryClickable());
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> alice.session().swapWithHotbar(0, 0, 9, 1));
+        assertEquals(0, alice.session().clicksSent());
+        alice.session().closeContainer(window);
+        assertTrue(alice.session().inventoryClickable());
+        alice.session().swapWithHotbar(0, 0, 9, 1);
+
+        assertEquals(1, alice.session().clicksSent());
+        assertEquals(1, alice.inventory.stream().filter(u -> u instanceof io.github.jayessdeesea.minecraft.protocol.InventoryUpdate.Contents).count());
+    }
+
+    /** A soldier that dies with a chest open respawns on its own inventory: its clicks go, and are answered. */
+    @Test
+    void aRespawnWithAChestOpenLeavesTheInventoryClickable() {
+        OneSoldier alice = new OneSoldier();
+        alice.server.stockedChest(4, GROUND + 1, 0, SimServer.ITEM_DIRT, 1);
+        alice.session().useBlock(4, GROUND + 1, 0);
+        alice.session().respawn();
+        alice.inventory.clear();
+
+        assertTrue(alice.session().inventoryClickable());
+        alice.session().swapWithHotbar(0, 0, 36, 1);
+        assertEquals(1, alice.inventory.stream().filter(u -> u instanceof io.github.jayessdeesea.minecraft.protocol.InventoryUpdate.Contents).count());
+    }
+
+    /**
+     * A click in the inventory's window the server takes with a window open there - its open sent first and late, the click
+     * sent before its window was heard of - is dropped unanswered, as the server drops it: counted as sent, never answered.
+     */
+    @Test
+    void anInventoryClickTheServerTakesWithAWindowOpenIsDropped() {
+        OneSoldier alice = new OneSoldier();
+        alice.server.stockedChest(4, GROUND + 1, 0, SimServer.ITEM_DIRT, 1);
+        alice.server.answers.set(Kind.WINDOW, new SimAnswers.Late(2));
+
+        alice.session().useBlock(4, GROUND + 1, 0);
+        alice.session().swapWithHotbar(0, 0, 9, 1);
+        for (int tick = 0; tick < 3; tick++) {
+            alice.tick();
+        }
+
+        assertEquals(1, alice.session().clicksSent());
+        assertEquals(0, alice.inventory.stream().filter(u -> u instanceof io.github.jayessdeesea.minecraft.protocol.InventoryUpdate.Contents).count());
+        assertEquals(SimServer.ITEM_DIRT, alice.server.itemAt("Alice", 9), "not swapped");
+    }
+
     /** A slot late by 2: the swap's inventory answer on the second tick, not before. */
     @Test
     void aSlotLate() {

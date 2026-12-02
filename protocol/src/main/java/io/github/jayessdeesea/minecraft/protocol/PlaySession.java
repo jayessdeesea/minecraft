@@ -163,6 +163,22 @@ public interface PlaySession {
     /** Stops watching the cell: its act's answer is decided. */
     void unwatch(int x, int y, int z);
 
+    /**
+     * The clicks in the inventory's own window (container 0) sent on this connection, 0 before any: each of
+     * {@link #quickMove}, {@link #click}, {@link #swapWithHotbar}, {@link #throwOne} and {@link #throwStack} in it counts
+     * one as it is sent. Each goes with stateId -1, which the server's never is, so the server answers each with one full
+     * Contents of the inventory, in order: the count is which Contents answers which click. A new connection starts again
+     * at 0. A click in it with a slot it hasn't, or while {@link #inventoryClickable} doesn't hold, is refused before it
+     * is counted or sent - the server would drop it unanswered.
+     */
+    int clicksSent();
+
+    /**
+     * Whether the inventory's own window takes clicks: no other window this session knows of is open. The server drops a
+     * click in the inventory's window while another is open, unanswered.
+     */
+    boolean inventoryClickable();
+
     /** Closes the container this player has open. */
     void closeContainer(int containerId);
 

@@ -102,6 +102,30 @@ class PlacementAuditTest {
     }
 
     /**
+     * A swap the session refused - a window opened between the check and the click - moved nothing: the block put after is
+     * still the one in hand, not the one the swap would have brought.
+     */
+    @Test
+    void aSwapThatThrewIsntRecorded() {
+        hold(inventory, "cobblestone");
+        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{ItemClassRegistry.idOf("dirt").orElseThrow(), 16});
+        PlacementAudit audit = audit("grass_block");
+        PlaySession refusing = FakeSession.proxy((proxy, method, args) -> {
+            if (method.getName().equals("swapWithHotbar")) {
+                throw new IllegalStateException("window 3 is open");
+            }
+            return null;
+        });
+        PlaySession session = audit.wrap("Ann", refusing, inventory);
+        audit.routeStep("Ann", "to (0, 70, 0)");
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> session.swapWithHotbar(0, 0, Inventory.MAIN_FIRST, 0));
+        session.selectHotbarSlot(0);
+        session.useBlockFace(0, SoldierRunner.SEA_LEVEL + 2, 0, BlockFace.UP);
+
+        assertEquals(List.of("cobblestone"), acts.stream().map(Act.Note::item).toList(), "the swap never went");
+    }
+
+    /**
      * A blow is an act on the kind struck, with the weapon in hand; an arrow loosed from a bow drawn three ticks or more is
      * one at nothing named. A sword let go of, a bow let go of with no draw, or a draw let go of a tick on, loose none.
      */

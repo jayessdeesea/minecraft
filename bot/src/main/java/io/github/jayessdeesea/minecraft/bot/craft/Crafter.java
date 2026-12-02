@@ -115,6 +115,8 @@ public final class Crafter {
     private int windowSlots;
     private int openedMenu = -1;
     private boolean contentsSeen;
+    /** Whether it has asked for a window and not yet heard it opened: the only open it claims. */
+    private boolean opening;
     @SuppressWarnings("unchecked")
     private final Optional<ItemSlot>[] furnace = new Optional[FURNACE_SLOTS];
     /** The furnace whose window is open. */
@@ -650,6 +652,7 @@ public final class Crafter {
             }
             openedMenu = -1;
             contentsSeen = false;
+            opening = true;
             session.useBlock(at.x(), at.y(), at.z());
         }, new Expect("the " + label + "'s window", () -> {
             if (openedMenu >= 0 && openedMenu != menu) {
@@ -659,37 +662,47 @@ public final class Crafter {
         }), ANSWER_TICKS);
     }
 
-    public synchronized void onContainer(ContainerUpdate update) {
+    /** Whether the update was this crafter's window's - an open while it crafts, its window's contents or close - and, if so, applies it. */
+    public synchronized boolean onContainer(ContainerUpdate update) {
         switch (update) {
             case ContainerUpdate.Opened(int id, int menuType) -> {
-                if (script != null) {
-                    windowId = id;
-                    openedMenu = menuType;
-                    windowSlots = menuType == FURNACE_MENU ? FURNACE_SLOTS : TABLE_SLOTS;
-                    contentsSeen = false;
-                    Arrays.fill(furnace, Optional.empty());
+                if (script == null || !opening) {
+                    return false; // not one it asked for: a step put against a chest's face, say
                 }
+                opening = false;
+                windowId = id;
+                openedMenu = menuType;
+                windowSlots = menuType == FURNACE_MENU ? FURNACE_SLOTS : TABLE_SLOTS;
+                contentsSeen = false;
+                Arrays.fill(furnace, Optional.empty());
+                return true;
             }
             // While a table or furnace is open, the inventory's changes arrive only through its window.
             case ContainerUpdate.Contents(int id, int stateId, var slots, boolean complete) -> {
-                if (id == windowId) {
-                    for (int slot = 0; slot < slots.size(); slot++) {
-                        apply(slot, slots.get(slot));
-                    }
-                    contentsSeen = true;
+                if (id != windowId) {
+                    return false;
                 }
+                for (int slot = 0; slot < slots.size(); slot++) {
+                    apply(slot, slots.get(slot));
+                }
+                contentsSeen = true;
+                return true;
             }
             case ContainerUpdate.Slot(int id, int stateId, int slot, var item) -> {
-                if (id == windowId) {
-                    apply(slot, item);
+                if (id != windowId) {
+                    return false;
                 }
+                apply(slot, item);
+                return true;
             }
             case ContainerUpdate.Closed(int id) -> {
-                if (id == windowId && script != null) {
-                    windowId = -1;
-                    openedMenu = -1;
-                    script.cancel("the server closed the window");
+                if (id != windowId || script == null) {
+                    return false;
                 }
+                windowId = -1;
+                openedMenu = -1;
+                script.cancel("the server closed the window");
+                return true;
             }
         }
     }
@@ -749,6 +762,7 @@ public final class Crafter {
     }
 
     private void end(int cooldownTicks) {
+        opening = false;
         close();
         session.closeContainer(0); // anything left in the 2x2 grid or on the cursor goes back
         script = null;

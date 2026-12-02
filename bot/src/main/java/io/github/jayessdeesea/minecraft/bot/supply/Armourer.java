@@ -417,9 +417,9 @@ public final class Armourer implements Acts {
         return needed;
     }
 
-    public synchronized void onContainer(ContainerUpdate update) {
-        crafter.onContainer(update);
-        fitter.onContainer(update);
+    /** Whether its crafter's or its fitter's window the update was: both hear it. */
+    public synchronized boolean onContainer(ContainerUpdate update) {
+        return crafter.onContainer(update) | fitter.onContainer(update);
     }
 
     /** To the workshop, and its missing fixtures fitted there: none sited is said, loudly. */

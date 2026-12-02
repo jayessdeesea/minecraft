@@ -1,6 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.script;
 
-/** Where an act stands with the world: no answer yet, confirmed, or refused and why. Waiting at its deadline is unanswered. */
+/** Where an act stands with the world: no answer yet, confirmed, refused and why, or past knowing. Waiting at its deadline is unanswered. */
 public sealed interface Answered {
 
     Waiting WAITING = new Waiting();
@@ -17,5 +17,9 @@ public sealed interface Answered {
     }
 
     record Refused(String why) implements Answered {
+    }
+
+    /** Its answer can no longer be known: an act given up as never answered. */
+    record Unanswered(String why) implements Answered {
     }
 }

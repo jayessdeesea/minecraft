@@ -278,6 +278,28 @@ class CrafterTest {
                 + " ticks; it didn't come", crafter.failure().orElseThrow());
     }
 
+    /**
+     * A window the crafter didn't ask for - opened mid-run, its furnace already open and smelting, by a step put against a
+     * chest's face - isn't its: unclaimed, for the dispatch to close, and its own window kept.
+     */
+    @Test
+    void aWindowOpenedMidRunThatItDidntAskForIsntClaimed() {
+        workshop();
+        server.give(9, ItemClass.LOG, 7);
+        for (tick = 0; tick < 3000 && server.logged("opened FURNACE") == 0; tick++) {
+            server.tick();
+            crafter.tick(SOLDIER, server.world, Map.of(Recipe.TORCHES, 20), false);
+        }
+        for (int more = 0; more < 5; more++) {
+            server.tick();
+            crafter.tick(SOLDIER, server.world, Map.of(Recipe.TORCHES, 20), false);
+        }
+
+        assertEquals(false, crafter.onContainer(new io.github.jayessdeesea.minecraft.protocol.ContainerUpdate.Opened(99, 2)));
+        Outcome outcome = run(Map.of(Recipe.TORCHES, 20), t -> false, 3000);
+        assertEquals(Outcome.MADE, outcome, "its own run goes on: " + crafter.failure().orElse(""));
+    }
+
     /** Ticks until a run ends - made or failed, or interrupted when nothing restarts it. */
     private Outcome run(Map<Recipe, Integer> wanted, IntPredicate threatened, int ticks) {
         Outcome last = Outcome.IDLE;

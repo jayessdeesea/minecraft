@@ -132,6 +132,52 @@ final class SimItems {
         };
     }
 
+    /**
+     * One {@code item} picked up into {@code slots}: onto a stack of it with room, else into the first empty slot, the
+     * hotbar before the main inventory. The slot it went to, or -1 with none.
+     */
+    static int pickUp(int[][] slots, int item) {
+        int[] order = new int[36];
+        for (int i = 0; i < 9; i++) {
+            order[i] = 36 + i;
+        }
+        for (int i = 0; i < 27; i++) {
+            order[9 + i] = 9 + i;
+        }
+        for (int pass = 0; pass < 2; pass++) {
+            for (int slot : order) {
+                int[] s = slots[slot];
+                if (pass == 0 && s != null && s[0] == item && s[1] < maxStack(item) || pass == 1 && s == null) {
+                    slots[slot] = s == null ? new int[]{item, 1} : new int[]{item, s[1] + 1};
+                    return slot;
+                }
+            }
+        }
+        return -1;
+    }
+
+    /** {@code item} ([item, count]) into {@code owner}'s inventory {@code slots}: onto a stack of it with room, then into the first empty slot. */
+    static void store(int[][] slots, String owner, int[] item) {
+        int left = item[1];
+        for (int slot = 9; slot < 45 && left > 0; slot++) {
+            if (slots[slot] != null && slots[slot][0] == item[0] && slots[slot][1] < maxStack(item[0])) {
+                int fits = Math.min(left, maxStack(item[0]) - slots[slot][1]);
+                slots[slot] = new int[]{item[0], slots[slot][1] + fits};
+                left -= fits;
+            }
+        }
+        for (int slot = 9; slot < 45 && left > 0; slot++) {
+            if (slots[slot] == null) {
+                int fits = Math.min(left, maxStack(item[0]));
+                slots[slot] = new int[]{item[0], fits};
+                left -= fits;
+            }
+        }
+        if (left > 0) {
+            throw new AssertionError(owner + "'s inventory is full");
+        }
+    }
+
     static void take(int[][] holder, int index) {
         holder[index] = holder[index][1] == 1 ? null : new int[]{holder[index][0], holder[index][1] - 1};
     }
