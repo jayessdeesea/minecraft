@@ -318,67 +318,8 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
     /** Logs and stand cells a soldier is working, shared so soldiers pick different trees. */
     private final Set<BlockPos> treeClaims = ConcurrentHashMap.newKeySet();
 
-    /** Each soldier's last step put down - its cell, how many times in a row, since when - its own tick's. */
-    private final Map<String, Object[]> lastStep = new ConcurrentHashMap<>();
-    /** How many times in a row a step goes into one cell before it's taken as refused. */
-    static final int STEP_TRIES = 8;
-    /** How long a refused step's cell is left alone. */
-    static final long STEP_REFUSED_MILLIS = 10_000;
-
-    /**
-     * Whether {@code name}'s step at {@code cell} is one the server keeps refusing - put there
-     * {@link #STEP_TRIES} times running - and so not put again for a while: the soldier stands,
-     * and the stuck alarm and the recovery drill take it from there. Live, a builder put one step
-     * every tick for four minutes, 700 times, standing in the cell it was putting it in.
-     */
-    /**
-     * Whether another soldier's body is in {@code cell}, so the server won't place a block there: the
-     * step waits for it to move, not sent to be refused. Live (field333), Bob pillared up into the
-     * cell Alice stood in at the hill's top, and his step was refused and read as the model's fault -
-     * "a refused step at air". Said once each time the one in the way changes.
-     */
-    private boolean bodyIn(String name, BlockPos cell) {
-        Optional<String> in = activeSoldiers.entrySet().stream().filter(e -> !e.getKey().equals(name))
-                .filter(e -> overlaps(e.getValue().status().position(), cell)).map(Map.Entry::getKey).findFirst();
-        String was = bodyInTheWay.get(name);
-        if (in.isPresent() && !in.get().equals(was)) {
-            LOG.info("[{}] its step at {} {} {} waits for {} to move out of it", name, cell.x(), cell.y(), cell.z(), in.get());
-        }
-        if (in.isPresent()) {
-            bodyInTheWay.put(name, in.get());
-        } else {
-            bodyInTheWay.remove(name);
-        }
-        return in.isPresent();
-    }
-
-    /** Whose body each soldier's step last waited on, by name. */
-    private final Map<String, String> bodyInTheWay = new ConcurrentHashMap<>();
-
-    private boolean refusedStep(String name, BlockPos cell) {
-        long now = clockwork.millis();
-        Object[] last = lastStep.get(name);
-        if (last != null && last[0].equals(cell)) {
-            int tries = (int) last[1] + 1;
-            if (tries == STEP_TRIES) {
-                // With the world model's block there and under it, as state ids (the server's reports
-                // name them): live, a step refused every 10 s in the dig went into a cell neither air nor
-                // anything a shovel, pickaxe, axe or hoe takes, and the probes couldn't name it.
-                String there = chunkCache.describeAt(cell.x(), cell.y(), cell.z());
-                LOG.warn("[{}] its step at {} {} {} keeps being refused - left for {} s; the model has {} there, {} under it", name,
-                        cell.x(), cell.y(), cell.z(), STEP_REFUSED_MILLIS / 1000, there, chunkCache.describeAt(cell.x(), cell.y() - 1, cell.z()));
-                blocksThatStopped("a refused step", there);
-            }
-            if (tries >= STEP_TRIES && now - (long) last[2] < STEP_REFUSED_MILLIS) {
-                lastStep.put(name, new Object[]{cell, tries, last[2]});
-                return true;
-            }
-            lastStep.put(name, new Object[]{cell, tries >= STEP_TRIES ? 1 : tries, tries >= STEP_TRIES ? now : last[2]});
-            return false;
-        }
-        lastStep.put(name, new Object[]{cell, 1, now});
-        return false;
-    }
+    /** Each soldier's route steps, by name - kept across its rejoins, as its refusal count was. */
+    private final Map<String, RouteSteps> routeSteps = new ConcurrentHashMap<>();
 
     /** Which soldier hunts which animal, by entity: one hunter to an animal - the soldiers' hunters share it. */
     private final Map<Integer, String> huntClaims = new ConcurrentHashMap<>();
@@ -5649,8 +5590,6 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
     private static final int SITE_REACH_BUDGET = 20_000;
     /** Fewer cells than this to walk to, and a squad is shut in, not choosing ground. */
     private static final int SHUT_IN_CELLS = 30;
-    /** {@code minecraft:cobblestone}'s block state in protocol 777 - a placed pillar block, until the server's update. */
-    private static final int COBBLESTONE_STATE = 14;
     /** Stone's block state: what a snag the model didn't show is taken as, until the server says otherwise - a dig timed for it outwaits anything softer. */
     private static final int STONE_STATE = 1;
 
@@ -5956,6 +5895,8 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
         Breacher stepCutter = new Breacher(name, session, inventory);
         Breacher lidCutter = new Breacher(name, session, inventory); lidCutter.keepStations(false); // a block over the chest it's at: no chest opens under one - a furnace too, left standing as a workshop's it was never broken and the trip never begun (field704-707)
         Footing footing = new Footing(session, inventory);
+        RouteSteps routeStep = routeSteps.computeIfAbsent(name, n -> new RouteSteps(n, () -> clockwork.millis(), chunkCache, world,
+                activeSoldiers, scaffolding, stepPlacedAt, this::blocksThatStopped, this::builtCell));
         // What the server was last told about sprinting: a new connection starts walking.
         AtomicBoolean sprintingSent = new AtomicBoolean();
         // Likewise its shield: a new connection starts with it lowered.
@@ -6990,25 +6931,13 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             // soldier pillaring out of a pocket from a torch's cell jumped in place for good.
             soldier.takeTrip().ifPresent(t -> state.predicted(chainOfCommand.journal(), clockwork.millis(), ledger.route(t.planned(), t.ticks(), clockwork.millis())));
             farmer.takeYields().forEach((kind, y) -> state.predicted(chainOfCommand.journal(), clockwork.millis(), ledger.record(kind, y[0], y[1], clockwork.millis())));
-            soldier.takePlacement().filter(cell -> !bodyIn(name, cell)).filter(cell -> !refusedStep(name, cell)).ifPresent(cell -> {
-                if (world.isTorch(cell.x(), cell.y(), cell.z())) {
-                    session.startDigging(cell.x(), cell.y(), cell.z());
-                    session.finishDigging(cell.x(), cell.y(), cell.z());
-                }
-                // A solid block in the model until the server's update says what landed, a tick on: stood on before the
-                // server confirms it - over an open cell only, and taken back if the server never does (ChunkCache.standIn).
-                placementAudit.routeStep(name, soldier.walkRound(world)); // its walk's step, no routine's - and whether a walk round was there
-                Builder.support(world, cell).flatMap(face -> footing.placeStep(cell, face, builtCell(cell)))
-                        .ifPresent(block -> {
-                            chunkCache.standIn(cell.x(), cell.y(), cell.z(), COBBLESTONE_STATE, clockwork.millis());
-                            scaffolding.add(cell);
-                            stepPlacedAt.put(cell, clockwork.millis());
-                            // Who puts what in the keep: a block there over its floor holds the site's level.
-                            if (chainOfCommand.flatten().benchedContains(cell.x(), cell.z()) && cell.y() >= chainOfCommand.flatten().bottom()) {
-                                LOG.info("[Keep] {} puts a step at {} {} {} - {}", name, cell.x(), cell.y(), cell.z(), soldier.status().order());
-                            }
-                        });
-            });
+            routeStep.tick(soldier, session, footing, () -> placementAudit.routeStep(name, soldier.walkRound(world)), // its walk's step, no routine's - and whether a walk round was there
+                    cell -> {
+                        // Who puts what in the keep: a block there over its floor holds the site's level.
+                        if (chainOfCommand.flatten().benchedContains(cell.x(), cell.z()) && cell.y() >= chainOfCommand.flatten().bottom()) {
+                            LOG.info("[Keep] {} puts a step at {} {} {} - {}", name, cell.x(), cell.y(), cell.z(), soldier.status().order());
+                        }
+                    });
             footing.tick();
             session.endTick();
         }), 0, TICK_PERIOD_MILLIS, TimeUnit.MILLISECONDS);

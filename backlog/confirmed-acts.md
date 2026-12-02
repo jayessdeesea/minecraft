@@ -15,8 +15,8 @@ routines are written in it. These are not:
 
 | Act | Where | Done today by | Confirm by |
 |---|---|---|---|
-| A route's block placed (pillar, bridge, step) | `ChunkCache.standIn`, `Mover`, `Footing.place`/`placeClearing` | the send: the cache shows the block before the server does, a timer (`STAND_IN_MILLIS`) rolls it back | the block update |
-| Harvest, sow, torch broken in passing | `Farmer` ~492-524, `Builder` ~228, `SoldierRunner` ~6995 | the send; `harvested`/`sown` count sends | the block update; counters count confirmed changes |
+| A route's block placed (pillar, bridge, step) | `ChunkCache.standIn`, `RouteSteps.tick`, `Mover`, `Footing.place`/`placeClearing` | the send: the cache shows the block before the server does, a timer (`STAND_IN_MILLIS`) rolls it back | the block update |
+| Harvest, sow, torch broken in passing | `Farmer` ~492-524, `Builder` ~228, `RouteSteps.tick` | the send; `harvested`/`sown` count sends | the block update; counters count confirmed changes |
 | Hotbar swap, merge, throw | `Pack.SETTLE_TICKS`, `ScoutMissions.swapWait` | 20 or 40 ticks, nothing read | the slot update |
 | Pickup after a kill | `Hunter` ~129 | a fixed 40-tick pause | the inventory count, or the drop gone |
 | Facing a receiver | `Handover` ~209 | `Expect(() -> true)` | none needed: an act with no answer is not a step |
