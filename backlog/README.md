@@ -93,10 +93,9 @@ any of them, after it is deleted too.
 - Nothing an item points at is removed before it is deleted: its stream's local branch stays, since only main is pushed.
 - Sessions are started from the item by hand; the dispatcher that would start them is backlog/objective-lifecycle.md.
 - Only the operator deletes a `refs/dispatch/*` ref, by hand, to let a start that never moved run again.
-- An item's change lands with its stream's code: there is no landing of the item alone yet - `tools/ops/record.sh`
-  is to come (backlog/objective-lifecycle.md, commit 5b). A stream holding unfinished code asks its question of the
-  operator in its own session, and writes it into the item when it lands; a triage that only diagnoses lands the item
-  with no code.
+- An item's change lands with its stream's code, or alone by `tools/ops/record.sh`, named edits to main's copy
+  (DEVELOPMENT.md): a status, a stream, History entries appended, Questions or a Notes subsection replaced while
+  unchanged on main since read. An edit recorded is never made on the branch too; the branch takes it by rebase.
 
 ## Working through it
 

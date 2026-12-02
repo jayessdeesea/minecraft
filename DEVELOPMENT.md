@@ -327,6 +327,27 @@ remember across a restart - each camp wall's layout - is kept under `minecraft.s
   (docs/conventions.md, "Landing a change"). Its exit says how it ended
   (docs/conventions.md, "Landing a change"): 0 is landed, and it then prints the commit count, what `due.sh` says is
   due, and the slowest tests of the last verify. With no queue installed it exits 6 and names `install-landing.sh`.
+- `record.sh <backlog/<slug>.md> <message file> [--read <sha>] [--status <word>] [--stream <branch>] [--history <file>]
+  [--questions <file>] [--notes '### <title>' <file>] [--whole <file>]` lands a backlog item alone, from a stream whose
+  branch holds code, by named edits to main's copy as it is when run, so History, Questions and Notes are never
+  reverted: `--status` and `--stream` replace their front-matter line (or add it), set as given over whatever main
+  holds - unguarded, the last writer's; `--history` appends each entry of the file (a line `- `, continuations
+  indented two spaces) that main does not already hold, whitespace aside, and one the file names twice once;
+  `--questions` replaces the body of `## Questions` (an empty file removes it) and `--notes` one `### ` subsection of
+  `## Notes` (an empty file removes it; with no `## Notes`, one is made before `## Questions` (unless this run removes it), else `## History`, else
+  at the end), each only while main's still match the copy read at `--read` (required with them), or already hold the
+  file. `--whole` is the item entire, for one never on main, and nothing else with it. `record.sh show <item>`
+  fetches main and prints `read <sha>`, then main's copy - that sha is what `--read` takes. The message names the item, and only it, by a `Backlog-Item:`
+  trailer. Main is fetched into `FETCH_HEAD` alone (`--refmap=`; `origin/main` is the integrator's); the copy is
+  landed from a temporary worktree at it by `commit.sh --detach`, and nothing is written in the caller's worktree or
+  branch: the branch takes the record by rebase, so an edit recorded is never also made there. Exits: 0 queued, or
+  `nothing to record` (main holds every edit); 2 usage or a refusal of form (an item not on main without `--whole`,
+  `--read` no ancestor of main, a section twice); 5 a request in `refs/queue/` still names the item - run again once
+  it settles; 6 a step of its own; 8 Questions or the Notes subsection changed on main since `--read`, the change
+  printed - show the item again; any other exit is `commit.sh`'s, passed through as it is (6 its own or land's, 7 the
+  item unfit to hand over). The temporary branch is deleted once queued, so the request's Landing-Source commit is
+  reachable only until git prunes it (two weeks by default). The edits are `record-edit.awk`'s, its rows
+  `RecordEditTest`; the script's are `RecordShTest`.
 - `due.sh [commit]` says whether a profile or a refactor pass is due on `origin/main` (or at the commit given), and since which
   count: reached, and not yet marked taken by a `Schedule: profile` or `Schedule: refactor-pass` trailer at or past it
   (docs/conventions.md, "Profile every sixteenth commit").

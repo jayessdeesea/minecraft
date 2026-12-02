@@ -181,11 +181,12 @@ it is a level reading one above its own.
 A sim is filed under the area of its subject, or of its name's prefix (`THEMES` in the script) where no class shares
 its name: `MineSimulationTest` counts under the trades, not the shell whose runner it drives.
 
-Five tests run what isn't Java. `AssertionFixturesTest` (garrison shell) runs the watch's assertions,
+Eight tests run what isn't Java. `AssertionFixturesTest` (garrison shell) runs the watch's assertions,
 `tools/ops/telemetry/assert/`, against their fixtures in clickhouse-local, one `docker run` of compose.yaml's ClickHouse
 image, its tables made from the app's schema files: the quick tier and the verify need Docker Desktop up.
-`ScriptsTest` (landing queue) and `LaunchShTest` (launcher, slow) run the scripts of `tools/ops/` as sh runs them,
-against fakes named in their environment; `TelemetryQueriesTest` (launcher) runs `telemetry.sh` against a store of the
+`ScriptsTest` and `RecordShTest` (landing queue) and `LaunchShTest` (launcher, slow) run the scripts of `tools/ops/` as
+sh runs them, against fakes named in their environment, and `RecordEditTest` (landing queue) runs `record-edit.awk`
+alone; `TelemetryQueriesTest` (launcher) runs `telemetry.sh` against a store of the
 test's own on loopback. `WatchPassTest` (launcher) runs the watch's pass over a state directory of its own, against a
 garrison on loopback and fake queries; `TranscriptsTest` (launcher) reads a session's spend from Claude Code's
 transcripts laid out in a directory of its own, never the user's.

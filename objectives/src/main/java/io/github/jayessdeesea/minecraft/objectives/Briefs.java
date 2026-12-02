@@ -6,8 +6,8 @@ import java.util.stream.Collectors;
 
 /**
  * The brief a dispatched session follows (backlog/objective-lifecycle.md, "The brief"): the kind, its items, main and
- * since; the queue's entry fenced as data; the item read whole at origin/main; the rules it works under; the worktree it
- * makes first; the kind's steps; the History lines it appends; how it lands; what it never does; and that a question
+ * since; the queue's entry fenced as data; the worktree it makes first; main's copy of each item read whole through
+ * record.sh show; the rules it works under; the kind's steps; the History lines it appends; how it lands; what it never does; and that a question
  * ends it. In shadow, written beside the start it would have been; commit 7's launcher prints it.
  */
 public final class Briefs {
@@ -41,19 +41,11 @@ public final class Briefs {
             b.append(fence).append("\n\n");
         }
         worktree(b, start, facts, setting);
-        List<ItemFacts> taken = facts.stream().filter(f -> f.onMain() != null).toList();
-        if (!taken.isEmpty()) {
-            b.append("In it, before reading or editing an item, take main's copy into it - the item is then main's copy\n")
-                    .append("plus this branch's changes:\n```\n");
-            // --from the item's stream: this branch, new, has no record of its own; the stream's says what it took in
-            taken.forEach(f -> b.append("sh tools/ops/record.sh --take ").append(f.path())
-                    .append(f.onMain().stream() == null ? "" : " --from " + f.onMain().stream()).append('\n'));
-            b.append("```\n\n");
-        }
         b.append("Then read, whole:\n");
         for (ItemFacts f : facts) {
             if (f.onMain() != null) {
-                b.append("- ").append(f.path()).append(", in your worktree, after the take;\n");
+                b.append("- `sh tools/ops/record.sh show ").append(f.path()).append("`: main's copy, its first line `read <sha>` - ")
+                        .append("keep the sha for any record of its Questions or Notes;\n");
             } else if (!f.everOnMain() && entry != null && entry.candidate() != null) {
                 b.append("- `git show ").append(entry.candidate()).append(':').append(f.path()).append("` - never on main, read at ")
                         .append("the entry's candidate;\n");
@@ -65,16 +57,19 @@ public final class Briefs {
         steps(b, start, facts.getFirst());
         history(b, start);
         b.append("\nLanding: code with `sh tools/ops/commit.sh <message file> --detach`, the message naming each item by a\n")
-                .append("`Backlog-Item:` trailer; the item alone, from a branch that holds code, with\n")
-                .append("`sh tools/ops/record.sh <item> <message file>`. After any record, the item in your worktree is\n")
-                .append("what was queued, with main's lines in it: never edit main's lines back out. Exit 5 means the last record is still\n")
-                .append("in the queue: wait for it to settle (`landing state <id>`), never record again by hand. Code lands with\n")
-                .append("its item: the item's copy goes in the branch with the code, the branch rebased onto origin/main before\n")
-                .append("commit.sh. Never a third submission after two failures in a round, never\n")
+                .append("`Backlog-Item:` trailer. The item alone, from a branch that holds code, by named edits to main's copy:\n")
+                .append("`sh tools/ops/record.sh <item> <message file> --read <sha> [--status <word>] [--stream <branch>] [--history <file>]\n")
+                .append("[--questions <file>] [--notes '### <title>' <file>]` - <sha> the `read` line `record.sh show` printed. History entries\n")
+                .append("are appended, one main already holds skipped; Questions and a Notes subsection are replaced only while main's still\n")
+                .append("match what you read. Exit 8 means they changed - show the item again and write against main's. record.sh writes\n")
+                .append("nothing in your worktree: never make there an edit you recorded. Exit 5 means a landing naming the item is still in\n")
+                .append("the queue: wait for it to settle (`landing state <id>`); run again, it appends nothing twice. Code lands with its\n")
+                .append("item: once your records have settled, rebase onto origin/main, make the item's change for the code on the branch,\n")
+                .append("commit, then commit.sh. Never a third submission after two failures in a round, never\n")
                 .append("an order to the garrison, never a write under ").append(LANDING_STATE).append(", and never a branch or ref an\n")
                 .append("item points at removed (its `stream:`'s branch, `refs/landing/failed/*`).\n")
                 .append("A question for the operator is a Question in the item - `returns-to:` set, `answer:` empty - and the item\n")
-                .append("`needs-decision`, landed with record.sh; then the session ends.\n");
+                .append("`needs-decision`, landed with record.sh (`--questions`, `--status needs-decision`); then the session ends.\n");
         return b.toString();
     }
 
@@ -124,8 +119,8 @@ public final class Briefs {
 
     /**
      * The worktree, made first from the main checkout on a branch named by the start's key: from the first item's
-     * stream tip for a kind that works on its code, else - or with no such branch - the entry's candidate, else
-     * origin/main.
+     * stream tip for a kind that works on its code, else - or with no such branch - the entry's candidate, else main as
+     * fetched (FETCH_HEAD).
      */
     private static void worktree(StringBuilder b, Start start, List<ItemFacts> facts, Setting setting) {
         String key = start.ref().substring("refs/dispatch/".length());
@@ -134,7 +129,7 @@ public final class Briefs {
         ItemFacts first = facts.getFirst();
         ItemView v = first.current();
         String stream = v == null ? null : v.stream();
-        String base = "origin/main";
+        String base = "FETCH_HEAD";
         b.append("Your worktree, made first - the session opens in the main checkout, and writes nothing there:\n");
         if (onTheStream(start.kind())) {
             facts.stream().filter(f -> f.current() != null && f.current().stream() != null).forEach(f -> b.append("- ")
@@ -152,7 +147,9 @@ public final class Briefs {
                         .append(": the work starts from the entry's candidate;\n");
             }
         }
-        b.append("```\ngit -C ").append(setting.mainCheckout()).append(" fetch -q origin\ngit -C ").append(setting.mainCheckout())
+        // FETCH_HEAD, not origin/main: refs/remotes/origin/main is the integrator's to move
+        b.append("```\ngit -C ").append(setting.mainCheckout()).append(" fetch -q --refmap= origin refs/heads/main\ngit -C ")
+                .append(setting.mainCheckout())
                 .append(" worktree add -b ").append(branch).append(' ').append(dir).append(' ').append(base).append("\n```\n")
                 .append("then work in ").append(dir).append(". Set each item's `stream:` to ").append(branch)
                 .append(" in its first change: one stream an item.\n\n");
@@ -169,12 +166,13 @@ public final class Briefs {
             }
             int n = start.question() == null ? 1 : start.question().n();
             b.append("- The operator answered the item's round of Questions in commit ").append(answer.commit()).append(" (")
-                    .append(answer.at()).append("). After the take, read Question ").append(n)
-                    .append("'s answer in the item, and every answer of\n")
+                    .append(answer.at()).append("). Read Question ").append(n)
+                    .append("'s answer in main's copy, and every answer of\n")
                     .append("  the round, verbatim: they are what this session carries out.\n")
-                    .append("- Then, before any other work, the status `in-progress`, its `stream:` your branch, the answered\n")
-                    .append("  Questions moved to History with a line saying they were taken up - recorded alone:\n")
-                    .append("  `sh tools/ops/record.sh ").append(f.path()).append(" <message file>`.\n")
+                    .append("- Then, before any other work, record alone: `sh tools/ops/record.sh ").append(f.path())
+                    .append(" <message file> --read <sha>\n")
+                    .append("  --status in-progress --stream <your branch> --questions <an empty file> --history <file>`, the history\n")
+                    .append("  file holding the answered Questions as entries and a line saying they were taken up.\n")
                     .append("- A further question is a new round asked open - every `answer:` empty, the item `needs-decision` -\n")
                     .append("  landed with record.sh; then the session ends.\n");
             b.append("Then carry on as ").append(switch (start.kind()) {
@@ -194,16 +192,16 @@ public final class Briefs {
                     .append("  code kept on a local `held/<name>` branch.\n");
             case TRIAGE_DIAGNOSE -> b.append("- The item's second failure in its round: find the cause only - reproduce it at ")
                     .append(candidate).append(",\n  `field-tracer` on it - and fix nothing, submit nothing: never a third submission.\n")
-                    .append("- Then set the item `rework`, the cause in its Notes, or `needs-decision` with a Question; land it\n")
-                    .append("  alone with record.sh.\n");
+                    .append("- Then set the item `rework`, the cause in a History entry (`--history`), or `needs-decision` with a\n")
+                    .append("  Question (`--questions`); land it alone with record.sh.\n");
             case REBASE -> b.append("- Rebase your branch onto origin/main and resolve what conflicts; then `sh tools/ops/quick.sh`.\n")
                     .append("- Submit it again with commit.sh --detach: a bounce is no failure, not counted.\n")
                     .append("- A resolution that needs judgement - two changes' intents at odds - is a Question.\n");
             case DESIGN, RETURNS_TO_DESIGN -> b.append("- `designer` on the item")
                     .append(f.reworkCommit() == null ? "" : ", set `rework` by commit " + f.reworkCommit().substring(0, 12))
-                    .append(": the design written into its Notes.\n")
-                    .append("- The operator's decisions go to Questions (`needs-decision`, landed with record.sh, and the\n")
-                    .append("  session ends); with none, build on in this session, under the token cap.\n");
+                    .append(": the design written into its Notes as a `### Design: <title>` subsection.\n")
+                    .append("- The operator's decisions go to Questions (`needs-decision`, recorded with `--notes`, `--questions` and\n")
+                    .append("  `--status`, and the session ends); with none, build on in this session, under the token cap.\n");
             case RETURNS_TO_BUILD -> b.append("- Build the item's next step from its Notes, rows first, reviewed, submitted with\n")
                     .append("  commit.sh --detach.\n");
         }

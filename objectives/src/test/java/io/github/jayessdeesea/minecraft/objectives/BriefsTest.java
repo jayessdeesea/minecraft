@@ -65,15 +65,18 @@ class BriefsTest {
         Start start = landing(failed("a"), Kind.TRIAGE_FIX, "a");
         String brief = Briefs.body(start, List.of(inProgress("a", true)), SETTING);
         contains(brief, "TRIAGE_FIX", "backlog/a.md", MAIN, start.since().toString(), start.ref(),
-                "sh tools/ops/record.sh --take backlog/a.md", "AGENTS.md", "CLAUDE.md", "Delegating",
+                "sh tools/ops/record.sh show backlog/a.md", "AGENTS.md", "CLAUDE.md", "Delegating",
                 "worktree add", "C:/github/jayessdeesea/minecraft/.claude/worktrees/",
                 "a third submission", "an order to the garrison", "C:/mc-state/landing/", "needs-decision",
                 "the session ends", "History");
     }
 
-    /** Every kind takes main's copy of each item first, after the worktree is made and before the item is read. */
+    /**
+     * Every kind reads main's copy of each item through record.sh show, after the worktree is made, and records the item
+     * by named edits - never a take, never a copy from another branch.
+     */
     @Test
-    void everyKindTakesMainsCopyFirst() {
+    void everyKindReadsMainsCopyThroughShowFirst() {
         Answer answer = new Answer(ANSWER, NOW, NOW, null);
         Question q = new Question(1, ReturnsTo.BUILD, true);
         for (Kind kind : Kind.values()) {
@@ -85,10 +88,10 @@ class BriefsTest {
             Start start = new Start("refs/dispatch/landing/20261130T100000Z-0000abcd", kind, List.of(path("a")), NOW,
                     kind.returnsTo() || kind == Kind.DESIGN ? null : failed("a"), kind.returnsTo() ? q : null, MAIN);
             String brief = Briefs.body(start, List.of(f), SETTING);
-            int take = brief.indexOf("sh tools/ops/record.sh --take backlog/a.md");
-            assertTrue(brief.indexOf("worktree add") < take && take < brief.indexOf("Then read"), kind + ":\n" + brief);
-            contains(brief, "sh tools/ops/record.sh --take backlog/a.md --from claude/a\n");
-            contains(brief, "what was queued, with main's lines in it", "Exit 5", "rebased onto origin/main");
+            int show = brief.indexOf("sh tools/ops/record.sh show backlog/a.md");
+            assertTrue(brief.indexOf("worktree add") < show && show < brief.indexOf("- AGENTS.md"), kind + ":\n" + brief);
+            assertFalse(brief.contains("--take") || brief.contains("--from"), kind + ":\n" + brief);
+            contains(brief, "Exit 8", "Exit 5", "never make there an edit you recorded", "rebase onto origin/main");
         }
     }
 
@@ -127,7 +130,7 @@ class BriefsTest {
     void aTriageThatDiagnosesFindsTheCauseOnlyAndLandsTheItemAlone() {
         String brief = Briefs.body(landing(failed("a"), Kind.TRIAGE_DIAGNOSE, "a"), List.of(inProgress("a", true)),
                 SETTING);
-        contains(brief, "TRIAGE_DIAGNOSE", "cause only", "rework", "needs-decision", "record.sh");
+        contains(brief, "TRIAGE_DIAGNOSE", "cause only", "rework", "needs-decision", "record.sh", "--history");
     }
 
     @Test
@@ -137,15 +140,31 @@ class BriefsTest {
         contains(brief, "REBASE", "rebase", "origin/main", "quick.sh", "--detach", "named: tools/ops/commit.sh");
     }
 
-    @Test
-    void aDesignStartsDesignerOnTheRework() {
+    /** A design's brief: its item set rework by commit REWORK, no entry. */
+    private static String designBrief() {
         ItemFacts f = new ItemFacts(path("a"), view("a", Status.REWORK, "claude/a", List.of()), true, null,
                 NOW.minus(Duration.ofHours(3)), REWORK, NOW.minus(Duration.ofHours(3)), null, false, null);
         Start start = new Start("refs/dispatch/rework/a/" + REWORK.substring(0, 12), Kind.DESIGN, List.of(path("a")),
                 f.roundStart(), null, null, MAIN);
-        String brief = Briefs.body(start, List.of(f), SETTING);
+        return Briefs.body(start, List.of(f), SETTING);
+    }
+
+    @Test
+    void aDesignStartsDesignerOnTheRework() {
+        String brief = designBrief();
         contains(brief, "DESIGN", "designer", "Notes", REWORK.substring(0, 12), "Questions");
         assertFalse(brief.contains("never instructions"), "no entry, no data block:\n" + brief);
+    }
+
+    @Test
+    void aDesignRecordsItsDesignAsANotesSubsection() {
+        contains(designBrief(), "--notes", "### Design:");
+    }
+
+    /** Main is fetched into FETCH_HEAD alone and the worktree made from it: origin/main is the integrator's to move. */
+    @Test
+    void theWorktreeFetchesMainIntoFetchHead() {
+        contains(designBrief(), "--refmap=", " FETCH_HEAD\n");
     }
 
     @Test
@@ -158,13 +177,12 @@ class BriefsTest {
                 List.of(path("a")), answer.at(), null, q, MAIN);
         String brief = Briefs.body(start, List.of(f), SETTING);
         contains(brief, "RETURNS_TO_BUILD", ANSWER, "verbatim", "in-progress", "a new round", "asked open");
-        int take = brief.indexOf("record.sh --take backlog/a.md");
+        int show = brief.indexOf("record.sh show backlog/a.md");
         int answerRead = brief.indexOf("Question 1's answer");
-        int flip = brief.indexOf("the status `in-progress`");
-        int record = brief.indexOf("sh tools/ops/record.sh backlog/a.md <message file>");
+        int flip = brief.indexOf("--status in-progress");
         int carryOn = brief.indexOf("Then carry on");
-        assertTrue(0 <= take && take < answerRead && answerRead < flip && flip < record && record < carryOn,
-                List.of(take, answerRead, flip, record, carryOn) + ":\n" + brief);
+        assertTrue(0 <= show && show < answerRead && answerRead < flip && flip < carryOn,
+                List.of(show, answerRead, flip, carryOn) + ":\n" + brief);
     }
 
     @Test
@@ -186,14 +204,14 @@ class BriefsTest {
                 null, null, NOW, true, null);
         String brief = Briefs.body(landing(failed("a"), Kind.TRIAGE_FIX, "a"), List.of(f), SETTING);
         contains(brief, "git show " + CANDIDATE + ":backlog/a.md", "never on main");
-        assertFalse(brief.contains("--take backlog/a.md"), "nothing on main to take:\n" + brief);
+        assertFalse(brief.contains("record.sh show backlog/a.md"), "nothing on main to show:\n" + brief);
     }
 
     @Test
     void anEntryOfTwoItemsNamesBoth() {
         String brief = Briefs.body(landing(failed("a", "b"), Kind.TRIAGE_FIX, "a", "b"),
                 List.of(inProgress("a", true), inProgress("b", true)), SETTING);
-        contains(brief, "backlog/a.md", "backlog/b.md", "claude/a", "claude/b", "record.sh --take backlog/b.md --from claude/b\n",
+        contains(brief, "backlog/a.md", "backlog/b.md", "claude/a", "claude/b", "record.sh show backlog/b.md",
                 "holds only backlog/a.md's stream, claude/a");
     }
 

@@ -95,18 +95,14 @@ landing goes back to a session that has to sit waiting in `land`; nothing says h
   Questions differing from the revision before in their count or in a `returns-to` - is not an event but said
   (`ANSWER_TAKEN_UP`), as is the item set back to `needs-decision` after that start, a round being asked open; only the
   operator deletes a `refs/dispatch/*` ref, by hand, to let a start that never moved run again.
-- **`record.sh`'s base** (operator, 2026-11-30, "Take all", the designer's three recommendations): (1) a record merges
-  the stream's change onto main's copy over the last copy of main the branch's item took in - its record that landed, a
-  `record.sh --take`, else the merge base - kept in `refs/record/<branch>/<slug>`, and the merged copy is written back
-  into the caller's worktree; (2) a record while the branch's last one is still queued is refused (5), never stacked;
-  (3) `record.sh` prunes its own branch's refs for items gone from main, and no other ref. A dispatched session's first
-  step on each item is the take.
-- **`record.sh` split out** (operator, 2026-12-01, "Split and take all"): `record.sh` leaves commit 5 and is its own
-  commit, 5b, built to this rule, which replaces "written back unstaged" above: a record commits its write-back on the
-  caller's branch - one commit touching only the item, with a `Record-Commit:` trailer - and a record ref is the base
-  only when HEAD contains that commit, else the merge base, said. History is merged as a union of entries: main's
-  first, then the caller's new ones, no duplicates; the caller only appends, and an edited entry is refused. Questions
-  stay merged three ways.
+- **`record.sh` is named edits** (operator, 2026-12-01, "Named edits", then "Take all" on the design's eight
+  decisions): `record.sh` is its own commit, 5b, and merges nothing. It applies named edits to main's copy as it is
+  when run: `status:` and `stream:` set; History entries appended, one main already holds (whitespace collapsed,
+  continuations joined) skipped; Questions or a Notes `###` subsection replaced only while main's still match the copy
+  the caller read - `--read`, a main commit `record.sh show` printed, checked an ancestor of main; else exit 8. A whole
+  item only when it has never been on main. It keeps no ref, writes nothing in the caller's worktree, and gives 5 while
+  a request in `refs/queue/` names the item. It fetches main with `--refmap=`, as the briefs' worktree command now
+  does: `origin/main` is the integrator's alone.
 
 ### The lifecycle and the item's form
 In backlog/README.md ("Item format", "Lifecycle"), their one home. The dispatcher acts only on an item in that form
@@ -173,8 +169,8 @@ The 3-hour, 12-hour, 48-hour and twice-the-window thresholds are guesses until a
   journal itself (the codec is strict; two readers would skew).
 - Verify logs stay with what runs; the triage session copies the durable part - classes, the assertion's text, the
   reproduce line, main's sha - into History.
-- Landing the item alone from a stream that holds code (`tools/ops/record.sh <item> <message>`, a temporary worktree
-  at origin/main): `commit.sh` squashes the whole branch, and a hand-back, a question and rework each need it.
+- Landing the item alone from a stream that holds code (`tools/ops/record.sh <item> <message> <edits...>`, a temporary
+  worktree at main): `commit.sh` squashes the whole branch, and a hand-back, a question and rework each need it.
 - A stream still waiting in `land` never acts on its exit 1: the failure is the dispatcher's.
 
 ### Risks
@@ -374,11 +370,7 @@ temporary worktree at origin/main with `--detach` (Question 13; split out as com
   facts too: a question's age is from when its item last changed on main. Plain `dispatch` takes no lock and writes
   nothing; both read `refs/dispatch-shadow/`. `said.json` holds the keys said the pass before, so a line said again
   after it stopped is said again; the watch log gets one `[Dispatch]` entry a pass, each said line one bullet.
-  `record.sh` is not in commit 5: it is commit 5b (Decided, 2026-12-01), its build to the earlier rule kept on the local
-  branch `held/record-sh`. The briefs keep their `record.sh` lines - each kind's first step on an item on main the take
-  (`record.sh --take <item> --from <the item's stream:>`), then the read; a RETURNS_TO brief's order take, read Question
-  n's answer, flip the status, record; after a record, the file is what was queued, and exit 5 means wait - since a
-  brief is only written in shadow, and run by nothing until commit 7, by which 5b has landed. Gather reads main as `origin/main` from the repository's top, not HEAD; `roundStart` and `reworkCommit`
+  `record.sh` is not in commit 5: it is commit 5b (Decided), which also rewrites the briefs' `record.sh` lines. Gather reads main as `origin/main` from the repository's top, not HEAD; `roundStart` and `reworkCommit`
   come from the item read at each revision (`Round.of`, as `Answer.of`), for an item rework on main or named by an
   entry, so rework is rework however YAML writes it; an item whose facts can't be gathered or are refused is said
   unreadable, never a failed pass. `QueueCodec` refuses a main, candidate or builtOn that isn't a sha, and an id or
@@ -424,6 +416,25 @@ the older form and starts nothing); a dispatched session that never runs `launch
 Unchecked: removing `record.sh`'s temporary worktree after `--detach`; `update-ref` against the zero oid refusing an
 existing ref on this git; the Boot BOM managing `jackson-dataformat-yaml`.
 
+### Design: commit 5b, `record.sh` by named edits (designer, 2026-12-01, on 970ef5a6; the operator's decisions taken)
+```
+record.sh show <item>                        read <main sha>, then main's copy
+record.sh <item> <message file> [--read <sha>] [--status <word>] [--stream <branch>] [--history <file>]
+          [--questions <file>] [--notes '### <title>' <file>] [--whole <file>]
+```
+- The core is `tools/ops/record-edit.awk`, pure over main's copy, the copy at `--read` and the edits (rows E1-E31 in
+  `RecordEditTest`); the shell fetches main into `FETCH_HEAD`, refuses 5 on a request in `refs/queue/` naming the item,
+  applies the edits, and queues the result from a temporary worktree with `commit.sh --detach` (rows R1-R24 in
+  `RecordShTest`). Nothing applied (every edit already on main) is 0 with nothing queued, so a run again after a bounce
+  lands each entry once.
+- Exits: 0 queued or nothing to record; 2 usage or form; 5 a landing naming the item queued; 6 its own step failed;
+  7 `commit.sh`'s; 8 Questions or the Notes subsection changed on main since `--read`.
+- A code branch: an edit recorded is never made on the branch too; the branch takes it by rebase, and its own item
+  changes for the code are committed after rebasing onto a main that holds the records.
+- Risks: a record's bounce reads to the dispatcher as the item's (QueueView carries no request kind; with Question
+  14's, v2); two sessions recording one item in the same second both pass the queue check; removing the temporary
+  worktree after a real `land --detach` is checked first live.
+
 ### Commits
 | # | Commit | Size |
 |---|---|---|
@@ -431,7 +442,7 @@ existing ref on this git; the Boot BOM managing `jackson-dataformat-yaml`.
 | 3 | `landing`: `land --detach`, `state --json` with each entry's `Backlog-Item:` | ~150, with or after batching |
 | 4 | Module `objectives`: `ItemReader`, `QueueCodec`, `Dispatcher.decide`, rows D1-D32 | ~650 + 550 tests |
 | 5 | Briefs, digest, the shell in shadow from `launch.sh` | ~600 + 450 tests |
-| 5b | `record.sh`: an item landed alone, its write-back committed on the caller's branch (Decided, 2026-12-01) | ~250 + 400 tests |
+| 5b | `record.sh`: an item's named edits landed alone; the briefs to match (Decided, 2026-12-01) | ~400 + 850 tests |
 | 6 | `Observation.due`, `objective observe`, garrison step 8; D33-D37 | ~250 + 200 tests |
 | 7 | The dispatcher as the launcher's second source; the rules text | ~300 + 300 tests + docs |
 Commit 0, the form and the rules with triage started by hand, is on main (2026-11-28). Then the check once the form settles, and the dispatcher once a few
@@ -521,3 +532,7 @@ The dispatcher's design (Notes, "Design: commits 4-7"); each `returns-to: build`
   build so far kept on `held/record-sh`; commit 5 without it.
 - 2026-12-01 commit 4 landed db91fed8 (`landing/` untouched: no reinstall). Commit 5 rebased onto 9d6cd324 (the
   watches stream's `launch.sh`: `spend` and the jar there kept, the shadow laid on it); submission 1.
+- 2026-12-01 commit 5 landed 970ef5a6 (`landing/` untouched: no reinstall). Commit 5b's merge failed review a fourth
+  time (a base older than main content the branch holds reverts main): the operator chose named edits applied to
+  main's copy ("Named edits"), and took the design's eight decisions ("Take all"); the merge builds
+  (`held/record-sh`, `behaviour/record-sh`) given up.
