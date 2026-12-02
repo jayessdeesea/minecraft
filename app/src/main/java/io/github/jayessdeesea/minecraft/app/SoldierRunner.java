@@ -5917,7 +5917,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
         torchmakerRef.set(torchmaker);
         Lamplighter lamplighter = new Lamplighter(name, inventory, footing, torchClaims);
         lamplighters.put(name, lamplighter);
-        Hunter hunter = new Hunter(name, huntClaims);
+        Hunter hunter = new Hunter(name, huntClaims, inventory, state.timings(Hands.Routine.HUNTER));
         hunters.put(name, hunter);
         Mason mason = new Mason(name, inventory, footing, wallClaims, state.timings(Hands.Routine.MASON));
         masons.put(name, mason);

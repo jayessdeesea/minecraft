@@ -175,7 +175,7 @@ public final class EntityTracker {
     }
 
     /** The entity type of a dropped item stack, {@code minecraft:item}, in protocol 777's registry. */
-    static final int ITEM_TYPE_ID = 72;
+    public static final int ITEM_TYPE_ID = 72;
     /** {@code minecraft:arrow} and {@code minecraft:spectral_arrow}, in protocol 777's registry: what skeletons and strays loose. */
     static final Set<Integer> ARROW_TYPE_IDS = Set.of(6, 126);
     /**

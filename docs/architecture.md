@@ -134,8 +134,9 @@ in as an argument, never held as ambient/global state. This is deliberate, not i
     under, and `PlaySession.acknowledged()` is the highest the server has acknowledged on that connection. The ack
     follows on the wire the block's update its act caused, so acknowledged and the cell not holding what was wanted is
     refused at once, and the cell holding it is confirmed, ack or not (`bot.script.BlockAnswer`; a click's answer is
-    `SlotAnswer`, a kill's pickup `PickupAnswer`, each kind's expected and deadline ticks `Answer`). No routine reads
-    them yet (backlog/confirmed-acts.md).
+    `SlotAnswer`, a kill's pickup `PickupAnswer`, each kind's expected and deadline ticks `Answer`). The `Hunter` reads
+    its kill's pickup so - it waits where the kill fell, on its drops, till their count rises or nothing is left to pick
+    up, never a fixed pause; no other routine reads them yet (backlog/confirmed-acts.md).
 
 - **One routine has the hands at a time, by one priority order** (`bot.Hands`). Routines tick in
   that order, each told whether it's free: free while no other is under way. Nothing preempts;

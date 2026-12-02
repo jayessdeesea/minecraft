@@ -431,7 +431,8 @@ up or down of it, as an animal in a cave below is near only as the crow flies. O
 hunter's: the force's hunters share their claims, and the next goes to the next animal (live, eight
 chased one twelve blocks down a cave and built steps toward it), and its walk to the animal needn't
 match the animal's height. It strikes it each
-time its weapon is charged and stands where it fell for the meat (`bot.supply.Hunter`); one it
+time its weapon is charged and waits where it fell, on its drops, till the meat is in hand or nothing is left
+there to pick up (`bot.supply.Hunter`); one it
 gives up on after a minute's chase it leaves for two. Food comes first:
 a soldier below food 18 with a ration in its pack, or wanting food with game in sight, puts down
 its day's work - gathering, lighting, walling, farming, planting - at its next step, and eats or

@@ -1,6 +1,13 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
 import io.github.jayessdeesea.minecraft.bot.BodyMeasures;
+import io.github.jayessdeesea.minecraft.bot.script.Answer;
+import io.github.jayessdeesea.minecraft.bot.script.Answered;
+import io.github.jayessdeesea.minecraft.bot.script.PickupAnswer;
+import io.github.jayessdeesea.minecraft.bot.script.Timed;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
+import io.github.jayessdeesea.minecraft.bot.world.Inventory;
+import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry.ItemClass;
 import io.github.jayessdeesea.minecraft.bot.world.TrackedEntity;
 import io.github.jayessdeesea.minecraft.bot.world.WorldView;
 import io.github.jayessdeesea.minecraft.command.Position;
@@ -9,6 +16,7 @@ import org.apache.logging.log4j.Logger;
 
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -19,7 +27,8 @@ import java.util.function.IntPredicate;
  * pre-combat checks): a cow, pig, sheep, chicken or rabbit within {@link #SEARCH_RADIUS} of its
  * hunting ground - its squad's objective, so one hunt after another doesn't carry it off.
  * It walks at it, strikes it from arm's length each time the weapon in hand is charged, and once it
- * dies walks over where it fell for the meat. Raw meat is a ration, eaten as any other.
+ * dies waits where it fell, or on its drops, till the pickup is answered ({@link PickupAnswer}): the count of what game
+ * drops risen, or nothing left there to pick up. Raw meat is a ration, eaten as any other.
  *
  * <p>An animal runs when hit, so this is chase, not a script: each tick it re-reads where the
  * animal is. One out of sight for {@link #LOST_TICKS} is let go. The swing goes out through the
@@ -40,8 +49,8 @@ public final class Hunter {
     public static final int STARVING_FOOD = 6;
     /** Ticks without sight of the quarry before it's given up. */
     static final int LOST_TICKS = 100;
-    /** Ticks spent standing where the quarry fell, for its drops to be picked up. */
-    static final int PICKUP_TICKS = 40;
+    /** What game drops - meat, wool, a feather - whose count risen answers a kill's pickup. */
+    static final List<ItemClass> DROPS = List.of(ItemClass.FOOD, ItemClass.WOOL, ItemClass.FEATHER);
     /** Ticks a hunt may take, all told, before the soldier stops chasing. */
     static final int HUNT_TICKS = 1200;
     /**
@@ -55,11 +64,24 @@ public final class Hunter {
     private final Map<Integer, Long> givenUp = new HashMap<>();
     private long ticks;
 
+    /**
+     * A kill's pickup awaiting its answer: the count of {@link #DROPS} held at the last strike, before the server could
+     * answer it; the animal killed; where it fell; and the tick it was seen gone.
+     */
+    record Pickup(int countBefore, int quarry, Position fell, long killTick) {
+    }
+
     private final String name;
+    private final Inventory inventory;
+    private final Timings.Kept timings;
     private Integer quarry;
     private Position lastSeen;
     private int unseenTicks;
-    private int pickupTicks;
+    private Optional<Pickup> pickup = Optional.empty();
+    /** The drop nearest where the quarry fell, while its pickup waits: where to stand. */
+    private Optional<Position> dropAt = Optional.empty();
+    /** The count of {@link #DROPS} at this hunt's last strike; none struck yet, none. */
+    private OptionalInt countAtStrike = OptionalInt.empty();
     private int huntTicks;
     private int chargeTicks;
 
@@ -69,14 +91,15 @@ public final class Hunter {
      */
     private final Map<Integer, String> claims;
 
-    public Hunter(String name) {
-        this(name, new java.util.concurrent.ConcurrentHashMap<>());
-    }
-
-    /** A hunter sharing {@code claims} with the force's others. */
-    public Hunter(String name, Map<Integer, String> claims) {
+    /**
+     * A hunter sharing {@code claims} with the force's others, its kills' pickups read off {@code inventory} and timed
+     * into {@code timings}, the HUNTER routine's.
+     */
+    public Hunter(String name, Map<Integer, String> claims, Inventory inventory, Timings.Kept timings) {
         this.name = name;
         this.claims = claims;
+        this.inventory = inventory;
+        this.timings = timings;
     }
 
     /** Whether there's game of the {@code kinds} wanted within {@link #radius} of {@code ground} to hunt: the force's stock isn't game. */
@@ -95,12 +118,12 @@ public final class Hunter {
     }
 
     public synchronized boolean active() {
-        return quarry != null || pickupTicks > 0;
+        return quarry != null || pickup.isPresent();
     }
 
-    /** Where the soldier should be: at the quarry, or where it fell. */
+    /** Where the soldier should be: at the quarry, or on its drops, or where it fell. */
     public synchronized Optional<Position> standAt() {
-        return active() ? Optional.ofNullable(lastSeen) : Optional.empty();
+        return pickup.isPresent() ? dropAt.or(() -> pickup.map(Pickup::fell)) : active() ? Optional.ofNullable(lastSeen) : Optional.empty();
     }
 
     /**
@@ -122,12 +145,13 @@ public final class Hunter {
         if (chargeTicks > 0) {
             chargeTicks--;
         }
+        // Answered before the wanting is: the meat picked up may be what ends the hunt.
+        pickup.ifPresent(p -> answer(p, world));
         if (!wanted) {
             stop();
             return OptionalInt.empty();
         }
-        if (pickupTicks > 0) {
-            pickupTicks--;
+        if (pickup.isPresent()) {
             return OptionalInt.empty();
         }
         if (quarry == null) {
@@ -143,6 +167,7 @@ public final class Hunter {
                 return OptionalInt.empty(); // another took it first
             }
             quarry = nearest.get().entityId();
+            countAtStrike = OptionalInt.empty();
             lastSeen = nearest.get().position();
             unseenTicks = 0;
             huntTicks = 0;
@@ -151,12 +176,18 @@ public final class Hunter {
         Optional<TrackedEntity> seen = world.gameNear(soldier, radius * 2).stream()
                 .filter(e -> e.entityId() == quarry).findFirst();
         if (seen.isEmpty()) {
-            // Gone from the tracker: killed, most likely, if it was within reach last we saw it.
-            if (++unseenTicks > LOST_TICKS || distance(soldier, lastSeen) <= BodyMeasures.ATTACK_REACH + 1) {
-                LOG.info("{} {} the animal it hunted at {}", name, unseenTicks > LOST_TICKS ? "lost" : "killed", lastSeen);
+            // Gone from the tracker: killed, most likely, if it was within reach last we saw it - and struck this hunt;
+            // unstruck, it died to something else or walked off, and the pack's count is no kill's to answer.
+            boolean near = distance(soldier, lastSeen) <= BodyMeasures.ATTACK_REACH + 1;
+            boolean killed = near && countAtStrike.isPresent();
+            if (++unseenTicks > LOST_TICKS || near) {
+                LOG.info("{} {} the animal it hunted at {}", name, killed ? "killed" : near ? "saw gone, not killed," : "lost", lastSeen);
                 claims.remove(quarry, name);
+                if (killed) { // a lost one left nothing here to pick up
+                    pickup = Optional.of(new Pickup(countAtStrike.getAsInt(), quarry, lastSeen, ticks));
+                    answer(pickup.get(), world);
+                }
                 quarry = null;
-                pickupTicks = PICKUP_TICKS;
             }
             return OptionalInt.empty();
         }
@@ -176,9 +207,48 @@ public final class Hunter {
         }
         if (distance(soldier, lastSeen) <= BodyMeasures.ATTACK_REACH && chargeTicks == 0) {
             chargeTicks = charge;
+            countAtStrike = OptionalInt.of(dropsHeld()); // before the strike goes: its answer may be the kill, picked up before it's seen gone
             return OptionalInt.of(quarry);
         }
         return OptionalInt.empty();
+    }
+
+    private int dropsHeld() {
+        return DROPS.stream().mapToInt(inventory::count).sum();
+    }
+
+    /** {@code p} answered this tick, or its deadline met. Confirmed or unanswered, it's timed and done; the hunter goes on. */
+    private void answer(Pickup p, WorldView world) {
+        Answered answered = answered(p, world, this::dropsHeld);
+        // On the ground under a drop, not at its height: a drop bounces (Digger's stand).
+        dropAt = world.itemsNear(p.fell(), Digger.DROP_RADIUS).stream().findFirst().map(d -> new Position(d.x(), Math.floor(d.y()), d.z()));
+        int took = (int) (ticks - p.killTick());
+        if (answered instanceof Answered.Confirmed confirmed) {
+            LOG.info("{}: pickup confirmed {} ticks after the kill at {}{}", name, took, p.fell(),
+                    confirmed.note().isEmpty() ? "" : " - " + confirmed.note());
+            timings.timed("pickup", "pickup", Answer.PICKUP.expectedTicks(), took, Timed.Outcome.CONFIRMED);
+            pickup = Optional.empty();
+        } else if (took >= Answer.PICKUP.deadlineTicks()) {
+            LOG.warn("{}: step 'pickup' failed - expected the drops of the animal killed at {} within {} ticks; they didn't come",
+                    name, p.fell(), Answer.PICKUP.deadlineTicks());
+            timings.timed("pickup", "pickup", Answer.PICKUP.expectedTicks(), took, Timed.Outcome.UNANSWERED);
+            pickup = Optional.empty();
+        }
+        if (pickup.isEmpty()) {
+            dropAt = Optional.empty();
+        }
+    }
+
+    /**
+     * {@code p}'s answer now, the count of what game drops read by {@code held}: the world read first, then the count. A
+     * drop walked onto between the two reads is then seen near and its count risen - confirmed; read the other way, the
+     * old count and no drop near would be taken for none dropped.
+     */
+    static Answered answered(Pickup p, WorldView world, java.util.function.IntSupplier held) {
+        boolean removed = world.gameNear(p.fell(), Digger.DROP_RADIUS).stream().noneMatch(e -> e.entityId() == p.quarry());
+        boolean dropsNear = !world.itemsNear(p.fell(), Digger.DROP_RADIUS).isEmpty();
+        int now = held.getAsInt();
+        return PickupAnswer.of(p.countBefore(), now, removed, dropsNear);
     }
 
     private static double distance(Position a, Position b) {
@@ -190,8 +260,10 @@ public final class Hunter {
         if (quarry != null) {
             claims.remove(quarry, name);
         }
+        // A pickup still waiting is left untimed, as a script's interrupted act is: no answer came, and none was due yet.
+        pickup = Optional.empty();
+        dropAt = Optional.empty();
         quarry = null;
         lastSeen = null;
-        pickupTicks = 0;
     }
 }

@@ -191,6 +191,11 @@ final class SimServer {
             zombies.tick(players.values().stream().map(p -> new SimZombies.Target(() -> p.position, () -> p.health > 0, p.name, p::hurt)).toList(),
                     (id, z) -> players.values().forEach(p -> p.listeners.onEntityMove().accept(new EntityMove(id, z[0], z[1], z[2]))));
         }
+        animals.pickedUp().forEach(drop -> {
+            players.values().forEach(p -> p.listeners.onEntitiesRemoved().accept(List.of(drop.item())));
+            Optional.ofNullable(players.get(drop.killer())).ifPresent(Player::pickUpKill);
+            log.add(drop.killer() + " picked up the drops " + drop.item());
+        });
         animals.follow(players.values().stream().filter(p -> p.health > 0).map(p -> new SimAnimals.Tempter(p.position.x(), p.position.y(), p.position.z(),
                 p.heldItem().flatMap(ItemClassRegistry::classOf))).toList(), (id, a) -> players.values().forEach(p -> p.listeners.onEntityMove().accept(new EntityMove(id, a[0], a[1], a[2]))));
         grow();
@@ -406,6 +411,13 @@ final class SimServer {
             return s == null ? Optional.empty() : Optional.of(s[0]);
         }
 
+        /** A sheep's drops into its hands: a white wool and a mutton. */
+        void pickUpKill() {
+            give(itemOf(ItemClass.WOOL));
+            give(itemNamedOrMinus("mutton"));
+            sync();
+        }
+
         private void give(int item) {
             for (int pass = 0; pass < 2; pass++) {
                 for (int slot : order()) {
@@ -479,14 +491,20 @@ final class SimServer {
         @Override
         public void attack(int entityId) {
             stream.act(() -> {
+                double[] fell = Optional.ofNullable(animals.at(entityId)).map(double[]::clone).orElse(null);
                 SimAnimals.Hit hit = animals.hit(entityId, position.x(), position.z(), heldItem().map(i -> i == ITEM_WOODEN_SWORD ? 4 : 1).orElse(1));
                 if (hit == SimAnimals.Hit.OUT_OF_REACH) {
                     log.add(name + " REFUSED: attack on " + entityId + " out of reach");
                 } else if (hit == SimAnimals.Hit.KILLED) {
                     players.values().forEach(p -> p.listeners.onEntitiesRemoved().accept(List.of(entityId)));
-                    give(itemOf(ItemClass.WOOL)); // its drops walked onto at once: the hunter stands over them
-                    give(itemNamedOrMinus("mutton"));
-                    sync();
+                    if (animals.drops.lie()) { // on the ground where it fell, picked up as the scenario says
+                        int item = nextEntity++;
+                        players.values().forEach(p -> p.listeners.onEntitySpawn().accept(new EntityUpdate(item, UUID.randomUUID(),
+                                io.github.jayessdeesea.minecraft.bot.world.EntityTracker.ITEM_TYPE_ID, fell[0], fell[1], fell[2])));
+                        animals.lie(item, name);
+                    } else if (animals.drops.any()) {
+                        pickUpKill(); // its drops walked onto at once: the hunter stands over them
+                    }
                     log.add(name + " killed sheep " + entityId);
                 }
                 if (hit != SimAnimals.Hit.NONE) {

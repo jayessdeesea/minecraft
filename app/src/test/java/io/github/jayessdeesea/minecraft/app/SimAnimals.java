@@ -31,6 +31,41 @@ final class SimAnimals {
     record Tempter(double x, double y, double z, Optional<ItemClass> held) {
     }
 
+    /**
+     * When a kill's drops reach its killer, set per scenario: at once by default, walked onto where it fell; or they lie
+     * there as an item entity, picked up {@code Late(n)} server ticks after the kill or {@code Never}; or there are none.
+     */
+    record Drops(boolean any, SimAnswers.When when) {
+
+        static final Drops AT_ONCE = new Drops(true, SimAnswers.AT_ONCE), NONE = new Drops(false, SimAnswers.AT_ONCE);
+
+        /** Whether they lie on the ground a while, an item entity, rather than go into the killer's hands at once. */
+        boolean lie() {
+            return any && !(when instanceof SimAnswers.AtOnce);
+        }
+    }
+
+    /** A kill's drops on the ground: their item entity, who killed it, and the tick they are picked up (never: MAX_VALUE). */
+    record Lying(int item, String killer, long due) {
+    }
+
+    Drops drops = Drops.AT_ONCE;
+    private final List<Lying> lying = new java.util.ArrayList<>();
+    private long ticks;
+
+    /** A kill's drops left on the ground as item entity {@code item}, picked up by {@code killer} as {@link #drops} says. */
+    void lie(int item, String killer) {
+        lying.add(new Lying(item, killer, drops.when() instanceof SimAnswers.Late late ? ticks + late.ticks() : Long.MAX_VALUE));
+    }
+
+    /** One server tick: the drops picked up this tick, taken off the ground. */
+    List<Lying> pickedUp() {
+        ticks++;
+        List<Lying> due = lying.stream().filter(l -> l.due() <= ticks).toList();
+        lying.removeAll(due);
+        return due;
+    }
+
     /** Each animal by entity ID: x, y, z, health, type. */
     private final Map<Integer, double[]> animals = new LinkedHashMap<>();
     private final SimServer.Terrain blocks;

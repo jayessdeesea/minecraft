@@ -18,7 +18,6 @@ routines are written in it. These are not:
 | A route's block placed (pillar, bridge, step) | `ChunkCache.standIn`, `RouteSteps.tick`, `Mover`, `Footing.place`/`placeClearing` | the send: the cache shows the block before the server does, a timer (`STAND_IN_MILLIS`) rolls it back | the block update |
 | Harvest, sow, torch broken in passing | `InPassing`, `Builder` ~228, `RouteSteps.tick` | the send; `harvested`/`sown` count sends | the block update; counters count confirmed changes |
 | Hotbar swap, merge, throw | `Pack.SETTLE_TICKS`, `ScoutMissions.swapWait` | 20 or 40 ticks, nothing read | the slot update |
-| Pickup after a kill | `Hunter` ~129 | a fixed 40-tick pause | the inventory count, or the drop gone |
 | Equip at stand-to | `SoldierRunner` ~6779, `Armourer` ~448 | re-derived every 40 ticks | the equipment update |
 | A dig's break, a placement's refusal | `Digger`, `Breacher`, `Mason`, `Builder` | the block update or a deadline | the server's Acknowledge Block Change with the act's sequence: "processed, and the block isn't there" fails at once |
 
@@ -73,9 +72,9 @@ Set Container Content (rarely, on a matching id, slot updates instead); a click 
 
 Pending acts: `Mover.inFlight` (route block), `InPassing.pending: Map<BlockPos, BlockAct>` per Farmer (replaces
 `sownAt`), `Builder.clearing`, `Pack.inFlight` (replaces `settle`), the scout's `swap` (replaces `swapWait`),
-`SoldierState.StandTo` (off the runner's fields), `Armourer.equipping`, `Hunter.pickup(countBefore, quarry, killTick)`
-(replaces `pickupTicks`). Nothing survives a reconnect: an act's sequence is never acked on a new session, so it fails
-loud at its deadline.
+`SoldierState.StandTo` (off the runner's fields), `Armourer.equipping`, `Hunter.pickup` (built, G4). Nothing survives a reconnect: an act's sequence is never acked on a
+new session, so it fails loud at its deadline. The hunter's pickup is the exception: it goes, untimed, with its
+connection's `Hunter`, as an interrupted act does.
 
 ### Decisions (pure) and their rows
 `Overrun.of(act, expected, ticks)`: present iff `expected > 0 && ticks > FACTOR * expected` (strict, as
@@ -131,7 +130,7 @@ states an expected time (or fails as it acts, for a step that says its expectati
 runner's `Handover`, `builder`/`placer`/`sealer` (`Builder`), `doorway` (`Breacher`) and `Mason`. Still to thread,
 each in its gap's commit: `Digger` (built by `Gatherer`, `Farmer`, `Forester`, `Clearer`, `Armourer`), the `Builder`s
 and `Breacher`s those routines build (`Farmer`, `Filler`, `Fitter`, `Fixtures`, `Forester`, `Miner`), the runner's
-`stepCutter` (no routine holds the hands for it) and `lidCutter`, and `Pack`, `Hunter`, `Armourer` (no script yet).
+`stepCutter` (no routine holds the hands for it) and `lidCutter`, and `Pack`, `Armourer` (no script yet).
 Shared pieces 3-5 are built: the ack decoded, `acknowledged()`, `int` sequences; `SimServer` acks after the update, in
 one in-order stream of acts per player that a scenario can hold `Late(n)` or `Never` by kind (`SimAnswers`); the pure
 `BlockAnswer`/`SlotAnswer`/`PickupAnswer`/`Answer`. A `useBlock`'s kind (window or block) is judged as it is sent, so
@@ -143,7 +142,19 @@ G7 dig and placement by ack (`Digger`, `Breacher`, `Mason`, `Builder`; break-tim
 dig fails the next tick); G5 Handover's facing step removed, built: the facing goes out with the walk's confirming tick and the first throw
 the tick after, and `ArchitectureTest.noStepIsConfirmedByNothing` keeps any `Expect` of `() -> true` out of the main
 sources (done when 3, for that pattern) - no late or never sim, a facing has no answer; G2 in-passing harvest/sow/torch counted on confirmation;
-G1 the route (the risky one); G3 `Pack` and the scout's swap; G6 stand-to and the Armourer; G4 the Hunter's pickup.
+G1 the route (the risky one); G3 `Pack` and the scout's swap; G6 stand-to and the Armourer. G4 the Hunter's pickup, built:
+`Hunter.pickup` (the count of what game drops at this hunt's last strike, the quarry, where it fell, the kill's tick)
+is answered each tick by `PickupAnswer`, the world read before the count - a drop walked onto between the reads is then
+seen near and its count risen, never taken for none dropped - its drops those within `Digger.DROP_RADIUS` of where it
+fell, which the hunter stands on; each answer is a `Timed` "pickup" in the HUNTER routine's timings, and one
+unanswered at 100 ticks is a fail line and the hunter goes on. A quarry lost from sight, or gone with no strike this
+hunt, is no kill and has no pickup. `HuntSimulationTest` holds it: drops late (an item entity, picked up `Late(n)`
+server ticks after - `SimAnimals.Drops`), never, and none. Open follow-ups: a hunt that stops being `wanted` on the
+kill's tick (short of food but not hungry with the quarry the only game in sight, or rations reaching 10 from meat
+picked up during the death animation) runs `stop()` before the kill is seen, so no pickup is made (from before G4);
+a dead animal, still tracked for its ~20-tick death animation, can be struck again after its meat is in hand, which
+re-takes the strike count, and an item's removal handled before its slot update reads none near with the old count -
+each then confirms with the note "none dropped" on a real kill (the note and its ticks wrong, the answer right).
 
 ### Operator decisions (operator, 2026-12-01)
 1. A pillar block not yet confirmed when the soldier must land on it is predicted in the soldier's own collision only,
