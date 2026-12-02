@@ -73,8 +73,6 @@ final class SimServer {
     private static final int SECTIONS = 24;
     /** Chunks sent round a soldier on joining: radius 3, 7x7. */
     private static final int VIEW = 3;
-    /** How far from the eyes a block may be broken or clicked: the server's interaction range, with slack. */
-    private static final double REACH = 6;
     /** How far a thrown item carries to be picked up. */
     private static final double THROW_REACH = 5;
 
@@ -376,6 +374,7 @@ final class SimServer {
             this.listeners = listeners;
             this.position = spawn;
             this.spawn = spawn;
+            this.digs = new SimDigs(SimServer.this, clock, name, () -> position, this::heldItem, this::give, slots, () -> held, worn, this::sendSlot);
         }
 
         void hurt(int damage, String cause) {
@@ -560,7 +559,7 @@ final class SimServer {
 
         @Override
         public void useBlock(int x, int y, int z) {
-            if (!reaches(x, y, z)) {
+            if (!SimDigs.reaches(position, x, y, z)) {
                 log.add(name + " REFUSED: use of " + x + "," + y + "," + z + " from " + position);
                 return;
             }
@@ -688,7 +687,7 @@ final class SimServer {
             Optional<ItemClass> using = held.flatMap(ItemClassRegistry::classOf);
             // A hoe tills dirt or grass with nothing on it; seeds go into farmland with nothing on it.
             if (using.equals(Optional.of(ItemClass.HOE)) || using.equals(Optional.of(ItemClass.SEEDS))) {
-                if (!reaches(x, y, z) || block(x, y + 1, z) != AIR) {
+                if (!SimDigs.reaches(position, x, y, z) || block(x, y + 1, z) != AIR) {
                     return;
                 }
                 if (using.get() == ItemClass.HOE && (block(x, y, z) == DIRT || block(x, y, z) == GRASS)) {
@@ -715,7 +714,7 @@ final class SimServer {
                 throw new UnsupportedOperationException("simulated: using " + held + " on block " + block(x, y, z) + " at " + x + "," + y + "," + z);
             }
             int px = x + face.dx, py = y + face.dy, pz = z + face.dz;
-            if (!reaches(x, y, z)) {
+            if (!SimDigs.reaches(position, x, y, z)) {
                 log.add(name + " REFUSED: place at " + px + "," + py + "," + pz + " from " + position);
                 sendSlot(36 + this.held);
                 return;
@@ -889,73 +888,17 @@ final class SimServer {
             log.add(name + " threw away " + stack[1] + " of " + stack[0]);
         }
 
-        /** When each dig of this player's began, by its cell: the server times a dig from its start. */
-        private final Map<Long, Long> digStarted = new HashMap<>();
+        /** This player's digging: when each dig began, and what finishing one does. */
+        private final SimDigs digs;
 
         @Override
         public void startDigging(int x, int y, int z) {
-            digStarted.put(key(x, y, z), clock.millis());
-        }
-
-        /** Whether the cell's centre is within the server's reach of the eyes: it refuses past that. */
-        private boolean reaches(int x, int y, int z) {
-            double dx = x + 0.5 - position.x(), dy = y + 0.5 - (position.y() + 1.62), dz = z + 0.5 - position.z();
-            return dx * dx + dy * dy + dz * dz <= REACH * REACH;
-        }
-
-        /** Whether the dig at the cell finished too soon for what's in hand ({@link SimItems#dugTooFast}). */
-        private boolean dugTooFast(int x, int y, int z, int state) {
-            return SimItems.dugTooFast(state, heldItem().orElse(-1), digStarted.remove(key(x, y, z)), clock.millis());
+            digs.start(x, y, z);
         }
 
         @Override
         public void finishDigging(int x, int y, int z) {
-            if (!reaches(x, y, z)) {
-                log.add(name + " REFUSED: dig at " + x + "," + y + "," + z + " from " + position);
-                return;
-            }
-            int state = block(x, y, z);
-            if (state == AIR || state == WATER) {
-                return;
-            }
-            if (dugTooFast(x, y, z, state)) {
-                log.add(name + " REFUSED: dug " + state + " at " + x + "," + y + "," + z + " too fast for what's in hand");
-                set(x, y, z, state); // the server sends the block back
-                return;
-            }
-            if (state == BEDROCK) {
-                throw new AssertionError(name + " dug at bedrock at " + x + "," + y + "," + z);
-            }
-            drop(state, heldItem()).ifPresent(this::give);
-            if (state == WHEAT_RIPE) {
-                give(itemOf(ItemClass.SEEDS)); // ripe wheat drops its seed too
-            }
-            if (state == CHEST) {
-                // A broken chest spills what it held; the digger beside it picks it up.
-                int[][] held = chests.remove(key(x, y, z));
-                int holding = 0;
-                for (int[] stack : held == null ? new int[0][] : held) {
-                    holding += stack == null ? 0 : stack[1];
-                }
-                log.add(name + " broke a chest at " + x + "," + y + "," + z + " holding " + holding + " item(s)");
-                if (held != null) {
-                    for (int[] stack : held) {
-                        for (int i = 0; stack != null && i < stack[1]; i++) {
-                            give(stack[0]);
-                        }
-                    }
-                }
-            }
-            set(x, y, z, AIR);
-            log.add(name + " dug " + state + " at " + x + "," + y + "," + z);
-            SimBuckets.flow(SimServer.this, x, y, z);
-            int[] tool = slots[36 + held];
-            if (tool != null && uses(tool[0]) != Integer.MAX_VALUE && worn.merge(tool, 1, Integer::sum) >= uses(tool[0])) {
-                worn.remove(tool);
-                slots[36 + held] = null;
-                sendSlot(36 + held);
-                log.add(name + "'s pickaxe broke");
-            }
+            digs.finish(x, y, z);
         }
 
         @Override

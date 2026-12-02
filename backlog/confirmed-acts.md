@@ -16,7 +16,7 @@ routines are written in it. These are not:
 | Act | Where | Done today by | Confirm by |
 |---|---|---|---|
 | A route's block placed (pillar, bridge, step) | `ChunkCache.standIn`, `RouteSteps.tick`, `Mover`, `Footing.place`/`placeClearing` | the send: the cache shows the block before the server does, a timer (`STAND_IN_MILLIS`) rolls it back | the block update |
-| Harvest, sow, torch broken in passing | `Farmer` ~492-524, `Builder` ~228, `RouteSteps.tick` | the send; `harvested`/`sown` count sends | the block update; counters count confirmed changes |
+| Harvest, sow, torch broken in passing | `InPassing`, `Builder` ~228, `RouteSteps.tick` | the send; `harvested`/`sown` count sends | the block update; counters count confirmed changes |
 | Hotbar swap, merge, throw | `Pack.SETTLE_TICKS`, `ScoutMissions.swapWait` | 20 or 40 ticks, nothing read | the slot update |
 | Pickup after a kill | `Hunter` ~129 | a fixed 40-tick pause | the inventory count, or the drop gone |
 | Facing a receiver | `Handover` ~209 | `Expect(() -> true)` | none needed: an act with no answer is not a step |
@@ -122,9 +122,9 @@ Every kind: Waiting at its deadline is UNANSWERED and fails the step loud, as `S
   Default `AtOnce`.
 
 ### Commits
-Room first (`SimServer` at its 1000 lines, `SoldierRunner` at its cap, `Farmer` near 1000): R1 `SimDigs` out of
-`SimServer`; R2 `app.RouteSteps` out of `SoldierRunner` (cap and `RUNNER_FIELDS` down); R3 `bot.supply.InPassing` out
-of `Farmer`. Then the shared pieces: 1 `command.Overrun` and the conventions section; 2 timings in `Script`, the shell,
+The room is made (`SimDigs`, `app.RouteSteps`, `bot.supply.InPassing`); `RouteSteps` is per soldier, while
+`scaffolding`, `stepPlacedAt` and `STEP_FRESH_MILLIS` stay the runner's, shared across soldiers, for G1 to place.
+The shared pieces: 1 `command.Overrun` and the conventions section; 2 timings in `Script`, the shell,
 V012, `acts.sql` (no expectation stated yet); 3 the ack decoded, `acknowledged()`, `int` sequences, `SimServer` acks
 in vanilla order; 4 `SimAnswers`; 5 `BlockAnswer`/`SlotAnswer`/`PickupAnswer`/`Answer`. Then a commit a gap, its sims
 first - late (passes slower, overruns said) and never (fails at the deadline, a known failure until the fix flips it):
@@ -132,18 +132,19 @@ G7 dig and placement by ack (`Digger`, `Breacher`, `Mason`, `Builder`; break-tim
 dig fails the next tick); G5 Handover's facing step removed; G2 in-passing harvest/sow/torch counted on confirmation;
 G1 the route (the risky one); G3 `Pack` and the scout's swap; G6 stand-to and the Armourer; G4 the Hunter's pickup.
 
-### Operator decisions (open)
-1. A pillar block not yet confirmed when the soldier must land on it. Recommended: (A) it hovers at the jump's top
-   until the answer or its deadline (40, under the server's 80-tick float kick). Alternatives: (B) a prediction only
-   its own collision sees, resolved by the ack, never a timer (vanilla's model); (C) no prediction, it lands back and
-   waits.
-2. The factor's one home, given `landing` may not depend on `command`. Recommended: two constants, the rule written
-   once in docs/conventions.md, `ArchitectureTest` holding them equal.
+### Operator decisions (operator, 2026-12-01)
+1. A pillar block not yet confirmed when the soldier must land on it is predicted in the soldier's own collision only,
+   as the vanilla client predicts against its sequence: the chunk cache still holds only what the server sent. The
+   prediction is cleared when the server refuses the block (acknowledged and not there) or never answers by the
+   deadline, never by a timer otherwise; a refusal then goes as decision 6. No hovering: mid-air waits risk the
+   server's flight check.
+2. The factor's one home: two constants, `command.Overrun.FACTOR` and landing's, the rule written once in
+   docs/conventions.md, `ArchitectureTest` holding them equal (`landing` may not depend on `command`).
 3. Expected ticks: BLOCK, SLOT, WINDOW 3; PICKUP 25; deadlines unchanged (40; 100 for a pickup); the field's 5%
    signal tunes them.
-4. An `act` row for every timed act (the ratio's denominator), not only for overruns. Recommended.
+4. An `act` row for every timed act (the ratio's denominator), not only for overruns.
 5. `SimServer` keeps answering at once by default in this item; one tick late by default would move every sim and is
    its own item.
 6. A route placement refused or unanswered counts as a refusal in `refusedStep` and forces a replan (not a CANTCO).
-7. Out of scope unless said: `Digger`'s `MAYBE_DROP_TICKS` pickup wait, Handover's `PICKUP_DELAY_TICKS` (a game rule),
+7. Out of scope: `Digger`'s `MAYBE_DROP_TICKS` pickup wait, Handover's `PICKUP_DELAY_TICKS` (a game rule),
    `PlacementAudit.SENT_MILLIS` (naming, not confirmation).

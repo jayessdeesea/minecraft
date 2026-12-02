@@ -1,6 +1,5 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
-import static io.github.jayessdeesea.minecraft.bot.BodyMeasures.EYE_HEIGHT;
 import io.github.jayessdeesea.minecraft.bot.craft.Recipe;
 import io.github.jayessdeesea.minecraft.bot.farm.ChunkFarm;
 import io.github.jayessdeesea.minecraft.bot.farm.FarmPlan;
@@ -63,6 +62,9 @@ public final class Farmer {
     private final PlaySession session;
     private final Inventory inventory;
     private final Set<BlockPos> claims;
+    private final InPassing inPassing;
+    /** Whether seeds are in hand, built once: read each tick by the sowing done in passing. */
+    private final java.util.function.BooleanSupplier seedsInHand = () -> inHand(ItemClass.SEEDS);
     /** The squad's steps and pillars - a live view the runner keeps - which the earthwork leaves standing. */
     private final Set<BlockPos> steps;
 
@@ -116,6 +118,7 @@ public final class Farmer {
         this.session = session;
         this.inventory = inventory;
         this.claims = claims;
+        this.inPassing = new InPassing(session, inventory, claims);
         this.shared = shared;
         this.steps = steps;
         this.carrier = new WaterCarrier(name, session, inventory);
@@ -461,69 +464,6 @@ public final class Farmer {
         return passedOver.stuck().map(s -> "can't keep the farm: " + s);
     }
 
-    /** How far from its eyes a farmer breaks a crop as it passes: inside the server's reach. */
-    static final double PASSING_REACH = 4.0;
-    /** Ticks between two crops broken in passing: a crop breaks at a touch, and the server takes one a tick. */
-    static final int PASSING_TICKS = 2;
-
-    /**
-     * Ripe wheat of its plot within reach broken as it goes, whatever its job - walking to the next crop, tilling,
-     * sowing - one each {@link #PASSING_TICKS} (operator, 2026-11-20: harvest moving forward). Wheat breaks at a touch,
-     * so a farmer walking a row brings it in: in the squad simulation, stopping at a stand for each crop, 25 a minute.
-     */
-    private void harvestInPassing(Position soldier, WorldView world, FarmPlan farm) {
-        // Crop-ticks: each ripe crop of its plot a tick - over the crops brought in, how long one stands ripe before it's
-        // in, whatever the field's size or how fast it grows (Little's law). So too each bare cell, with seeds carried.
-        ripeTicks += farm.plot().stream().filter(c -> world.wheatAge(c.x(), c.y() + 1, c.z()).orElse(-1) == Digger.RIPE).count();
-        if (inventory.count(ItemClass.SEEDS) > 0) {
-            bareTicks += farm.plot().stream().filter(c -> world.isFarmland(c.x(), c.y(), c.z())
-                    && world.wheatAge(c.x(), c.y() + 1, c.z()).isEmpty() && !world.isSolid(c.x(), c.y() + 1, c.z())).count();
-        }
-        if (ticks % PASSING_TICKS != 0) {
-            return;
-        }
-        double ex = soldier.x(), ey = soldier.y() + EYE_HEIGHT, ez = soldier.z();
-        farm.plot().stream().map(c -> c.offset(0, 1, 0))
-                .filter(crop -> world.wheatAge(crop.x(), crop.y(), crop.z()).orElse(-1) == Digger.RIPE && !claims.contains(crop))
-                .filter(crop -> Math.pow(crop.x() + 0.5 - ex, 2) + Math.pow(crop.y() + 0.5 - ey, 2) + Math.pow(crop.z() + 0.5 - ez, 2)
-                        <= PASSING_REACH * PASSING_REACH)
-                .min(java.util.Comparator.comparingDouble(crop -> Math.pow(crop.x() + 0.5 - ex, 2) + Math.pow(crop.z() + 0.5 - ez, 2)))
-                .ifPresent(crop -> {
-                    session.startDigging(crop.x(), crop.y(), crop.z());
-                    session.finishDigging(crop.x(), crop.y(), crop.z());
-                    harvested++;
-                });
-        sowInPassing(ex, ey, ez, world, farm);
-    }
-
-    /** Ticks a cell sown in passing is left for the server's answer before it's sown again. */
-    static final int SOWN_ANSWER_TICKS = 20;
-    /** Cells sown in passing, the tick each was sent: not sent again till the server's had time to answer. */
-    private final java.util.Map<BlockPos, Long> sownAt = new java.util.HashMap<>();
-
-    /**
-     * With seeds already in hand, the bare farmland of its plot within reach sown as it goes, one each
-     * {@link #PASSING_TICKS} (operator, 2026-11-20: tilling and sowing the way harvesting is done): a farmer walking to
-     * the next cell to sow plants every one it passes. Seeds aren't taken in hand for it - the hand isn't swapped about.
-     */
-    private void sowInPassing(double ex, double ey, double ez, WorldView world, FarmPlan farm) {
-        if (!inHand(ItemClass.SEEDS)) {
-            return;
-        }
-        sownAt.values().removeIf(at -> ticks - at > SOWN_ANSWER_TICKS);
-        farm.plot().stream()
-                .filter(c -> world.isFarmland(c.x(), c.y(), c.z()) && world.wheatAge(c.x(), c.y() + 1, c.z()).isEmpty()
-                        && !world.isSolid(c.x(), c.y() + 1, c.z()) && !sownAt.containsKey(c) && (c.equals(claimed) || !claims.contains(c)))
-                .filter(c -> Math.pow(c.x() + 0.5 - ex, 2) + Math.pow(c.y() + 1 - ey, 2) + Math.pow(c.z() + 0.5 - ez, 2)
-                        <= PASSING_REACH * PASSING_REACH)
-                .min(java.util.Comparator.comparingDouble(c -> Math.pow(c.x() + 0.5 - ex, 2) + Math.pow(c.z() + 0.5 - ez, 2)))
-                .ifPresent(c -> {
-                    session.useBlockFace(c.x(), c.y(), c.z(), BlockFace.UP);
-                    sownAt.put(c, ticks);
-                    sown++;
-                });
-    }
-
     /**
      * The ledger's baselines, measured by the same counters in the squad simulation (TaskOrganisationSimulationTest's
      * tilled field kept for a ledger spell, its wheat ripening and resown): the crop-ticks a crop stands ripe before
@@ -531,8 +471,6 @@ public final class Farmer {
      */
     public static final double SIM_TICKS_A_CROP = 87.7;
     public static final double SIM_TICKS_A_SOWING = 1045;
-    private int harvested, sown;
-    private long ripeTicks, bareTicks;
     /** Whether the earthwork's next look for a stand takes one on the farmland, none off it having reached. */
     private boolean onFarmland;
     /** The earthwork clearer's {@link Clearer#looks} when last seen: {@link #onFarmland} flips on a new look's "nothing in reach". */
@@ -542,24 +480,9 @@ public final class Farmer {
     /** What the field job under way uses: a hoe to till, seeds to sow - none for a gate opened. */
     private ItemClass fieldItem;
 
-    /**
-     * What it's brought about since last taken, for the ledger (backlog/simulator-fidelity.md), each kind's units and
-     * the ticks there was work of that kind: "harvest", crops brought in over ticks its plot had ripe wheat; "sowing",
-     * cells sown over ticks it carried seeds with farmland bare. A kind with nothing done isn't there.
-     */
+    /** What the farmer's passing work has brought about since last taken ({@link InPassing#takeYields}). */
     public synchronized java.util.Map<String, int[]> takeYields() {
-        java.util.Map<String, int[]> taken = new java.util.TreeMap<>();
-        if (harvested > 0) {
-            taken.put("harvest", new int[]{harvested, (int) Math.min(Integer.MAX_VALUE, ripeTicks)});
-            harvested = 0;
-            ripeTicks = 0;
-        }
-        if (sown > 0) {
-            taken.put("sowing", new int[]{sown, (int) Math.min(Integer.MAX_VALUE, bareTicks)});
-            sown = 0;
-            bareTicks = 0;
-        }
-        return taken;
+        return inPassing.takeYields();
     }
 
     public synchronized void tick(Position soldier, WorldView world, Optional<FarmPlan> farm, boolean free) {
@@ -580,13 +503,15 @@ public final class Farmer {
             stop();
             return;
         }
-        harvestInPassing(soldier, world, farm.get());
+        inPassing.harvestInPassing(soldier, world, farm.get(), ticks, claimed, seedsInHand);
         if (digger != null) {
             switch (digger.tick(soldier, world)) {
                 case Digger.Progress.Working _ -> {
                 }
                 case Digger.Progress.Done _ -> {
-                    harvested += digger.spot().target() == Digger.Target.WHEAT ? 1 : 0;
+                    if (digger.spot().target() == Digger.Target.WHEAT) {
+                        inPassing.harvestDone();
+                    }
                     passedOver.worked(digger.spot().block().offset(0, -1, 0));
                     lastHarvest = null;
                     restarts = 0;
@@ -841,7 +766,7 @@ public final class Farmer {
         claimed = cell;
         claims.add(cell);
         standAt = new Position(cell.x() + 0.5, cell.y() + 1, cell.z() + 0.5);
-        // In hand before the walk, so seeds are sown in passing on the way (sowInPassing).
+        // In hand before the walk, so seeds are sown in passing on the way (InPassing).
         fieldWork = new Script(name, List.of(
                 new Step(item + " in hand", () -> inHand(item), () -> takeInHand(item),
                         new Expect(item + " in hand", () -> inHand(item)), ANSWER_TICKS),
@@ -857,7 +782,9 @@ public final class Farmer {
                         session.finishDigging(cell.x(), cell.y() + 1, cell.z());
                     }
                     session.useBlockFace(cell.x(), cell.y(), cell.z(), BlockFace.UP);
-                    sown += item == ItemClass.SEEDS ? 1 : 0;
+                    if (item == ItemClass.SEEDS) {
+                        inPassing.sowDone();
+                    }
                 }, new Expect(job + " done", done), ANSWER_TICKS)));
     }
 
