@@ -1,5 +1,7 @@
 package io.github.jayessdeesea.minecraft.bot;
 
+import io.github.jayessdeesea.minecraft.bot.Hands;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.nav.Goal;
 import io.github.jayessdeesea.minecraft.bot.nav.Pathfinder;
@@ -51,7 +53,7 @@ class BranchPastStoppedStairsTest {
         Miner[] miners = new Miner[2];
         for (int place = 0; place < 2; place++) {
             soldiers[place] = new DeterministicSoldier(crew.get(place), StoppedStairs.centre(mine.stairs.step(StoppedStairs.CUT - 1 - place)));
-            miners[place] = new Miner(crew.get(place), StoppedStairs.idle(), new Inventory());
+            miners[place] = new Miner(crew.get(place), StoppedStairs.idle(), new Inventory(), new Timings.Kept(Hands.Routine.MINER));
         }
         WorldView[] walkView = {mine.world(walk[0]), mine.world(walk[1])};
         WorldView[] minerView = {mine.world(reads[0]), mine.world(reads[1])};

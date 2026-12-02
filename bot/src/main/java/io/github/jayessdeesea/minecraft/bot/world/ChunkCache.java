@@ -37,14 +37,14 @@ public final class ChunkCache {
     /** Sentinel for "no data at this coordinate" - never a real block-state ID. */
     private static final int UNKNOWN = Integer.MIN_VALUE;
 
-    private final ConcurrentHashMap<Long, LoadedChunk> chunks = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, LoadedChunk> chunks;
 
     /**
      * Bumped after every change to the cache - a chunk loaded, let go or written: a lookup's memo
      * of its thread's last chunk holds only while it's unchanged. Read before the memo, it's also
      * the happens-before edge a block written in place is seen across threads by.
      */
-    private final java.util.concurrent.atomic.AtomicInteger version = new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.atomic.AtomicInteger version;
 
     /**
      * The chunks last looked up, a slot each by their key's low bits, with the {@link #version} each
@@ -58,6 +58,34 @@ public final class ChunkCache {
     private static final int MEMO_SLOTS = 256;
 
     private record Memo(long chunk, int version, LoadedChunk loaded) {
+    }
+
+    /** No cell: the shared cache holds every state as its connections wrote them. */
+    private static final long NO_CELL = Long.MIN_VALUE;
+    /** The cell a view of the cache ({@link #seeing}) holds a state of its own for, and that state. */
+    private final long seenCell;
+    private final int seenState;
+
+    public ChunkCache() {
+        this(new ConcurrentHashMap<>(), new java.util.concurrent.atomic.AtomicInteger(), new ConcurrentHashMap<>(), NO_CELL, UNKNOWN);
+    }
+
+    private ChunkCache(ConcurrentHashMap<Long, LoadedChunk> chunks, java.util.concurrent.atomic.AtomicInteger version,
+                       ConcurrentHashMap<Long, StandIn> standIns, long seenCell, int seenState) {
+        this.chunks = chunks;
+        this.version = version;
+        this.standIns = standIns;
+        this.seenCell = seenCell;
+        this.seenState = seenState;
+    }
+
+    /**
+     * This cache as one connection saw a cell: ({@code x}, {@code y}, {@code z}) holds {@code stateId}, the state that
+     * connection's server sent for it, and the rest is the shared cache, read live. For a block act's answer to read
+     * (bot.script.BlockAnswer): the shared cache is every connection's, the last writer winning. Read only.
+     */
+    public ChunkCache seeing(int x, int y, int z, int stateId) {
+        return new ChunkCache(chunks, version, standIns, cellKey(x, y, z), stateId);
     }
 
     /**
@@ -375,7 +403,7 @@ public final class ChunkCache {
     private record StandIn(int x, int y, int z, int before, long until) {
     }
 
-    private final ConcurrentHashMap<Long, StandIn> standIns = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, StandIn> standIns;
 
     /**
      * A block the soldier has just placed at ({@code x}, {@code y}, {@code z}) stands in the model as
@@ -500,6 +528,9 @@ public final class ChunkCache {
     }
 
     private int rawStateIdAt(int x, int y, int z) {
+        if (seenCell != NO_CELL && cellKey(x, y, z) == seenCell) {
+            return seenState;
+        }
         int chunkX = Math.floorDiv(x, SECTION_SIZE), chunkZ = Math.floorDiv(z, SECTION_SIZE);
         long packed = ((long) chunkX << 32) | (chunkZ & 0xFFFFFFFFL);
         int now = version.get();

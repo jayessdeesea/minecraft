@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry.ItemClass;
@@ -42,16 +43,17 @@ public final class Filler {
     static final double LAYER_WEIGHT = 3;
     private int cooldown;
 
-    public Filler(String name, PlaySession session, Inventory inventory) {
-        this(name, session, inventory, MATERIALS);
+    /** A filler whose builds record their timed acts into {@code timings}, its routine's. */
+    public Filler(String name, PlaySession session, Inventory inventory, Timings.Kept timings) {
+        this(name, session, inventory, MATERIALS, timings);
     }
 
     /** A filler that fills with {@code materials} only, in that order. */
-    public Filler(String name, PlaySession session, Inventory inventory, List<ItemClass> materials) {
+    public Filler(String name, PlaySession session, Inventory inventory, List<ItemClass> materials, Timings.Kept timings) {
         this.name = name;
         this.inventory = inventory;
         this.materials = List.copyOf(materials);
-        this.builder = new Builder(name, session, inventory, this.materials);
+        this.builder = new Builder(name, session, inventory, this.materials, timings);
     }
 
     public synchronized boolean active() {

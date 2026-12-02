@@ -125,6 +125,20 @@ public interface WorldView {
         return false;
     }
 
+    /** The block's state as the world model holds it: empty for one it doesn't know - and from a view that keeps none. */
+    default OptionalInt stateIdAt(int x, int y, int z) {
+        return OptionalInt.empty();
+    }
+
+    /**
+     * This world, but with the cell holding {@code stateId} - the state one connection's server sent for it - for a block
+     * act's answer to read (bot.script.BlockAnswer): the shared model is every connection's, the last writer winning.
+     * Only a view that keeps states has a cell to put one in; any other fails loud.
+     */
+    default WorldView seeing(int x, int y, int z, int stateId) {
+        throw new UnsupportedOperationException(getClass().getSimpleName() + " keeps no block states to see " + x + "," + y + "," + z + " as " + stateId);
+    }
+
     /** What digging the block takes, if it's one a soldier digs: rock, grit, soil, stone, ore. */
     default Optional<Hardness> hardness(int x, int y, int z) {
         return Optional.empty();

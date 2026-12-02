@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.engineer.Clearing;
 import io.github.jayessdeesea.minecraft.bot.engineer.Kept;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
@@ -54,13 +55,18 @@ public final class Clearer {
 
     /** Where it may stand to cut, in the world as it is: anywhere in reach, unless its owner says otherwise. */
     private final BiPredicate<WorldView, BlockPos> stands;
+    /** Its routine's timed acts, where its digs record them. */
+    private final Timings.Kept timings;
 
-    public Clearer(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims) {
-        this(name, session, inventory, claims, (world, stand) -> true);
+    /** A clearer whose digs record their timed acts into {@code timings}, its routine's. */
+    public Clearer(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, Timings.Kept timings) {
+        this(name, session, inventory, claims, (world, stand) -> true, timings);
     }
 
-    /** As {@link #Clearer(String, PlaySession, Inventory, Set)}, cutting only from stands that pass {@code stands}. */
-    public Clearer(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, BiPredicate<WorldView, BlockPos> stands) {
+    /** As {@link #Clearer(String, PlaySession, Inventory, Set, Timings.Kept)}, cutting only from stands that pass {@code stands}. */
+    public Clearer(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, BiPredicate<WorldView, BlockPos> stands,
+                   Timings.Kept timings) {
+        this.timings = timings;
         this.name = name;
         this.session = session;
         this.inventory = inventory;
@@ -316,7 +322,7 @@ public final class Clearer {
         // Given the time its walk takes - a climb up a hill to its top is no 20-second walk: live, the
         // keep's builders gave up cut after cut on the hill's summit, each walk timed out on the way.
         digger = new Digger(name, session, inventory, claims, new Digger.Spot(target, c.stand(), c.block()),
-                Digger.walkTicks(soldier, c.stand()));
+                Digger.walkTicks(soldier, c.stand()), timings);
     }
 
     /**

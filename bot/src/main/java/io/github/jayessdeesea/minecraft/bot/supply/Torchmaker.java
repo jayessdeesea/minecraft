@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.Acts;
 import io.github.jayessdeesea.minecraft.bot.Hands;
 import io.github.jayessdeesea.minecraft.bot.craft.CraftPlan;
@@ -45,11 +46,12 @@ public final class Torchmaker implements Acts {
     private Position standAt;
     private String failure;
 
+    /** A torchmaker whose fittings record their timed acts into {@code timings}, its routine's. */
     public Torchmaker(String name, PlaySession session, Inventory inventory,
-                      Map<BlockPos, String> furnaces) {
+                      Map<BlockPos, String> furnaces, Timings.Kept timings) {
         this.name = name;
         this.crafter = new Crafter(name, session, inventory, furnaces, acts);
-        this.fitter = new Fitter(name, session, inventory, furnaces, acts);
+        this.fitter = new Fitter(name, session, inventory, furnaces, acts, timings);
     }
 
     public boolean active() {

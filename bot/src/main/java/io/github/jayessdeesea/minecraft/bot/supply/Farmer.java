@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.craft.Recipe;
 import io.github.jayessdeesea.minecraft.bot.farm.ChunkFarm;
 import io.github.jayessdeesea.minecraft.bot.farm.FarmPlan;
@@ -88,23 +89,26 @@ public final class Farmer {
     private ItemClass placing;
     /** Does the farm's {@link #earthwork}: a {@link Clearer} over it. */
     private final Clearer unburier;
+    /** Its routine's timed acts, where its digs and builds record them. */
+    private final Timings.Kept timings;
     private BlockPos claimed;
     private Position standAt;
     private Position soldier;
     private int cooldown;
     private String failure;
 
-    public Farmer(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims) {
-        this(name, session, inventory, claims, new Setbacks<>(PASS_OVER_TICKS, 16L * PASS_OVER_TICKS));
+    /** A farmer whose digs and builds record their timed acts into {@code timings}, its routine's. */
+    public Farmer(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, Timings.Kept timings) {
+        this(name, session, inventory, claims, new Setbacks<>(PASS_OVER_TICKS, 16L * PASS_OVER_TICKS), timings);
     }
 
     /**
-     * As {@link #Farmer(String, PlaySession, Inventory, Set)}, with the cells squadmates working the
+     * As {@link #Farmer(String, PlaySession, Inventory, Set, Timings.Kept)}, with the cells squadmates working the
      * same farm couldn't work, {@code shared}: one out of one soldier's reach is passed over by all
      * of them - live, four soldiers each found the same unreachable wheat for themselves.
      */
-    public Farmer(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, Setbacks<BlockPos> shared) {
-        this(name, session, inventory, claims, shared, Set.of());
+    public Farmer(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, Setbacks<BlockPos> shared, Timings.Kept timings) {
+        this(name, session, inventory, claims, shared, Set.of(), timings);
     }
 
     /**
@@ -113,7 +117,8 @@ public final class Farmer {
      * its route built the step again, and each jump up it that fell back trampled the farmland.
      */
     public Farmer(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, Setbacks<BlockPos> shared,
-                  Set<BlockPos> steps) {
+                  Set<BlockPos> steps, Timings.Kept timings) {
+        this.timings = timings;
         this.name = name;
         this.session = session;
         this.inventory = inventory;
@@ -122,14 +127,14 @@ public final class Farmer {
         this.shared = shared;
         this.steps = steps;
         this.carrier = new WaterCarrier(name, session, inventory);
-        FIXTURES.forEach(item -> builders.put(item, new Builder(name, session, inventory, List.of(item))));
+        FIXTURES.forEach(item -> builders.put(item, new Builder(name, session, inventory, List.of(item), timings)));
         builders.get(ItemClass.FENCE_GATE).putFrom((gate, stand) -> ChunkFarm.across(gate, stand.x(), stand.z())); // a gate faces the way it's put from
-        this.holeFloor = new Builder(name, session, inventory, List.of(ItemClass.COBBLESTONE, ItemClass.DIRT));
-        this.groundFill = new Builder(name, session, inventory, List.of(ItemClass.DIRT)); // farmland is tilled from dirt, never cobblestone
+        this.holeFloor = new Builder(name, session, inventory, List.of(ItemClass.COBBLESTONE, ItemClass.DIRT), timings);
+        this.groundFill = new Builder(name, session, inventory, List.of(ItemClass.DIRT), timings); // farmland is tilled from dirt, never cobblestone
         // Cut from off the farmland: in the squad simulation, stands on the plot in its hollow had the
         // farmers walking in and out over it, trampling it, to dig the ground round it. But from it when no stand off it
         // reaches (onFarmland): live (field576), a pillar two high on a plot cell, farmland all round, was never cut.
-        this.unburier = new Clearer(name, session, inventory, claims, (world, stand) -> onFarmland || !world.isFarmland(stand.x(), stand.y() - 1, stand.z()));
+        this.unburier = new Clearer(name, session, inventory, claims, (world, stand) -> onFarmland || !world.isFarmland(stand.x(), stand.y() - 1, stand.z()), timings);
     }
 
     /**
@@ -598,7 +603,7 @@ public final class Farmer {
                             passedOver.failed(h, ticks, "no digger takes the block at " + h + " for the water hole");
                             continue;
                         }
-                        digger = new Digger(name, session, inventory, claims, new Digger.Spot(ground, stand.get(), h), Digger.walkTicks(soldier, stand.get()));
+                        digger = new Digger(name, session, inventory, claims, new Digger.Spot(ground, stand.get(), h), Digger.walkTicks(soldier, stand.get()), timings);
                         LOG.info("{} digs the farm's water hole at {}", name, h);
                         return;
                     }
@@ -638,7 +643,7 @@ public final class Farmer {
                     passedOver.failed(c, ticks, "no digger takes the block at " + c + " for the trench");
                     continue;
                 }
-                digger = new Digger(name, session, inventory, claims, new Digger.Spot(soil, stand.get(), c), Digger.walkTicks(soldier, stand.get()));
+                digger = new Digger(name, session, inventory, claims, new Digger.Spot(soil, stand.get(), c), Digger.walkTicks(soldier, stand.get()), timings);
                 LOG.info("{} cuts the farm's trench at {} from {}", name, c, stand.get());
                 return;
             }
@@ -722,7 +727,7 @@ public final class Farmer {
                 next(world, farm); // the next job, the crop passed over now
                 return;
             }
-            digger = new Digger(name, session, inventory, claims, new Digger.Spot(Digger.Target.WHEAT, crop, crop), Digger.walkTicks(soldier, crop));
+            digger = new Digger(name, session, inventory, claims, new Digger.Spot(Digger.Target.WHEAT, crop, crop), Digger.walkTicks(soldier, crop), timings);
             LOG.info("{} harvests the wheat at {}", name, crop);
             return;
         }
@@ -756,7 +761,7 @@ public final class Farmer {
                 fail("no seeds, and no grass within " + SEEDS_RADIUS + " blocks to find them in");
                 return;
             }
-            digger = new Digger(name, session, inventory, claims, grass.get(), Digger.walkTicks(soldier, grass.get().stand()));
+            digger = new Digger(name, session, inventory, claims, grass.get(), Digger.walkTicks(soldier, grass.get().stand()), timings);
         }
     }
 

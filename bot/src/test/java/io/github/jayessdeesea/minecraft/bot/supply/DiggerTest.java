@@ -1,5 +1,9 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.FakeAcks;
+import io.github.jayessdeesea.minecraft.bot.script.Timed;
+import io.github.jayessdeesea.minecraft.bot.Hands;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.world.Hardness;
@@ -243,8 +247,9 @@ class DiggerTest {
     }
 
     /**
-     * A server that breaks a block only once its break time has passed, says so a tick later, and
-     * puts the drop in the inventory ten ticks after that - unless the inventory is {@code full}.
+     * A server that breaks a block only once its break time has passed, says so a tick later - the block's update, then
+     * the acknowledgement ({@link FakeAcks}) - and puts the drop in the inventory ten ticks after that, unless the
+     * inventory is {@code full}. A finish too soon is acknowledged with the block still there.
      */
     private static final class FakeServer {
         final Set<BlockPos> logs = new HashSet<>();
@@ -257,20 +262,32 @@ class DiggerTest {
         Position landsAt;
         int tick;
         int digStarted;
-        final PlaySession session = FakeSession.proxy((proxy, method, args) -> {
+        /** The tick the last finish was sent. */
+        int finishedAt;
+        final FakeAcks acks = new FakeAcks();
+        final PlaySession session = FakeSession.acknowledging((proxy, method, args) -> {
+                    if (method.getName().equals("acknowledged")) {
+                        return acks.acked();
+                    }
                     calls.add(method.getName());
                     switch (method.getName()) {
-                        case "startDigging" -> digStarted = tick;
+                        case "startDigging" -> {
+                            digStarted = tick;
+                            return acks.sendAtOnce(() -> {
+                            });
+                        }
                         case "finishDigging" -> {
                             BlockPos cell = new BlockPos((int) args[0], (int) args[1], (int) args[2]);
-                            if (tick - digStarted >= 60) {
-                                due.put(tick + 1, () -> logs.remove(cell));
+                            finishedAt = tick;
+                            return acks.send(tick - digStarted < 60 ? () -> {
+                            } : () -> {
+                                logs.remove(cell);
                                 if (landsAt != null) {
-                                    due.put(tick + 11, () -> items.add(landsAt));
+                                    due.put(tick + 10, () -> items.add(landsAt));
                                 } else if (!full) {
-                                    due.put(tick + 11, () -> inventory.setSlot(20, new int[]{logId(), inventory.countAt(20) + 1}));
+                                    due.put(tick + 10, () -> inventory.setSlot(20, new int[]{logId(), inventory.countAt(20) + 1}));
                                 }
-                            }
+                            });
                         }
                         case "selectHotbarSlot" -> {
                         }
@@ -279,10 +296,16 @@ class DiggerTest {
                     return null;
                 });
 
+        /** What the server sends this tick: its block acts' answers, then what else falls due. */
+        private void answer() {
+            acks.tick();
+            Optional.ofNullable(due.remove(tick)).ifPresent(Runnable::run);
+        }
+
         Digger.Progress run(Digger digger, Position soldier, int ticks) {
             Digger.Progress progress = new Digger.Progress.Working();
             for (int i = 0; i < ticks && progress instanceof Digger.Progress.Working; i++, tick++) {
-                Optional.ofNullable(due.remove(tick)).ifPresent(Runnable::run);
+                answer();
                 progress = digger.tick(soldier, forest(logs, items));
             }
             return progress;
@@ -292,7 +315,7 @@ class DiggerTest {
         Digger.Progress follow(Digger digger, Position soldier, int ticks) {
             Digger.Progress progress = new Digger.Progress.Working();
             for (int i = 0; i < ticks && progress instanceof Digger.Progress.Working; i++, tick++) {
-                Optional.ofNullable(due.remove(tick)).ifPresent(Runnable::run);
+                answer();
                 Position here = soldier;
                 if (items.removeIf(item -> Math.hypot(item.x() - here.x(), item.z() - here.z()) < 1)) {
                     inventory.setSlot(20, new int[]{logId(), inventory.countAt(20) + 1});
@@ -315,7 +338,7 @@ class DiggerTest {
         server.logs.add(log);
         Set<BlockPos> claims = new HashSet<>();
         Digger digger = new Digger("Carol", server.session, server.inventory, claims,
-                new Digger.Spot(Digger.Target.LOG, new BlockPos(4, GROUND, 0), log));
+                new Digger.Spot(Digger.Target.LOG, new BlockPos(4, GROUND, 0), log), new Timings.Kept(Hands.Routine.GATHERER));
 
         Digger.Progress progress = server.run(digger, new Position(4.5, GROUND, 0.5), 200);
 
@@ -333,7 +356,7 @@ class DiggerTest {
         server.logs.add(log);
         server.landsAt = new Position(6.7, GROUND, 1.8);
         Digger digger = new Digger("Carol", server.session, server.inventory, new HashSet<>(),
-                new Digger.Spot(Digger.Target.LOG, new BlockPos(4, GROUND, 0), log));
+                new Digger.Spot(Digger.Target.LOG, new BlockPos(4, GROUND, 0), log), new Timings.Kept(Hands.Routine.GATHERER));
 
         Digger.Progress progress = server.follow(digger, new Position(4.5, GROUND, 0.5), 300);
 
@@ -353,7 +376,7 @@ class DiggerTest {
         server.logs.add(log);
         server.landsAt = new Position(6.7, GROUND - 2, 1.8);
         Digger digger = new Digger("Carol", server.session, server.inventory, new HashSet<>(),
-                new Digger.Spot(Digger.Target.LOG, new BlockPos(4, GROUND, 0), log));
+                new Digger.Spot(Digger.Target.LOG, new BlockPos(4, GROUND, 0), log), new Timings.Kept(Hands.Routine.GATHERER));
         Position stand = new Position(4.5, GROUND, 0.5);
 
         Digger.Progress progress = server.run(digger, stand, 200);
@@ -375,7 +398,7 @@ class DiggerTest {
         server.logs.add(log);
         server.logs.add(stand);
         Digger digger = new Digger("Carol", server.session, server.inventory, new HashSet<>(),
-                new Digger.Spot(Digger.Target.LOG, stand, log));
+                new Digger.Spot(Digger.Target.LOG, stand, log), new Timings.Kept(Hands.Routine.GATHERER));
 
         Digger.Progress progress = server.run(digger, new Position(4.5, GROUND + 1, 0.5), 5);
 
@@ -390,7 +413,7 @@ class DiggerTest {
         Position drop = new Position(5.5, GROUND, 1.5);
         server.landsAt = drop;
         Digger digger = new Digger("Carol", server.session, server.inventory, new HashSet<>(),
-                new Digger.Spot(Digger.Target.LOG, new BlockPos(4, GROUND, 0), log));
+                new Digger.Spot(Digger.Target.LOG, new BlockPos(4, GROUND, 0), log), new Timings.Kept(Hands.Routine.GATHERER));
         Position soldier = new Position(4.5, GROUND, 0.5);
         assertEquals(new Digger.Progress.Working(), server.run(digger, soldier, 100));
         assertEquals(List.of(drop), server.items, "lying on the ground");
@@ -409,11 +432,79 @@ class DiggerTest {
         BlockPos log = new BlockPos(5, GROUND, 0);
         server.logs.add(log);
         Digger digger = new Digger("Carol", server.session, server.inventory, new HashSet<>(),
-                new Digger.Spot(Digger.Target.LOG, new BlockPos(4, GROUND, 0), log));
+                new Digger.Spot(Digger.Target.LOG, new BlockPos(4, GROUND, 0), log), new Timings.Kept(Hands.Routine.GATHERER));
 
         Digger.Progress progress = server.run(digger, new Position(4.5, GROUND, 0.5), 300);
 
         assertTrue(progress instanceof Digger.Progress.Failed failed && failed.why().contains("LOG picked up"), progress.toString());
+    }
+
+    /** A log's dig as the server answered its finish: the dig's timed acts, each "expected/took outcome". */
+    private static List<String> digs(Timings.Kept timings) {
+        return timings.takeTimings().stream().filter(t -> t.act().equals("dig"))
+                .map(t -> t.step() + " " + t.expectedTicks() + "/" + t.ticks() + " " + t.outcome()).toList();
+    }
+
+    /** A dig at the log at x=5 from beside it, with {@code timings} for its acts. */
+    private static Digger chop(FakeServer server, Timings.Kept timings) {
+        BlockPos log = new BlockPos(5, GROUND, 0);
+        server.logs.add(log);
+        return new Digger("Carol", server.session, server.inventory, new HashSet<>(),
+                new Digger.Spot(Digger.Target.LOG, new BlockPos(4, GROUND, 0), log), timings);
+    }
+
+    /** The finish answered at once - the log's update, then its acknowledgement - is confirmed, and timed: a tick of 3 expected. */
+    @Test
+    void aDigsFinishConfirmedByItsAnswerIsTimed() {
+        FakeServer server = new FakeServer();
+        Timings.Kept timings = new Timings.Kept(Hands.Routine.GATHERER);
+
+        assertEquals(new Digger.Progress.Done(), server.run(chop(server, timings), new Position(4.5, GROUND, 0.5), 200));
+        assertEquals(List.of("break the LOG 3/1 CONFIRMED"), digs(timings));
+    }
+
+    /**
+     * A finish the server acknowledges with the log still there - refused, as a finish too soon is (the squad simulation's
+     * dugTooFast) - fails the dig the next tick, not at its deadline.
+     */
+    @Test
+    void aFinishTheServerRefusesFailsTheDigTheNextTick() {
+        FakeServer server = new FakeServer();
+        server.acks.answer(FakeAcks.When.REFUSED);
+        Timings.Kept timings = new Timings.Kept(Hands.Routine.GATHERER);
+
+        Digger.Progress progress = server.run(chop(server, timings), new Position(4.5, GROUND, 0.5), 200);
+
+        assertTrue(progress instanceof Digger.Progress.Failed(String why) && why.contains("processed, and the cell holds"), progress.toString());
+        assertEquals(1, server.tick - 1 - server.finishedAt, "failed the tick after the finish");
+        assertEquals(List.of("break the LOG 3/1 REFUSED"), digs(timings));
+    }
+
+    /** A finish answered 5 ticks late is confirmed - the dig done, slower - and an overrun of the 3 expected. */
+    @Test
+    void aFinishAnsweredLateIsConfirmedAndAnOverrun() {
+        FakeServer server = new FakeServer();
+        server.acks.answer(FakeAcks.When.LATE, 5);
+        Timings.Kept timings = new Timings.Kept(Hands.Routine.GATHERER);
+
+        assertEquals(new Digger.Progress.Done(), server.run(chop(server, timings), new Position(4.5, GROUND, 0.5), 200));
+        List<Timed> timed = timings.takeTimings().stream().filter(t -> t.act().equals("dig")).toList();
+        assertEquals(List.of("break the LOG 3/5 CONFIRMED"), timed.stream().map(t -> t.step() + " " + t.expectedTicks() + "/" + t.ticks() + " " + t.outcome()).toList());
+        assertTrue(timed.getFirst().note().overrun().isPresent(), "5 ticks is over 1.25 x 3");
+    }
+
+    /** A finish never answered fails the dig at its deadline, 40 ticks from the finish, loudly, and is timed unanswered. */
+    @Test
+    void aFinishNeverAnsweredFailsTheDigAtItsDeadline() {
+        FakeServer server = new FakeServer();
+        server.acks.answer(FakeAcks.When.NEVER);
+        Timings.Kept timings = new Timings.Kept(Hands.Routine.GATHERER);
+
+        Digger.Progress progress = server.run(chop(server, timings), new Position(4.5, GROUND, 0.5), 300);
+
+        assertTrue(progress instanceof Digger.Progress.Failed(String why) && why.contains("within 40 ticks"), progress.toString());
+        assertEquals(40, server.tick - 1 - server.finishedAt, "failed at the deadline from the finish");
+        assertEquals(List.of("break the LOG 3/40 UNANSWERED"), digs(timings));
     }
 
     /**

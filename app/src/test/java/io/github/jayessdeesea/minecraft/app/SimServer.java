@@ -122,7 +122,11 @@ final class SimServer {
 
     void set(int x, int y, int z, int state) {
         placed.put(key(x, y, z), state);
-        players.values().forEach(p -> p.listeners.onBlockChanges().accept(List.of(new BlockChange(x, y, z, state))));
+        List<BlockChange> changes = List.of(new BlockChange(x, y, z, state));
+        players.values().forEach(p -> {
+            p.watched.saw(changes); // as its connection keeps a watched cell's updates, before the ack that follows
+            p.listeners.onBlockChanges().accept(changes);
+        });
     }
 
     /** Stands a chest at the cell, every slot a stack of {@code item}: a full one, for a scenario to start from. */
@@ -542,6 +546,24 @@ final class SimServer {
             return stream.acked();
         }
 
+        /** The cells its block acts wait on, and what this player was sent for each, as a connection keeps them. */
+        final io.github.jayessdeesea.minecraft.protocol.WatchedCells watched = new io.github.jayessdeesea.minecraft.protocol.WatchedCells();
+
+        @Override
+        public void watch(int x, int y, int z) {
+            watched.watch(x, y, z);
+        }
+
+        @Override
+        public java.util.OptionalInt seen(int x, int y, int z) {
+            return watched.seen(x, y, z);
+        }
+
+        @Override
+        public void unwatch(int x, int y, int z) {
+            watched.unwatch(x, y, z);
+        }
+
         @Override
         public int useBlock(int x, int y, int z) {
             int state = block(x, y, z);
@@ -600,9 +622,10 @@ final class SimServer {
             throw new UnsupportedOperationException("simulated: using " + heldItem() + " on block " + state + " at " + x + "," + y + "," + z);
         }
 
+        /** Whether a player's box is in the cell, the placer's own too: vanilla places no block whose box meets a body's. */
         private boolean bodyIn(int x, int y, int z) {
-            return players.values().stream().anyMatch(p -> (int) Math.floor(p.position.x()) == x && (int) Math.floor(p.position.z()) == z
-                    && Math.abs(p.position.y() - y) < 2);
+            return players.values().stream().anyMatch(p -> SiteGeometry.overlaps(new io.github.jayessdeesea.minecraft.command.Position(
+                    p.position.x(), p.position.y(), p.position.z()), new io.github.jayessdeesea.minecraft.bot.nav.BlockPos(x, y, z)));
         }
 
         private boolean furnaceOpen() {
@@ -714,8 +737,9 @@ final class SimServer {
                 sendSlot(36 + this.held);
                 return;
             }
-            if (block(x, y, z) == AIR || block(px, py, pz) != AIR && block(px, py, pz) != WATER) {
-                return; // nothing to place against, or somewhere taken: the server ignores it
+            boolean collides = block.get() != TORCH && block.get() != SPRUCE_SAPLING; // a body stops only a block it can't walk through
+            if (block(x, y, z) == AIR || block(px, py, pz) != AIR && block(px, py, pz) != WATER || collides && bodyIn(px, py, pz)) {
+                return; // nothing to place against, or somewhere taken - by a block or a body: the server ignores it
             }
             int[] s = slots[36 + this.held];
             slots[36 + this.held] = s[1] == 1 ? null : new int[]{s[0], s[1] - 1};

@@ -1,5 +1,7 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.Hands;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.world.Hardness;
@@ -77,7 +79,7 @@ class ClearerTest {
                 return List.of();
             }
         };
-        Clearer clearer = new Clearer("Carol", session, new Inventory(), new HashSet<>());
+        Clearer clearer = new Clearer("Carol", session, new Inventory(), new HashSet<>(), new Timings.Kept(Hands.Routine.CLEARER));
         clearer.tick(new Position(0.5, GROUND + 1, 0.5), bank, List.of(new BlockPos(3, GROUND + 3, 0)), true);
 
         Position stand = clearer.standAt().orElseThrow(() -> new AssertionError("no cut: " + clearer.idle()));
@@ -111,7 +113,7 @@ class ClearerTest {
                 return List.of();
             }
         };
-        Clearer clearer = new Clearer("Carol", session, new Inventory(), new HashSet<>());
+        Clearer clearer = new Clearer("Carol", session, new Inventory(), new HashSet<>(), new Timings.Kept(Hands.Routine.CLEARER));
         Position feet = new Position(0.5, GROUND + 1, 0.5);
         clearer.tick(feet, twoMounds, List.of(MOUND, other), true);
         Position first = clearer.standAt().orElseThrow();
@@ -125,7 +127,7 @@ class ClearerTest {
 
     @Test
     void timeAtOtherWorkCountsTowardTheWaitBeforeItLooksAgain() {
-        Clearer clearer = new Clearer("Alice", session, new Inventory(), new HashSet<>());
+        Clearer clearer = new Clearer("Alice", session, new Inventory(), new HashSet<>(), new Timings.Kept(Hands.Routine.CLEARER));
         Position feet = new Position(0.5, GROUND + 1, 0.5);
 
         clearer.tick(feet, world, List.of(ALOFT), true);
@@ -194,13 +196,13 @@ class ClearerTest {
         Position feet = new Position(0.5, GROUND + 1, 0.5);
         Inventory wooden = new Inventory();
         wooden.setSlot(Inventory.MAIN_FIRST, new int[]{DiggerTest.item("wooden_pickaxe"), 1});
-        Clearer clearer = new Clearer("Alice", session, wooden, new HashSet<>());
+        Clearer clearer = new Clearer("Alice", session, wooden, new HashSet<>(), new Timings.Kept(Hands.Routine.CLEARER));
         clearer.tick(feet, stony(true), List.of(MOUND), true);
         assertFalse(clearer.active(), "iron ore with a wooden pickaxe: left");
 
         Inventory stone = new Inventory();
         stone.setSlot(Inventory.MAIN_FIRST, new int[]{DiggerTest.item("stone_pickaxe"), 1});
-        Clearer equipped = new Clearer("Bob", session, stone, new HashSet<>());
+        Clearer equipped = new Clearer("Bob", session, stone, new HashSet<>(), new Timings.Kept(Hands.Routine.CLEARER));
         equipped.tick(feet, stony(true), List.of(MOUND), true);
         assertTrue(equipped.active(), "with a stone pickaxe: cut");
     }
@@ -295,7 +297,7 @@ class ClearerTest {
     @Test
     void stoneWithNoPickaxeIsDugByHand() {
         Position feet = new Position(0.5, GROUND + 1, 0.5);
-        Clearer clearer = new Clearer("Alice", session, new Inventory(), new HashSet<>());
+        Clearer clearer = new Clearer("Alice", session, new Inventory(), new HashSet<>(), new Timings.Kept(Hands.Routine.CLEARER));
         clearer.tick(feet, stony(false), List.of(MOUND), true);
         assertTrue(clearer.active(), "stone with no pickaxe: dug by hand");
     }

@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.protocol;
 
+import java.util.OptionalInt;
 /**
  * A live Play-state connection, handed back once {@link MinecraftClient#join} reaches Play.
  * Chunk data and confirmed position are observed via listeners passed into {@code join} itself
@@ -147,6 +148,20 @@ public interface PlaySession {
      * whose block isn't there was refused. A new connection starts again at 0.
      */
     int acknowledged();
+
+    /**
+     * Watches the cell a block act is about to change, as the act is sent: from now, the states this connection's server
+     * sends for it are kept ({@link #seen}) until {@link #unwatch}. The shared world model is every connection's, the
+     * last writer winning; the wire's order holds within one connection, so an act's answer reads its own
+     * ({@link WatchedCells}).
+     */
+    void watch(int x, int y, int z);
+
+    /** The last state this connection's server sent for a watched cell since its watch: empty when none has come. */
+    OptionalInt seen(int x, int y, int z);
+
+    /** Stops watching the cell: its act's answer is decided. */
+    void unwatch(int x, int y, int z);
 
     /** Closes the container this player has open. */
     void closeContainer(int containerId);

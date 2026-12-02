@@ -125,18 +125,31 @@ in as an argument, never held as ambient/global state. This is deliberate, not i
     a station that isn't is missing from the plan, never made and put down: it's the workshop's
     ([military-doctrine.md § 11](military-doctrine.md#11-pre-combat-checks)).
   - **Tested against a fake server** that answers as the real one does (`FakeCraftingServer`,
-    `FakeChestServer`), a tick late, including one that never answers.
+    `FakeChestServer`), a tick late, including one that never answers; a block act's answer, late, never or refused,
+    through `bot.FakeAcks`.
   - **Sending back to back is fine when the server applies in order.** Several clicks, or a swap,
     select and place, can go out in one tick without waiting between them; one answer confirms
     them all (`SupplyRun`, `Footing`).
   - **A block act is answered by the server's acknowledgement of its sequence.** Each block act
     (`PlaySession.useBlock`, `useBlockFace`, `useItem`, `startDigging`, `finishDigging`) returns the sequence it went
     under, and `PlaySession.acknowledged()` is the highest the server has acknowledged on that connection. The ack
-    follows on the wire the block's update its act caused, so acknowledged and the cell not holding what was wanted is
-    refused at once, and the cell holding it is confirmed, ack or not (`bot.script.BlockAnswer`; a click's answer is
-    `SlotAnswer`, a kill's pickup `PickupAnswer`, each kind's expected and deadline ticks `Answer`). The `Hunter` reads
-    its kill's pickup so - it waits where the kill fell, on its drops, till their count rises or nothing is left to pick
-    up, never a fixed pause; no other routine reads them yet (backlog/confirmed-acts.md).
+    follows on the wire the block's update its act caused - within that one connection: the shared world model is every
+    connection's, the last writer winning, and a squadmate's connection a tick behind can write an older state after this
+    one's update and ack. So an act watches its cell as it is sent (`PlaySession.watch`), its connection keeps the states
+    its own server sends for the cell (`protocol.WatchedCells`, on the I/O thread before the ack that follows), and its
+    answer reads the cell as `seen` there, else as the shared model holds it (`WorldView.seeing`). Acknowledged and the
+    cell not holding what was wanted is refused at once, and the cell holding it is confirmed, ack or not
+    (`bot.script.BlockAnswer`; a click's answer is `SlotAnswer`, a kill's pickup `PickupAnswer`, each kind's expected and
+    deadline ticks `Answer`). A dig's finish and a placement in `Digger`, `Breacher`, `Mason` and `Builder` are confirmed
+    so (`BlockAnswer.expect`, timed as "dig" and "place"); a dig's start, which changes no block, by its acknowledgement
+    alone (`BlockAnswer.begun`, "dig start") - so a start is never refused: a refused start shows as its finish's
+    refusal. Its break time is the finish's `Step.whenReady`. A placement that didn't land is tried again after a wait,
+    doubling each try and spread by the soldier's name (`Builder.retryWait`). The wait comes before the block is taken in
+    hand, and a cell that comes to hold what it was to get meanwhile is not tried (each step's `skipIf`); a block taken
+    from the hand before the act is taken again and is not counted as a try. Every routine that builds one of them is given its `Timings.Kept`
+    (`app.SoldierState.timings`; a step cut on the way, which no routine holds the hands for, `SoldierState.ROUTE`'s).
+    The `Hunter` reads its kill's pickup by `PickupAnswer` - it waits where the kill fell, on its drops, till their count
+    rises or nothing is left to pick up, never a fixed pause. The rest of the acts are backlog/confirmed-acts.md's.
 
 - **One routine has the hands at a time, by one priority order** (`bot.Hands`). Routines tick in
   that order, each told whether it's free: free while no other is under way. Nothing preempts;
@@ -386,7 +399,8 @@ farm's and the wood's duties, routing, the rejoin after a server stops), each un
 - **The server** is `SimServer`: one world, and a `PlaySession` per soldier answering as the
   vanilla server does - blocks broken and placed, drops picked up, slots swapped, the time of day,
   ground tilled and sown, wheat that ripens a stage every 10 seconds (far faster than the server's
-  random ticks) - and refusing what's out of reach. A dig is timed by the tool in hand, as the server times it, and
+  random ticks) - and refusing what's out of reach, and a block placed where its box would meet a player's, the placer's
+  own included (a torch or a sapling, with no box, goes in). A dig is timed by the tool in hand, as the server times it, and
   one finished too fast is refused (`SimItems.dugTooFast`); a bucket's pour traces its ray as the server does, stopping
   at the first block that's neither air nor water - a crop or grass included (`SimBuckets`). Its animals stand where
   they spawn till a player within 10 blocks holds their kind's food, then walk after it, a block up or down, never

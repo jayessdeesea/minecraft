@@ -303,4 +303,21 @@ class ChunkCacheTest {
         cache.setBlock(6, -60, 6, STONE);
         assertNotEquals(before, cache.stamp(5, 5, 4), "a block in its own chunk");
     }
+
+    /** The world as one connection saw a cell: that cell holds the state it was sent, the rest the shared model's, which is left as it was. */
+    @Test
+    void theWorldSeenThroughACellHoldsItsStateThereAndTheSharedRestElsewhere() {
+        ChunkCache cache = new ChunkCache();
+        cache.load(0, 0, List.of(filled(AIR)), "owner");
+        cache.setBlock(2, -60, 2, STONE);
+        WorldModel shared = new WorldModel(cache, new EntityTracker());
+
+        WorldView seen = shared.seeing(1, -60, 1, STONE);
+
+        assertTrue(seen.isSolid(1, -60, 1), "the cell as its connection saw it");
+        assertTrue(seen.isSolid(2, -60, 2), "the rest as shared");
+        assertFalse(seen.isSolid(3, -60, 3));
+        assertFalse(shared.isSolid(1, -60, 1), "the shared model untouched");
+        assertEquals(java.util.OptionalInt.of(STONE), seen.stateIdAt(1, -60, 1));
+    }
 }

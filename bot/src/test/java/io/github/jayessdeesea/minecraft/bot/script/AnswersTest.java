@@ -81,4 +81,64 @@ class AnswersTest {
             case Answered.Refused r -> "Refused " + r.why();
         };
     }
+
+    /**
+     * A placement's own connection was sent cobblestone for its cell and acknowledged it; the shared model says air - a
+     * squadmate's connection a tick behind wrote it last. Confirmed: the answer reads its own connection, not the last writer.
+     */
+    @Test
+    void aBlockActReadsWhatItsOwnConnectionSawNotTheSharedModel() {
+        BlockPos cell = new BlockPos(0, 64, 0);
+        int cobblestone = 14, air = 0;
+        io.github.jayessdeesea.minecraft.protocol.PlaySession connection = (io.github.jayessdeesea.minecraft.protocol.PlaySession) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[]{io.github.jayessdeesea.minecraft.protocol.PlaySession.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "acknowledged" -> 5;
+                    case "seen" -> java.util.OptionalInt.of(cobblestone);
+                    case "unwatch" -> null;
+                    default -> throw new AssertionError("unexpected " + method.getName());
+                });
+        io.github.jayessdeesea.minecraft.bot.world.WorldView shared = new Cell(cell, air, cobblestone) {
+            @Override
+            public io.github.jayessdeesea.minecraft.bot.world.WorldView seeing(int x, int y, int z, int stateId) {
+                return new Cell(cell, stateId, cobblestone);
+            }
+        };
+
+        Script.Expect placed = BlockAnswer.expect("cobblestone at " + cell, "place", 0, () -> 5, connection, cell, () -> shared,
+                w -> w.isSolid(cell.x(), cell.y(), cell.z()));
+
+        assertEquals(true, placed.met().getAsBoolean(), "confirmed by its own connection's cobblestone");
+    }
+
+    /** A world of one cell holding {@code state}, solid when it is {@code solid}; the rest air. */
+    private static class Cell implements io.github.jayessdeesea.minecraft.bot.world.WorldView {
+        private final BlockPos cell;
+        private final int state, solid;
+
+        Cell(BlockPos cell, int state, int solid) {
+            this.cell = cell;
+            this.state = state;
+            this.solid = solid;
+        }
+
+        @Override
+        public boolean isSolid(int x, int y, int z) {
+            return new BlockPos(x, y, z).equals(cell) && state == solid;
+        }
+
+        @Override
+        public boolean isHazard(int x, int y, int z) {
+            return false;
+        }
+
+        @Override
+        public java.util.OptionalInt stateIdAt(int x, int y, int z) {
+            return new BlockPos(x, y, z).equals(cell) ? java.util.OptionalInt.of(state) : java.util.OptionalInt.empty();
+        }
+
+        @Override
+        public java.util.List<io.github.jayessdeesea.minecraft.bot.world.TrackedEntity> nearbyHostiles(io.github.jayessdeesea.minecraft.command.Position center, double radius) {
+            return java.util.List.of();
+        }
+    }
 }

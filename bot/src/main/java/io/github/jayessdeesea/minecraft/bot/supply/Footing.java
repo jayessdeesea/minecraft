@@ -8,6 +8,7 @@ import io.github.jayessdeesea.minecraft.protocol.BlockFace;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 
 import java.util.Optional;
+import java.util.OptionalInt;
 
 /**
  * Placing the block a soldier climbs on (a pillar step, {@code DeterministicSoldier}): cobblestone
@@ -74,13 +75,18 @@ public final class Footing {
 
     /** As {@link #place(BlockPos, ItemClass)}, against the block on {@code support}'s side of {@code cell}. */
     public synchronized boolean place(BlockPos cell, ItemClass item, BlockFace support) {
+        return placed(cell, item, support).isPresent();
+    }
+
+    /** As {@link #place(BlockPos, ItemClass, BlockFace)}: the placement's sequence, for its answer, or empty with none to place. */
+    public synchronized OptionalInt placed(BlockPos cell, ItemClass item, BlockFace support) {
         idleTicks = 0;
         inHand = item;
         int held = Inventory.HOTBAR_FIRST + inventory.heldHotbarSlot();
         if (!ItemClassRegistry.classOf(inventory.itemAt(held)).equals(Optional.of(item))) {
             int slot = inventory.slotOf(item);
             if (slot < 0) {
-                return false;
+                return OptionalInt.empty();
             }
             int hotbar = spareHotbarSlot();
             if (previousHotbar < 0) {
@@ -92,8 +98,7 @@ public final class Footing {
             session.selectHotbarSlot(hotbar);
             inventory.selectHotbar(hotbar);
         }
-        session.useBlockFace(cell.x() + support.dx, cell.y() + support.dy, cell.z() + support.dz, support.opposite());
-        return true;
+        return OptionalInt.of(session.useBlockFace(cell.x() + support.dx, cell.y() + support.dy, cell.z() + support.dz, support.opposite()));
     }
 
     /**
@@ -102,12 +107,20 @@ public final class Footing {
      * and an empty cell ignores the dig; the server takes both in the order sent.
      */
     public synchronized boolean placeClearing(BlockPos cell, ItemClass item, BlockFace support) {
+        return placedClearing(cell, item, support).isPresent();
+    }
+
+    /**
+     * As {@link #placeClearing}: the placement's sequence, which covers the dig before it - the server takes both in the
+     * order sent - or empty with none to place.
+     */
+    public synchronized OptionalInt placedClearing(BlockPos cell, ItemClass item, BlockFace support) {
         if (inventory.slotOf(item) < 0) {
-            return false;
+            return OptionalInt.empty();
         }
         session.startDigging(cell.x(), cell.y(), cell.z());
         session.finishDigging(cell.x(), cell.y(), cell.z());
-        return place(cell, item, support);
+        return placed(cell, item, support);
     }
 
     /**
@@ -132,14 +145,24 @@ public final class Footing {
         inventory.selectHotbar(hotbar);
     }
 
-    /** Starts digging the block at {@code cell}: the server times the dig, so finish it only after its break time. */
-    public synchronized void startDigging(BlockPos cell) {
-        session.startDigging(cell.x(), cell.y(), cell.z());
+    /** Starts digging the block at {@code cell}, its sequence returned: the server times the dig, so finish it only after its break time. */
+    public synchronized int startDigging(BlockPos cell) {
+        return session.startDigging(cell.x(), cell.y(), cell.z());
     }
 
-    /** Finishes the dig at {@code cell} started by {@link #startDigging}. */
-    public synchronized void finishDigging(BlockPos cell) {
-        session.finishDigging(cell.x(), cell.y(), cell.z());
+    /** Finishes the dig at {@code cell} started by {@link #startDigging}: its sequence. */
+    public synchronized int finishDigging(BlockPos cell) {
+        return session.finishDigging(cell.x(), cell.y(), cell.z());
+    }
+
+    /** The connection its acts go out on, for their answers (bot.script.BlockAnswer). */
+    public PlaySession session() {
+        return session;
+    }
+
+    /** Watches {@code cell} as an act on it is sent ({@link PlaySession#watch}): its answer reads what this connection was sent. */
+    public void watch(BlockPos cell) {
+        session.watch(cell.x(), cell.y(), cell.z());
     }
 
     /**

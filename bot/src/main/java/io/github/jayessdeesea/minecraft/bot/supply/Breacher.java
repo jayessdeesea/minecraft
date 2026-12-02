@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.script.BlockAnswer;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.script.Script;
 import io.github.jayessdeesea.minecraft.bot.script.Timings;
@@ -27,9 +28,10 @@ import java.util.Optional;
  * time with a margin, since the server times every dig.
  *
  * <p>An expect script (docs/architecture.md § Behavior modeling): the pickaxe is in hand when the server's
- * resent inventory says so, and a block is broken when the server's block update says so. A block
- * the server won't break fails the run loudly; it's tried again after a pause. Driven by the
- * soldier's tick.
+ * resent inventory says so; a dig's start when the server acknowledges it; and a block is broken when the server's
+ * answer to the finish says so, its break time the finish's precondition. A block the server won't break - its finish
+ * acknowledged with the block still there - fails the run loudly the tick that answer comes; it's tried again after a
+ * pause. Driven by the soldier's tick.
  */
 public final class Breacher {
 
@@ -50,7 +52,7 @@ public final class Breacher {
     private final PlaySession session;
     private final Inventory inventory;
     /** Its routine's timed acts, where its scripts record them. */
-    private final Optional<Timings.Kept> timings;
+    private final Timings.Kept timings;
 
     private Script script;
     private List<BlockPos> scripted;
@@ -61,17 +63,8 @@ public final class Breacher {
     private int digStarted;
     private int digTicks;
 
-    /** A breacher whose acts are timed by nothing: none of its expectations states an expected time. */
-    public Breacher(String name, PlaySession session, Inventory inventory) {
-        this(name, session, inventory, Optional.empty());
-    }
-
     /** A breacher whose scripts record their timed acts into {@code timings}, its routine's. */
     public Breacher(String name, PlaySession session, Inventory inventory, Timings.Kept timings) {
-        this(name, session, inventory, Optional.of(timings));
-    }
-
-    private Breacher(String name, PlaySession session, Inventory inventory, Optional<Timings.Kept> timings) {
         this.name = name;
         this.session = session;
         this.inventory = inventory;
@@ -100,6 +93,9 @@ public final class Breacher {
             cooldown--;
         }
         if (cells.stream().noneMatch(this::solid)) {
+            if (script != null && script.waiting()) {
+                script.tick(); // the answer that opened the last of them is recorded, as any answer in is; nothing new is sent
+            }
             stop();
             return true;
         }
@@ -149,15 +145,21 @@ public final class Breacher {
             Optional<Hardness> hardness = world.hardness(cell.x(), cell.y(), cell.z());
             int deadline = hardness.map(h -> h.ticks(Hardness.HAND) + MARGIN_TICKS)
                     .orElse(HAND_TICKS);
+            int[] sent = new int[2]; // the start's sequence and the finish's
             steps.add(new Step("dig " + cell, () -> !solid(cell), () -> {
                 int held = pickaxeInHand() ? heldPickaxe() : Hardness.HAND;
                 digTicks = hardness.map(h -> h.ticks(held) + MARGIN_TICKS)
                         .orElse(world.isSoil(cell.x(), cell.y(), cell.z()) ? SOIL_TICKS : pickaxeInHand() ? PICKAXE_TICKS : HAND_TICKS);
                 digStarted = ticks;
-                session.startDigging(cell.x(), cell.y(), cell.z());
-            }, new Expect("the break time to pass", () -> ticks - digStarted >= digTicks), Math.max(deadline, HAND_TICKS) + 1));
-            steps.add(new Step("break " + cell, () -> !solid(cell), () -> session.finishDigging(cell.x(), cell.y(), cell.z()),
-                    new Expect(cell + " broken", () -> !solid(cell)), ANSWER_TICKS));
+                sent[0] = session.startDigging(cell.x(), cell.y(), cell.z());
+            }, BlockAnswer.begun("the dig at " + cell + " begun", ANSWER_TICKS, () -> sent[0], session::acknowledged), ANSWER_TICKS));
+            // The break time is the finish's precondition, the tick after it the finish goes; its answer then has its own deadline.
+            steps.add(new Step("break " + cell, () -> !solid(cell), () -> {
+                session.watch(cell.x(), cell.y(), cell.z());
+                sent[1] = session.finishDigging(cell.x(), cell.y(), cell.z());
+            }, BlockAnswer.expect(cell + " broken", "dig", ANSWER_TICKS, () -> sent[1], session, cell, () -> world, w -> !solid(w, cell)),
+                    Math.max(deadline, HAND_TICKS) + 1)
+                    .whenReady(() -> ticks - digStarted > digTicks));
         }
         return new Script(name, steps, List.of(), timings);
     }
@@ -176,6 +178,11 @@ public final class Breacher {
      * (field588), a chest in Bravo's stair head read to cut and was never broken, the breacher leaving it.
      */
     private boolean solid(BlockPos cell) {
+        return solid(world, cell);
+    }
+
+    /** As {@link #solid(BlockPos)}, in {@code world}: the shared one, or as its own connection saw the cell. */
+    private boolean solid(WorldView world, BlockPos cell) {
         return keepStations ? Staircase.uncut(world, cell) : world.isSolid(cell.x(), cell.y(), cell.z());
     }
 

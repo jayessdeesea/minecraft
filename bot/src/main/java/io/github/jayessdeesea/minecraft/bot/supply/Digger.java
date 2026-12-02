@@ -1,5 +1,7 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.script.BlockAnswer;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.engineer.Clearing;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.script.Script;
@@ -26,8 +28,10 @@ import java.util.function.Predicate;
  * holds no lock of its own.
  *
  * <p>An expect script (docs/architecture.md § Behavior modeling), one per block: the tool is in hand when the
- * server's resent inventory says so, the block is broken when the server's block update says so,
- * and the drop is in when the inventory's count of it rises. Soldiers working the same ground share
+ * server's resent inventory says so; the dig's start when the server acknowledges it; the block is broken when the
+ * server's answer to the finish says so - the block's update, or acknowledged with the block still there, refused at
+ * once - the break time being the finish's precondition, never its confirmation; and the drop is in when the
+ * inventory's count of it rises. Soldiers working the same ground share
  * a set of {@code claims} - blocks and stand cells in use - so each picks a different one; a dig
  * releases its claims when it ends.
  */
@@ -378,13 +382,16 @@ final class Digger {
         }).orElse(0);
     }
 
-    /** Starts a dig at {@code spot}, claiming its block and stand cell until {@link #release}. */
-    Digger(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, Spot spot) {
-        this(name, session, inventory, claims, spot, WALK_TIMEOUT_TICKS);
+    /**
+     * Starts a dig at {@code spot}, claiming its block and stand cell until {@link #release}, its timed acts recorded into
+     * {@code timings}, the routine's that digs.
+     */
+    Digger(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, Spot spot, Timings.Kept timings) {
+        this(name, session, inventory, claims, spot, WALK_TIMEOUT_TICKS, timings);
     }
 
-    /** As {@link #Digger(String, PlaySession, Inventory, Set, Spot)}, given {@code walkTicks} to reach the spot. */
-    Digger(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, Spot spot, int walkTicks) {
+    /** As {@link #Digger(String, PlaySession, Inventory, Set, Spot, Timings.Kept)}, given {@code walkTicks} to reach the spot. */
+    Digger(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, Spot spot, int walkTicks, Timings.Kept timings) {
         this.session = session;
         this.inventory = inventory;
         this.claims = claims;
@@ -393,6 +400,7 @@ final class Digger {
         claims.add(spot.stand());
         Target target = spot.target();
         BlockPos block = spot.block();
+        int[] sent = new int[2]; // the start's sequence and the finish's
         List<Step> steps = new ArrayList<>(List.of(
                 new Step("walk to " + spot.stand(), () -> {
                 }, new Expect("standing beside the " + target, () -> {
@@ -409,7 +417,8 @@ final class Digger {
                 }), walkTicks),
                 new Step("take " + (target.tool == null ? "an empty hand" : target.tool) + " in hand", this::inHand, this::takeInHand,
                         new Expect((target.tool == null ? "an empty hand" : target.tool) + " in hand", this::inHand), ANSWER_TICKS),
-                // The server times the dig itself: finishing early is refused, so wait out its break time.
+                // The server times the dig itself and refuses a finish before its break time: the break time is the finish's
+                // precondition - a wait the protocol imposes, which no answer ends - and the tick after it the finish goes.
                 new Step("dig the " + target + " at " + block, () -> {
                     digStarted = ticks;
                     // Rock is timed by its own hardness and the pickaxe in hand, as the server times it - not a time fixed for
@@ -417,11 +426,15 @@ final class Digger {
                     digTicks = target == Target.OTHER || target == Target.ORE || target.tool == ItemClass.PICKAXE && hardnessKnown()
                             ? otherTicks() : target.digTicks(inventory);
                     dropsBefore = target.drop == null ? 0 : dropCount();
-                    session.startDigging(block.x(), block.y(), block.z());
-                }, new Expect("the break time to pass", () -> ticks - digStarted >= digTicks),
-                        Math.max(target.digTicks, target.tool == ItemClass.PICKAXE ? Clearing.MAX_DIG_TICKS : 0) + Breacher.MARGIN_TICKS + 1),
-                new Step("break the " + target, () -> session.finishDigging(block.x(), block.y(), block.z()),
-                        new Expect("the " + target + " at " + block + " broken", () -> !target.at(world, block)), ANSWER_TICKS)));
+                    sent[0] = session.startDigging(block.x(), block.y(), block.z());
+                }, BlockAnswer.begun("the dig at " + block + " begun", ANSWER_TICKS, () -> sent[0], session::acknowledged), ANSWER_TICKS),
+                new Step("break the " + target, () -> {
+                    session.watch(block.x(), block.y(), block.z());
+                    sent[1] = session.finishDigging(block.x(), block.y(), block.z());
+                }, BlockAnswer.expect("the " + target + " at " + block + " broken", "dig", ANSWER_TICKS, () -> sent[1], session, block,
+                        () -> world, w -> !target.at(w, block)),
+                        Math.max(target.digTicks, target.tool == ItemClass.PICKAXE ? Clearing.MAX_DIG_TICKS : 0) + Breacher.MARGIN_TICKS + 1)
+                        .whenReady(() -> ticks - digStarted > digTicks)));
         if (target.drop != null) {
             // Done once the drop is off the ground: in the pack, or in a squadmate's, which
             // working the same trees often gets there first. Never seen at all is the fault.
@@ -441,7 +454,7 @@ final class Digger {
                     return dropSeen && !onGround || !target.dropsAlways && !dropSeen && ticks - pickupStarted > MAYBE_DROP_TICKS;
                 }), PICKUP_TICKS));
         }
-        this.script = new Script(name, steps);
+        this.script = new Script(name, steps, List.of(), timings);
     }
 
     /** For {@link Target#OTHER}: whether the block is a pickaxe's and one is carried - then it's dug with the best. */
@@ -520,7 +533,8 @@ final class Digger {
             bestBreak = bestBreakTicks();
         }
         String now = script.currentStep();
-        phases[now.startsWith("walk") ? 0 : now.startsWith("take") ? 1 : now.startsWith("dig") ? 2 : now.startsWith("break") ? 3 : 4]++;
+        // The break time is the break step's wait to act, so its own phase; the finish's answer after it, the server's word.
+        phases[now.startsWith("walk") ? 0 : now.startsWith("take") ? 1 : now.startsWith("dig") ? 2 : now.startsWith("break") ? (script.waiting() ? 3 : 2) : 4]++;
         return switch (script.tick()) {
             case Script.Status.Running _ -> new Progress.Working();
             case Script.Status.Done _ -> new Progress.Done();

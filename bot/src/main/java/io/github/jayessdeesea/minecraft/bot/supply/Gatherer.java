@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.farm.TreeFarm;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.nav.Pathfinder;
@@ -82,12 +83,15 @@ public final class Gatherer {
     static final int TREE_LOGS = 96;
     static final int PLANT_WALK_TICKS = 400;
     static final int ANSWER_TICKS = 40;
+    /** Its routine's timed acts, where its digs record them. */
+    private final Timings.Kept timings;
     private int retry;
     private boolean reportedFull;
     private boolean exhausted;
 
-    public Gatherer(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims) {
-        this(name, session, inventory, claims, Set.of());
+    /** A gatherer whose digs record their timed acts into {@code timings}, its routine's. */
+    public Gatherer(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, Timings.Kept timings) {
+        this(name, session, inventory, claims, Set.of(), timings);
     }
 
     /**
@@ -95,7 +99,8 @@ public final class Gatherer {
      * dirt: in the squad simulation a gatherer dug a squadmate's steps out from under it as soil,
      * and the wall over the slope went short of dirt by the block it climbed on.
      */
-    public Gatherer(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, Set<BlockPos> steps) {
+    public Gatherer(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, Set<BlockPos> steps, Timings.Kept timings) {
+        this.timings = timings;
         this.name = name;
         this.session = session;
         this.inventory = inventory;
@@ -335,7 +340,7 @@ public final class Gatherer {
                 Optional<Digger.Spot> rest = Digger.findSpotAmong(world, base, others, target, TREE_REACH + 2, walkable);
                 if (rest.isPresent()) {
                     exhausted = false;
-                    digger = new Digger(name, session, inventory, claims, rest.get(), Digger.walkTicks(soldier, rest.get().stand()));
+                    digger = new Digger(name, session, inventory, claims, rest.get(), Digger.walkTicks(soldier, rest.get().stand()), timings);
                     return;
                 }
                 LOG.info("{} leaves {} log(s) of the tree at {} out of reach", name, tree.size(), base);
@@ -378,7 +383,7 @@ public final class Gatherer {
             return;
         }
         exhausted = false;
-        digger = new Digger(name, session, inventory, claims, spot.get(), Digger.walkTicks(soldier, spot.get().stand()));
+        digger = new Digger(name, session, inventory, claims, spot.get(), Digger.walkTicks(soldier, spot.get().stand()), timings);
     }
 
     /**

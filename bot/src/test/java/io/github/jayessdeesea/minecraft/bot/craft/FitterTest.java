@@ -1,5 +1,7 @@
 package io.github.jayessdeesea.minecraft.bot.craft;
 
+import io.github.jayessdeesea.minecraft.bot.Hands;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.engineer.Workshop;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.supply.Fitter;
@@ -25,7 +27,7 @@ class FitterTest {
 
     private final FakeCraftingServer server = new FakeCraftingServer();
     private final Fitter fitter = new Fitter("Dana", server.session, server.inventory, new HashMap<>(), new io.github.jayessdeesea.minecraft.bot.Acts.Kept(
-            io.github.jayessdeesea.minecraft.bot.Hands.Routine.DEPOSITOR));
+            io.github.jayessdeesea.minecraft.bot.Hands.Routine.DEPOSITOR), new Timings.Kept(Hands.Routine.DEPOSITOR));
 
     FitterTest() {
         server.client = fitter::onContainer;

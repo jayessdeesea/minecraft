@@ -1,5 +1,7 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.Hands;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.farm.TreeFarm;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
@@ -111,7 +113,7 @@ class ForesterTest {
         inventory.setSlot(Inventory.MAIN_FIRST + 1, new int[]{item("spruce_sapling"), 1});
         inventory.setSlot(Inventory.MAIN_FIRST + 2, new int[]{item("birch_sapling"), 1});
         TreeFarm farm = new TreeFarm(CENTRE, List.of(CENTRE, CENTRE.offset(3, 0, 0), CENTRE.offset(-3, 0, 0)));
-        Forester forester = new Forester("Alice", session, inventory, new HashSet<>());
+        Forester forester = new Forester("Alice", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FORESTER));
         Position soldier = new Position(0.5, GROUND, 0.5);
 
         for (int tick = 0; tick < 600 && saplings.size() < 3; tick++) {
@@ -129,7 +131,7 @@ class ForesterTest {
     @Test
     void outOfSaplingsWithACellToPlantTillOneIsCarried() {
         TreeFarm farm = new TreeFarm(CENTRE, List.of(CENTRE));
-        Forester forester = new Forester("Alice", session, inventory, new HashSet<>());
+        Forester forester = new Forester("Alice", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FORESTER));
         assertTrue(!forester.outOfSaplings(), "not before it's looked");
         forester.tick(new Position(0.5, GROUND, 0.5), grass, Optional.of(farm), true);
         assertTrue(forester.outOfSaplings(), "a cell to plant, nothing to plant it with");
@@ -141,7 +143,7 @@ class ForesterTest {
     @Test
     void outOfSaplingsItWaitsForTheDrawAndGoesToLeavesWithNone() {
         TreeFarm farm = new TreeFarm(CENTRE, List.of(CENTRE));
-        Forester forester = new Forester("Alice", session, inventory, new HashSet<>());
+        Forester forester = new Forester("Alice", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FORESTER));
         Position soldier = new Position(0.5, GROUND, 0.5);
         forester.tick(soldier, grass, Optional.of(farm), true);
         assertTrue(forester.failure().isEmpty(), "said out of saplings, nothing else yet: " + forester.failure());
@@ -167,7 +169,7 @@ class ForesterTest {
         BlockPos far = CENTRE.offset(3, 0, 0);
         TreeFarm farm = new TreeFarm(CENTRE, List.of(CENTRE, far));
         Setbacks<BlockPos> shared = new Setbacks<>(Farmer.PASS_OVER_TICKS, 16L * Farmer.PASS_OVER_TICKS);
-        Forester fran = new Forester("Fran", session, inventory, new HashSet<>(), shared);
+        Forester fran = new Forester("Fran", session, inventory, new HashSet<>(), shared, new Timings.Kept(Hands.Routine.FORESTER));
         Position stuck = new Position(-5.5, GROUND, 0.5); // never gets to the cell it's sent to
         for (int tick = 0; tick < Forester.WALK_TICKS + 50; tick++) {
             answers.forEach(Runnable::run);
@@ -176,7 +178,7 @@ class ForesterTest {
         }
         assertTrue(fran.failure().isPresent(), "Fran couldn't get to " + CENTRE);
 
-        Forester bob = new Forester("Bob", session, inventory, new HashSet<>(), shared);
+        Forester bob = new Forester("Bob", session, inventory, new HashSet<>(), shared, new Timings.Kept(Hands.Routine.FORESTER));
         Position soldier = new Position(-5.5, GROUND, 0.5);
         for (int tick = 0; tick < 200 && saplings.isEmpty(); tick++) {
             answers.forEach(Runnable::run);
@@ -193,7 +195,7 @@ class ForesterTest {
         inventory.setSlot(Inventory.MAIN_FIRST, new int[]{item("birch_sapling"), 4});
         BlockPos far = CENTRE.offset(60, 0, 0);
         TreeFarm farm = new TreeFarm(CENTRE, List.of(far));
-        Forester ivy = new Forester("Ivy", session, inventory, new HashSet<>());
+        Forester ivy = new Forester("Ivy", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FORESTER));
         Position walking = new Position(0.5, GROUND, 0.5);
         for (int tick = 0; tick < Forester.WALK_TICKS + 100; tick++) {
             answers.forEach(Runnable::run);

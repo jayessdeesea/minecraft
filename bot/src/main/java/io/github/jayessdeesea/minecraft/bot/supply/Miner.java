@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import static io.github.jayessdeesea.minecraft.bot.BodyMeasures.EYE_HEIGHT;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.world.Hardness;
@@ -83,10 +84,11 @@ public final class Miner {
      */
     private int keptTunnel = -1;
 
-    public Miner(String name, PlaySession session, Inventory inventory) {
+    /** A miner whose cuts record their timed acts into {@code timings}, its routine's. */
+    public Miner(String name, PlaySession session, Inventory inventory, Timings.Kept timings) {
         this.name = name;
         this.inventory = inventory;
-        this.breacher = new Breacher(name, session, inventory);
+        this.breacher = new Breacher(name, session, inventory, timings);
         this.footing = new Footing(session, inventory);
     }
 

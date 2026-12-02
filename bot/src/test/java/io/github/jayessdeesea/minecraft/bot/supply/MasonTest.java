@@ -1,5 +1,9 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.FakeAcks;
+import io.github.jayessdeesea.minecraft.bot.script.Timed;
+import io.github.jayessdeesea.minecraft.bot.Hands;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.nav.FallAllowance;
@@ -26,7 +30,10 @@ import java.util.stream.IntStream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** A wall round a camp on flat ground, laid out once and built by a soldier against a server that answers a tick late. */
+/**
+ * A wall round a camp on flat ground, laid out once and built by a soldier against a server that answers a tick late: a
+ * block act's update, then its acknowledgement ({@link FakeAcks}).
+ */
 class MasonTest {
 
     private static final int GROUND = 64;
@@ -82,22 +89,45 @@ class MasonTest {
         assertEquals(1, Math.abs(stand.x() - cell.x()), "a column along from the cell's own: " + stand);
     }
 
-    private final PlaySession session = FakeSession.proxy((proxy, method, args) -> {
+    private final FakeAcks acks = new FakeAcks();
+    /** The test's ticks, counted where the server's answers arrive ({@link #answer}), and the tick the last block was placed. */
+    private int now;
+    private int placedAt;
+    private final PlaySession session = FakeSession.acknowledging((proxy, method, args) -> {
                 switch (method.getName()) {
+                    case "acknowledged" -> {
+                        return acks.acked();
+                    }
                     case "useBlockFace" -> {
                         BlockFace face = (BlockFace) args[3];
                         BlockPos cell = new BlockPos((int) args[0] + face.dx, (int) args[1] + face.dy, (int) args[2] + face.dz);
-                        if (!torches.contains(cell)) {
-                            answers.add(() -> placed.add(cell));
-                        }
+                        placedAt = now;
+                        return acks.send(torches.contains(cell) ? () -> {
+                        } : () -> placed.add(cell));
                     }
-                    case "finishDigging" -> torches.remove(new BlockPos((int) args[0], (int) args[1], (int) args[2]));
-                    case "swapWithHotbar", "selectHotbarSlot", "startDigging" -> {
+                    case "finishDigging" -> {
+                        torches.remove(new BlockPos((int) args[0], (int) args[1], (int) args[2]));
+                        return acks.sendAtOnce(() -> {
+                        });
+                    }
+                    case "startDigging" -> {
+                        return acks.sendAtOnce(() -> {
+                        });
+                    }
+                    case "swapWithHotbar", "selectHotbarSlot" -> {
                     }
                     default -> throw new AssertionError("unexpected " + method.getName());
                 }
                 return null;
             });
+
+    /** What the server sends this tick: its block acts' answers, then the rest. */
+    private void answer() {
+        now++;
+        acks.tick();
+        answers.forEach(Runnable::run);
+        answers.clear();
+    }
 
     @Test
     void layoutIsARingTwoHighAndItStaysLaidOutAsItsBuilt() {
@@ -116,12 +146,11 @@ class MasonTest {
     void aSoldierBuildsTheWallBottomRowFirstFromInside() {
         inventory.setSlot(Inventory.MAIN_FIRST, new int[]{item(ItemClass.DIRT), 64});
         List<BlockPos> layout = Perimeter.layout(flat, CENTRE, 3);
-        Mason mason = new Mason("Alice", inventory, new Footing(session, inventory), new HashSet<>());
+        Mason mason = new Mason("Alice", inventory, new Footing(session, inventory), new HashSet<>(), new Timings.Kept(Hands.Routine.MASON));
         Position soldier = new Position(0.5, GROUND, 0.5);
 
         for (int tick = 0; tick < 4000 && !Perimeter.open(flat, layout).isEmpty(); tick++) {
-            answers.forEach(Runnable::run);
-            answers.clear();
+            answer();
             mason.tick(soldier, flat, CENTRE, 3, Perimeter.open(flat, layout), true);
             soldier = mason.standAt().orElse(soldier); // walks there at once
             assertTrue(Math.max(Math.abs(soldier.x() - 0.5), Math.abs(soldier.z() - 0.5)) < 3, "builds from inside: " + soldier);
@@ -175,7 +204,7 @@ class MasonTest {
                 return List.of();
             }
         };
-        Mason mason = new Mason("Alice", inventory, new Footing(session, inventory), new HashSet<>());
+        Mason mason = new Mason("Alice", inventory, new Footing(session, inventory), new HashSet<>(), new Timings.Kept(Hands.Routine.MASON));
 
         mason.repoint(new Position(0.5, GROUND, -3.5), hill, CENTRE, 3, List.of(dirt), true);
 
@@ -244,12 +273,11 @@ class MasonTest {
                     }
                     return null;
                 });
-        Mason mason = new Mason("Alice", inventory, new Footing(digging, inventory), new HashSet<>());
+        Mason mason = new Mason("Alice", inventory, new Footing(digging, inventory), new HashSet<>(), new Timings.Kept(Hands.Routine.MASON));
         Position soldier = new Position(0.5, GROUND, 0.5);
 
         for (int tick = 0; tick < 2000 && !stone.contains(dirt); tick++) {
-            answers.forEach(Runnable::run);
-            answers.clear();
+            answer();
             mason.repoint(soldier, walled, CENTRE, 3, List.of(dirt), tick % 2 == 0);
             soldier = mason.standAt().orElse(soldier);
         }
@@ -292,12 +320,11 @@ class MasonTest {
             }
         };
         assertTrue(Perimeter.open(dug, layout).contains(new BlockPos(3, GROUND - 2, 0)), "the footing is part of what's left");
-        Mason mason = new Mason("Alice", inventory, new Footing(session, inventory), new HashSet<>());
+        Mason mason = new Mason("Alice", inventory, new Footing(session, inventory), new HashSet<>(), new Timings.Kept(Hands.Routine.MASON));
         Position soldier = new Position(0.5, GROUND, 0.5);
 
         for (int tick = 0; tick < 8000 && !Perimeter.open(dug, layout).isEmpty(); tick++) {
-            answers.forEach(Runnable::run);
-            answers.clear();
+            answer();
             mason.tick(soldier, dug, CENTRE, 3, Perimeter.open(dug, layout), true);
             soldier = mason.standAt().orElse(soldier);
         }
@@ -310,12 +337,11 @@ class MasonTest {
         inventory.setSlot(Inventory.MAIN_FIRST, new int[]{item(ItemClass.DIRT), 64});
         List<BlockPos> layout = Perimeter.layout(flat, CENTRE, 3);
         torches.add(layout.getFirst());
-        Mason mason = new Mason("Alice", inventory, new Footing(session, inventory), new HashSet<>());
+        Mason mason = new Mason("Alice", inventory, new Footing(session, inventory), new HashSet<>(), new Timings.Kept(Hands.Routine.MASON));
         Position soldier = new Position(0.5, GROUND, 0.5);
 
         for (int tick = 0; tick < 4000 && !Perimeter.open(flat, layout).isEmpty(); tick++) {
-            answers.forEach(Runnable::run);
-            answers.clear();
+            answer();
             mason.tick(soldier, flat, CENTRE, 3, Perimeter.open(flat, layout), true);
             soldier = mason.standAt().orElse(soldier);
         }
@@ -345,12 +371,11 @@ class MasonTest {
             }
         };
         List<BlockPos> layout = Perimeter.layout(slope, CENTRE, 3);
-        Mason mason = new Mason("Alice", inventory, new Footing(session, inventory), new HashSet<>());
+        Mason mason = new Mason("Alice", inventory, new Footing(session, inventory), new HashSet<>(), new Timings.Kept(Hands.Routine.MASON));
         Position soldier = new Position(0.5, GROUND + 3, 0.5);
 
         for (int tick = 0; tick < 8000 && !Perimeter.open(slope, layout).isEmpty(); tick++) {
-            answers.forEach(Runnable::run);
-            answers.clear();
+            answer();
             mason.tick(soldier, slope, CENTRE, 3, Perimeter.open(slope, layout), true);
             soldier = mason.standAt().orElse(soldier);
         }
@@ -364,7 +389,7 @@ class MasonTest {
         inventory.setSlot(Inventory.MAIN_FIRST, new int[]{item(ItemClass.DIRT), 64});
         List<BlockPos> layout = Perimeter.layout(flat, CENTRE, 3);
         BlockPos first = layout.getFirst();
-        Mason mason = new Mason("Alice", inventory, new Footing(session, inventory), new HashSet<>());
+        Mason mason = new Mason("Alice", inventory, new Footing(session, inventory), new HashSet<>(), new Timings.Kept(Hands.Routine.MASON));
         Position stuck = new Position(0.5, GROUND, 0.5);
 
         // She never gets to the first cell's place: the walk times out.
@@ -386,7 +411,7 @@ class MasonTest {
     void aCellComingBackRoundIsBuiltFromAnotherPlaceThanTheOneOutOfReach() {
         inventory.setSlot(Inventory.MAIN_FIRST, new int[]{item(ItemClass.DIRT), 64});
         BlockPos first = Perimeter.layout(flat, CENTRE, 3).getFirst();
-        Mason mason = new Mason("Alice", inventory, new Footing(session, inventory), new HashSet<>());
+        Mason mason = new Mason("Alice", inventory, new Footing(session, inventory), new HashSet<>(), new Timings.Kept(Hands.Routine.MASON));
         Position stuck = new Position(0.5, GROUND, 0.5);
         BlockPos unreached = Mason.inside(flat, first, CENTRE, 3, stuck).orElseThrow();
 
@@ -473,12 +498,11 @@ class MasonTest {
                     }
                     return null;
                 });
-        Mason mason = new Mason("Jack", inventory, new Footing(session, inventory), new HashSet<>());
+        Mason mason = new Mason("Jack", inventory, new Footing(session, inventory), new HashSet<>(), new Timings.Kept(Hands.Routine.MASON));
         Position soldier = new Position(0.5, GROUND, 0.5);
 
         for (; tick[0] < 2000 && !cobbled.contains(floor); tick[0]++) {
-            answers.forEach(Runnable::run);
-            answers.clear();
+            answer();
             mason.pave(soldier, ground, List.of(floor), true);
             soldier = mason.standAt().orElse(soldier);
         }
@@ -493,5 +517,52 @@ class MasonTest {
 
     private static int item(ItemClass itemClass) {
         return IntStream.range(0, 4096).filter(id -> ItemClassRegistry.classOf(id).equals(Optional.of(itemClass))).findFirst().orElseThrow();
+    }
+
+    /** Its first wall block's placement as the server answered it - "expected/took outcome" - and the tick its job failed, if it did: run till then. */
+    private String firstPlacement(Timings.Kept timings, int ticks) {
+        inventory.setSlot(Inventory.MAIN_FIRST, new int[]{item(ItemClass.DIRT), 64});
+        List<BlockPos> layout = Perimeter.layout(flat, CENTRE, 3);
+        Mason mason = new Mason("Alice", inventory, new Footing(session, inventory), new HashSet<>(), timings);
+        Position soldier = new Position(0.5, GROUND, 0.5);
+        for (int tick = 0; tick < ticks; tick++) {
+            answer();
+            mason.tick(soldier, flat, CENTRE, 3, Perimeter.open(flat, layout), true);
+            soldier = mason.standAt().orElse(soldier);
+            List<Timed> timed = timings.takeTimings().stream().filter(t -> t.act().equals("place")).toList();
+            if (!timed.isEmpty()) {
+                Timed first = timed.getFirst();
+                return first.expectedTicks() + "/" + first.ticks() + " " + first.outcome() + (first.note().overrun().isPresent() ? ", an overrun" : "")
+                        + mason.failure().map(f -> ", failed " + (now - placedAt) + " ticks after the act").orElse("");
+            }
+        }
+        return "none in " + ticks + " ticks" + mason.failure().map(f -> ", failed " + (now - placedAt) + " ticks after the act: " + f).orElse("");
+    }
+
+    /** A wall block answered at once - its update, then its acknowledgement - is confirmed and timed: a tick of 3. */
+    @Test
+    void aWallBlockConfirmedByItsAnswerIsTimed() {
+        assertEquals("3/1 CONFIRMED", firstPlacement(new Timings.Kept(Hands.Routine.MASON), 400));
+    }
+
+    /** A wall block acknowledged with its cell still empty is refused: the job fails the next tick, not at its deadline. */
+    @Test
+    void aWallBlockRefusedFailsTheJobTheNextTick() {
+        acks.answer(FakeAcks.When.REFUSED);
+        assertEquals("3/1 REFUSED, failed 1 ticks after the act", firstPlacement(new Timings.Kept(Hands.Routine.MASON), 400));
+    }
+
+    /** A wall block answered 5 ticks late is confirmed, and an overrun of the 3 expected. */
+    @Test
+    void aWallBlockAnsweredLateIsConfirmedAndAnOverrun() {
+        acks.answer(FakeAcks.When.LATE, 5);
+        assertEquals("3/5 CONFIRMED, an overrun", firstPlacement(new Timings.Kept(Hands.Routine.MASON), 400));
+    }
+
+    /** A wall block never answered fails the job at its deadline, 40 ticks from the act, and is timed unanswered. */
+    @Test
+    void aWallBlockNeverAnsweredFailsTheJobAtItsDeadline() {
+        acks.answer(FakeAcks.When.NEVER);
+        assertEquals("3/40 UNANSWERED, failed 40 ticks after the act", firstPlacement(new Timings.Kept(Hands.Routine.MASON), 400));
     }
 }

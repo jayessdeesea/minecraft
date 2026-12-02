@@ -54,8 +54,10 @@ final class SoldierState {
 
     private final String name;
     private final String squad;
-    /** Each routine's timed acts: the connection's making adds one a routine, its tick takes what they hold. */
-    private final Map<Hands.Routine, Timings.Kept> timings = new ConcurrentHashMap<>();
+    /** Each routine's timed acts, by its name: the connection's making adds one a routine, its tick takes what they hold. */
+    private final Map<String, Timings.Kept> timings = new ConcurrentHashMap<>();
+    /** The timed acts of its route's own work - a step cut on its way - which no routine holds the hands for. */
+    static final String ROUTE = "ROUTE";
     /** Where it stood at its tick's last reading, or null before the first - its tick writes, the connection's thread reads. */
     private volatile Position at;
     /** When it died, for its tick to close the span open then, or -1 - the connection's thread sets it, its tick takes it. */
@@ -233,6 +235,11 @@ final class SoldierState {
      * taken by {@link #acted}. Made as the connection's routines are, taken on its tick.
      */
     Timings.Kept timings(Hands.Routine routine) {
+        return timings(routine.name());
+    }
+
+    /** As {@link #timings(Hands.Routine)}, for {@code routine} named: {@link #ROUTE}, which holds no hands. */
+    Timings.Kept timings(String routine) {
         return timings.computeIfAbsent(routine, Timings.Kept::new);
     }
 

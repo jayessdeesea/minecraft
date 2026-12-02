@@ -67,6 +67,19 @@ public final class Script {
         public Expect(String description, BooleanSupplier met) {
             this(description, met, 0);
         }
+
+        /**
+         * What confirms an act the server answers, {@code answer} saying where it stands: confirmed, refused - the step
+         * fails then, saying why - or waiting. Expected in {@code kind}'s time, and given its deadline, or
+         * {@code withinTicks} if that is longer.
+         */
+        public static Expect answered(String description, Answer kind, String act, int withinTicks, Supplier<Answered> answer) {
+            return new Expect(description, () -> switch (answer.get()) {
+                case Answered.Confirmed _ -> true;
+                case Answered.Waiting _ -> false;
+                case Answered.Refused(String why) -> throw new IllegalStateException(why);
+            }, Math.max(kind.deadlineTicks(), withinTicks), kind.expectedTicks(), act);
+        }
     }
 
     /** A condition the whole script runs under, said in words for when it stops holding. */

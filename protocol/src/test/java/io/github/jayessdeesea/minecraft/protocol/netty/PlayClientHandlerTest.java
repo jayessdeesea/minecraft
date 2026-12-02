@@ -136,4 +136,25 @@ class PlayClientHandlerTest {
                 new SessionStateManager(),
                 new PlayClientHandler(777, "localhost", 25565, "TestBot", result, listeners));
     }
+
+    /**
+     * A block update for a cell the connection watches is kept as its own server sent it, on the I/O thread before the ack
+     * that follows; one for a cell it doesn't watch isn't (WatchedCells).
+     */
+    @Test
+    void aBlockUpdateForAWatchedCellIsSeenAndOneForAnUnwatchedCellIsNot() {
+        CompletableFuture<PlaySession> result = new CompletableFuture<>();
+        EmbeddedChannel channel = newChannel(new AtomicReference<>(), result);
+        channel.writeInbound(PLAY_LOGIN);
+        PlaySession session = result.getNow(null);
+        session.watch(1, 64, 0);
+
+        channel.writeInbound(new io.github.jayessdeesea.minecraft.protocol.packet.BlockUpdatePackets(0x08, List.of(
+                new io.github.jayessdeesea.minecraft.protocol.BlockChange(1, 64, 0, 14), new io.github.jayessdeesea.minecraft.protocol.BlockChange(2, 64, 0, 15))));
+
+        assertEquals(java.util.OptionalInt.of(14), session.seen(1, 64, 0), "the watched cell");
+        assertEquals(java.util.OptionalInt.empty(), session.seen(2, 64, 0), "not watched");
+        session.unwatch(1, 64, 0);
+        assertEquals(java.util.OptionalInt.empty(), session.seen(1, 64, 0), "unwatched once its answer is decided");
+    }
 }

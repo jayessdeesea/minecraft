@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.Acts;
 import io.github.jayessdeesea.minecraft.bot.craft.CraftPlan;
 import io.github.jayessdeesea.minecraft.bot.craft.Crafter;
@@ -36,14 +37,17 @@ public final class Fitter implements Acts {
     /** The fixture item its crafter is making. */
     private Map<Recipe, Integer> making = Map.of();
 
-    /** @param acts where its crafts are noted: the acts of the routine it fits for */
-    public Fitter(String name, PlaySession session, Inventory inventory, Map<BlockPos, String> furnaces, Acts.Kept acts) {
+    /**
+     * @param acts    where its crafts are noted: the acts of the routine it fits for
+     * @param timings where its builds record their timed acts: that routine's too
+     */
+    public Fitter(String name, PlaySession session, Inventory inventory, Map<BlockPos, String> furnaces, Acts.Kept acts, Timings.Kept timings) {
         this.inventory = inventory;
         this.acts = acts;
         this.crafter = new Crafter(name, session, inventory, furnaces, acts);
-        this.table = new Builder(name, session, inventory, List.of(ItemClass.CRAFTING_TABLE));
-        this.furnace = new Builder(name, session, inventory, List.of(ItemClass.FURNACE));
-        this.chest = new Builder(name, session, inventory, List.of(ItemClass.CHEST));
+        this.table = new Builder(name, session, inventory, List.of(ItemClass.CRAFTING_TABLE), timings);
+        this.furnace = new Builder(name, session, inventory, List.of(ItemClass.FURNACE), timings);
+        this.chest = new Builder(name, session, inventory, List.of(ItemClass.CHEST), timings);
     }
 
     private final Builder chest;

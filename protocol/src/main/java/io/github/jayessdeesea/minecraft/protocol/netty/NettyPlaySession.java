@@ -1,5 +1,8 @@
 package io.github.jayessdeesea.minecraft.protocol.netty;
 
+import io.github.jayessdeesea.minecraft.protocol.WatchedCells;
+import io.github.jayessdeesea.minecraft.protocol.BlockChange;
+import java.util.OptionalInt;
 import io.github.jayessdeesea.minecraft.protocol.BlockFace;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 import io.github.jayessdeesea.minecraft.protocol.PlayState;
@@ -31,6 +34,8 @@ final class NettyPlaySession implements PlaySession {
     private final AtomicInteger sequence = new AtomicInteger();
     /** The highest sequence the server has acknowledged: written by the I/O thread, read by the soldier's tick. */
     private final AtomicInteger acknowledged = new AtomicInteger();
+    /** The cells its block acts wait on, and what its own server sent for each: the I/O thread writes, the tick reads. */
+    private final WatchedCells watched = new WatchedCells();
 
     NettyPlaySession(Channel channel, PlayState playState) {
         this.channel = channel;
@@ -157,6 +162,26 @@ final class NettyPlaySession implements PlaySession {
     @Override
     public int acknowledged() {
         return acknowledged.get();
+    }
+
+    @Override
+    public void watch(int x, int y, int z) {
+        watched.watch(x, y, z);
+    }
+
+    @Override
+    public OptionalInt seen(int x, int y, int z) {
+        return watched.seen(x, y, z);
+    }
+
+    @Override
+    public void unwatch(int x, int y, int z) {
+        watched.unwatch(x, y, z);
+    }
+
+    /** Block updates from its server, on the I/O thread before the ack that follows them: each for a watched cell is kept. */
+    void saw(java.util.List<BlockChange> changes) {
+        watched.saw(changes);
     }
 
     /** The server's Acknowledge Block Change: acts up to {@code upTo} processed. An older one arriving never lowers it. */

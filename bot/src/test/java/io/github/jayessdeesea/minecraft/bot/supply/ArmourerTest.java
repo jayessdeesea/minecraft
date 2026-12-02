@@ -106,7 +106,7 @@ class ArmourerTest {
             }
         };
         Armourer armourer = new Armourer("Alice", session, new io.github.jayessdeesea.minecraft.bot.world.Inventory(),
-                new java.util.HashSet<>(), new java.util.concurrent.ConcurrentHashMap<>(), () -> {
+                new java.util.HashSet<>(), new java.util.concurrent.ConcurrentHashMap<>(), new io.github.jayessdeesea.minecraft.bot.script.Timings.Kept(io.github.jayessdeesea.minecraft.bot.Hands.Routine.ARMOURER), () -> {
                 });
         armourer.digsItsMakings(false);
 

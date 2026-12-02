@@ -19,7 +19,6 @@ routines are written in it. These are not:
 | Harvest, sow, torch broken in passing | `InPassing`, `Builder` ~228, `RouteSteps.tick` | the send; `harvested`/`sown` count sends | the block update; counters count confirmed changes |
 | Hotbar swap, merge, throw | `Pack.SETTLE_TICKS`, `ScoutMissions.swapWait` | 20 or 40 ticks, nothing read | the slot update |
 | Equip at stand-to | `SoldierRunner` ~6779, `Armourer` ~448 | re-derived every 40 ticks | the equipment update |
-| A dig's break, a placement's refusal | `Digger`, `Breacher`, `Mason`, `Builder` | the block update or a deadline | the server's Acknowledge Block Change with the act's sequence: "processed, and the block isn't there" fails at once |
 
 **A dig is the one wait the protocol imposes.** The server never says a block is ready to break: the client holds the
 dig for the break time, sends the finish, and the block update confirms it. So the break time is the step's
@@ -56,7 +55,10 @@ Block Updates for the clicked cell and the placed cell at once; the Acknowledge 
 goes out only in the connection's tick. A dig's change is broadcast from the level tick, which runs before the
 connection tick; a refused dig sends its update directly. So for both, the block's update is on the wire before the ack
 covering its sequence, and both arrive on the client's one I/O thread in order: **acknowledged, and the cell does not
-hold what was wanted, is refused at once** - it fails no act that landed. An ack with no update at all (out of range,
+hold what was wanted, is refused at once** - it fails no act that landed. That order is one connection's: every
+connection writes the one shared world model, the last writer winning, so a squadmate's connection a tick behind can
+write an older state for the cell after this one's update and ack. The answer reads the cell as its own connection was
+sent it (`PlaySession.watch`/`seen`, kept by `protocol.WatchedCells`), and the shared model only when it was sent none. An ack with no update at all (out of range,
 build limit) is a real refusal. Every container click we send carries stateId 0, so the server answers it with a full
 Set Container Content (rarely, on a matching id, slot updates instead); a click for the wrong container gets no answer.
 
@@ -126,35 +128,53 @@ Shared pieces 1 (`command.Overrun`) and 2 (timings) are built: an overrun is a c
 expected time, decided once in `Act.Note.overrun()`; a step waits for its `ready` within its timeout, then for its
 answer within the Expect's deadline counted from the act. A routine's `Timings.Kept` comes from
 `SoldierState.timings(routine)`, which the tick drains; a `Script` made without one is refused at its making if a step
-states an expected time (or fails as it acts, for a step that says its expectation only then). Threaded so far: the
-runner's `Handover`, `builder`/`placer`/`sealer` (`Builder`), `doorway` (`Breacher`) and `Mason`. Still to thread,
-each in its gap's commit: `Digger` (built by `Gatherer`, `Farmer`, `Forester`, `Clearer`, `Armourer`), the `Builder`s
-and `Breacher`s those routines build (`Farmer`, `Filler`, `Fitter`, `Fixtures`, `Forester`, `Miner`), the runner's
-`stepCutter` (no routine holds the hands for it) and `lidCutter`, and `Pack`, `Armourer` (no script yet).
+states an expected time (or fails as it acts, for a step that says its expectation only then). Threaded: the runner's
+`Handover`, the `Hunter` (G4), and every routine that builds a `Digger`, `Breacher`, `Mason` or `Builder` (G7) - the
+runner's `stepCutter` under `SoldierState.ROUTE`, no routine holding the hands for it. Still to thread, each in its
+gap's commit: `Pack`, and the `Armourer`'s equip acts (no script yet).
 Shared pieces 3-5 are built: the ack decoded, `acknowledged()`, `int` sequences; `SimServer` acks after the update, in
 one in-order stream of acts per player that a scenario can hold `Late(n)` or `Never` by kind (`SimAnswers`); the pure
 `BlockAnswer`/`SlotAnswer`/`PickupAnswer`/`Answer`. A `useBlock`'s kind (window or block) is judged as it is sent, so
 a late sim sets one kind at a time. `Inventory.replaced()` counts the inventory's own full Contents (window 0,
 `Slots.setContents`); a window's Contents (`ChestWindow`, `Crafter`, through `setWindowSlot`) is not counted, left
 for the gap that needs it. Then a commit a gap, its sims
-first - late (passes slower, overruns said) and never (fails at the deadline, a known failure until the fix flips it):
-G7 dig and placement by ack (`Digger`, `Breacher`, `Mason`, `Builder`; break-time Expects become `ready`; a refused
-dig fails the next tick); G5 Handover's facing step removed, built: the facing goes out with the walk's confirming tick and the first throw
-the tick after, and `ArchitectureTest.noStepIsConfirmedByNothing` keeps any `Expect` of `() -> true` out of the main
-sources (done when 3, for that pattern) - no late or never sim, a facing has no answer; G2 in-passing harvest/sow/torch counted on confirmation;
-G1 the route (the risky one); G3 `Pack` and the scout's swap; G6 stand-to and the Armourer. G4 the Hunter's pickup, built:
-`Hunter.pickup` (the count of what game drops at this hunt's last strike, the quarry, where it fell, the kill's tick)
-is answered each tick by `PickupAnswer`, the world read before the count - a drop walked onto between the reads is then
-seen near and its count risen, never taken for none dropped - its drops those within `Digger.DROP_RADIUS` of where it
-fell, which the hunter stands on; each answer is a `Timed` "pickup" in the HUNTER routine's timings, and one
-unanswered at 100 ticks is a fail line and the hunter goes on. A quarry lost from sight, or gone with no strike this
-hunt, is no kill and has no pickup. `HuntSimulationTest` holds it: drops late (an item entity, picked up `Late(n)`
-server ticks after - `SimAnimals.Drops`), never, and none. Open follow-ups: a hunt that stops being `wanted` on the
-kill's tick (short of food but not hungry with the quarry the only game in sight, or rations reaching 10 from meat
-picked up during the death animation) runs `stop()` before the kill is seen, so no pickup is made (from before G4);
-a dead animal, still tracked for its ~20-tick death animation, can be struck again after its meat is in hand, which
-re-takes the strike count, and an item's removal handled before its slot update reads none near with the old count -
-each then confirms with the note "none dropped" on a real kill (the note and its ticks wrong, the answer right).
+first - late (passes slower, overruns said) and never (fails at the deadline, a known failure until the fix flips it).
+G7 built: dig and placement by ack in `Digger`, `Breacher`, `Mason`, `Builder` - a break time is the finish's `ready`,
+a dig's start confirmed by its ack alone (timed "dig start"), the finish and a placement by `BlockAnswer` ("dig",
+"place"), each read from the cell as its own connection saw it, a refused one failing the next tick
+(`ConfirmedActsSimulationTest`: BLOCK late by 4, answered with overruns; never, failed at the deadline). Under
+`SimAnswers` a dig's start never answered holds every act behind it, so the simulation shows the start unanswered at
+its deadline and the finish never sent: an unanswered finish is `DiggerTest`'s alone. A dig's start is confirmed by
+its ack alone and can't record a refusal: a refused start shows as its finish's. A placement's try that didn't land
+waits before the next, doubling and spread by name; the wait comes before the block is taken in hand, and a cell that
+comes to hold what it was to get meanwhile is not tried. A new cell starts with no tries and no wait, whatever the last
+one's was. The stream's choices: a block lost from the hand before the act is not a try (designer's 1a), and repeated
+losses are not bounded, `Footing`'s rearm firing once (2a). The base lighter's `Footing` torch runs outside Hands
+every 20 ticks: a block it takes from a builder's hand is retaken and not counted, and its window-0 click while a
+window is open is G3's session gate to refuse. A body come into the cell after it was found clear is read again as the
+placement comes up (the step's `ready`): nothing is sent while one is there and no try is counted, and one there past
+`Builder.BODY_TICKS` ends the script, the cell waited on as before; `SimServer` refuses a placement into a player's box,
+as vanilla does (`BuilderTest`, `SimServerAcksTest`, and `FoodSimulationTest.aFarmInAHollowIsFarmedWithoutTramplingIt`
+holding it). Open follow-up: narrowing the retry dig against a stale shared
+model.
+G5 built: Handover's facing step removed - the facing goes out with the walk's confirming tick and the first throw the
+tick after, and `ArchitectureTest.noStepIsConfirmedByNothing` keeps any `Expect` of `() -> true` out of the main
+sources (done when 3, for that pattern); no late or never sim, a facing has no answer.
+G4 built: `Hunter.pickup` (the count of what game drops at this hunt's last strike, the quarry, where it fell, the
+kill's tick) is answered each tick by `PickupAnswer`, the world read before the count - a drop walked onto between the
+reads is then seen near and its count risen, never taken for none dropped - its drops those within
+`Digger.DROP_RADIUS` of where it fell, which the hunter stands on; each answer is a `Timed` "pickup" in the HUNTER
+routine's timings, and one unanswered at 100 ticks is a fail line and the hunter goes on. A quarry lost from sight, or
+gone with no strike this hunt, is no kill and has no pickup. `HuntSimulationTest` holds it: drops late (an item entity,
+picked up `Late(n)` server ticks after - `SimAnimals.Drops`), never, and none. Open follow-ups: a hunt that stops being
+`wanted` on the kill's tick (short of food but not hungry with the quarry the only game in sight, or rations reaching
+10 from meat picked up during the death animation) runs `stop()` before the kill is seen, so no pickup is made (from
+before G4); a dead animal, still tracked for its ~20-tick death animation, can be struck again after its meat is in
+hand, which re-takes the strike count, and an item's removal handled before its slot update reads none near with the
+old count - each then confirms with the note "none dropped" on a real kill (the note and its ticks wrong, the answer
+right).
+Still to build: G2 in-passing harvest/sow/torch counted on confirmation; G1 the route (the risky one); G3 `Pack` and the
+scout's swap; G6 stand-to and the Armourer.
 
 ### Operator decisions (operator, 2026-12-01)
 1. A pillar block not yet confirmed when the soldier must land on it is predicted in the soldier's own collision only,

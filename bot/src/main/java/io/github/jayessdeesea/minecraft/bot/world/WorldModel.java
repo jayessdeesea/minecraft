@@ -21,6 +21,19 @@ public final class WorldModel implements WorldView {
     }
 
     @Override
+    public OptionalInt stateIdAt(int x, int y, int z) {
+        return chunks.stateIdAt(x, y, z);
+    }
+
+    /** This world with the cell as one connection saw it ({@link ChunkCache#seeing}); the rest, and the kept-open cells, shared. */
+    @Override
+    public WorldView seeing(int x, int y, int z, int stateId) {
+        WorldModel seen = new WorldModel(chunks.seeing(x, y, z, stateId), entities);
+        seen.keptOpen = keptOpen;
+        return seen;
+    }
+
+    @Override
     public boolean solidHere(int x, int y, int z) {
         return chunks.solidHere(x, y, z);
     }

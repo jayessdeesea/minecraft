@@ -1,5 +1,7 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.Hands;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
 import io.github.jayessdeesea.minecraft.bot.world.TrackedEntity;
@@ -116,7 +118,7 @@ class StairsWalkTest {
     @Test
     void aBranchKeptBelowStairsCutShortIsLeftOnceAboveThem() {
         StoppedStairs mine = new StoppedStairs();
-        Miner miner = new Miner("Gus", StoppedStairs.idle(), new Inventory());
+        Miner miner = new Miner("Gus", StoppedStairs.idle(), new Inventory(), new Timings.Kept(Hands.Routine.MINER));
         Set<Integer> crew = new HashSet<>();
         Optional<Set<Integer>> share = Optional.of(mine.stairs.share(1, 2));
         miner.tick(StoppedStairs.centre(mine.stairs.step(mine.stairs.steps() - 1)), mine.world(), mine.stairs, true, share, 1, crew);
@@ -130,7 +132,7 @@ class StairsWalkTest {
     @Test
     void aWaitsStandWithNoRouteGivesUpNoTunnel() {
         StoppedStairs mine = new StoppedStairs();
-        Miner miner = new Miner("Gus", StoppedStairs.idle(), new Inventory());
+        Miner miner = new Miner("Gus", StoppedStairs.idle(), new Inventory(), new Timings.Kept(Hands.Routine.MINER));
         Set<Integer> crew = new HashSet<>();
         Optional<Set<Integer>> share = Optional.of(mine.stairs.share(1, 2));
         miner.tick(StoppedStairs.centre(mine.stairs.step(mine.stairs.steps() - 1)), mine.world(), mine.stairs, true, share, 1, crew);
@@ -148,7 +150,7 @@ class StairsWalkTest {
     @Test
     void aMinerWalledOffWithNothingLeftOfItsShareIsDone() {
         StoppedStairs mine = new StoppedStairs();
-        Miner miner = new Miner("Gus", StoppedStairs.idle(), new Inventory());
+        Miner miner = new Miner("Gus", StoppedStairs.idle(), new Inventory(), new Timings.Kept(Hands.Routine.MINER));
         Set<Integer> crew = new HashSet<>(mine.stairs.cuts().stream().map(Staircase.Cut::tunnel).filter(t -> t >= 0).toList());
         Position above = StoppedStairs.centre(mine.stairs.step(StoppedStairs.CUT - 1));
         assertInstanceOf(Miner.Progress.Done.class, miner.tick(above, mine.world(), mine.stairs, true, Optional.of(mine.stairs.share(1, 2)), 1, crew));

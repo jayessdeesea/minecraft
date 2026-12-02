@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.script.BlockAnswer;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.nav.FallAllowance;
 import io.github.jayessdeesea.minecraft.bot.nav.Goal;
@@ -74,19 +75,10 @@ public final class Mason {
     /** The last such reason logged: said once each time it changes. */
     private String said;
     /** Its routine's timed acts, where its scripts record them. */
-    private final Optional<Timings.Kept> timings;
-
-    /** A mason whose acts are timed by nothing: none of its expectations states an expected time. */
-    public Mason(String name, Inventory inventory, Footing footing, Set<BlockPos> claims) {
-        this(name, inventory, footing, claims, Optional.empty());
-    }
+    private final Timings.Kept timings;
 
     /** A mason whose scripts record their timed acts into {@code timings}, its routine's. */
     public Mason(String name, Inventory inventory, Footing footing, Set<BlockPos> claims, Timings.Kept timings) {
-        this(name, inventory, footing, claims, Optional.of(timings));
-    }
-
-    private Mason(String name, Inventory inventory, Footing footing, Set<BlockPos> claims, Optional<Timings.Kept> timings) {
         this.name = name;
         this.inventory = inventory;
         this.footing = footing;
@@ -261,22 +253,27 @@ public final class Mason {
         claims.add(stand);
         standAt = new Position(stand.x() + 0.5, stand.y(), stand.z() + 0.5);
         long[] digStarted = {0};
+        int[] sent = new int[3]; // the dig's start, its finish, the stone's placement
         job = new Script(name, List.of(
                 new Step("walk to " + stand, () -> {
                 }, new Expect("standing in " + stand, () -> on(stand)), WALK_TICKS),
                 new Step("dig the dirt at " + cell, () -> {
                     digStarted[0] = ticks;
-                    footing.startDigging(cell);
-                }, new Expect("the break time to pass", () -> ticks - digStarted[0] >= DIRT_DIG_TICKS), DIRT_DIG_TICKS + 2),
-                new Step("break the dirt at " + cell, () -> footing.finishDigging(cell),
-                        new Expect("the dirt at " + cell + " gone", () -> !world.isSolid(cell.x(), cell.y(), cell.z())), ANSWER_TICKS),
+                    sent[0] = footing.startDigging(cell);
+                }, BlockAnswer.begun("the dig at " + cell + " begun", ANSWER_TICKS, () -> sent[0], footing.session()::acknowledged), ANSWER_TICKS),
+                // Its break time is the finish's precondition (Digger), the tick after it the finish goes.
+                new Step("break the dirt at " + cell, () -> {
+                    footing.watch(cell);
+                    sent[1] = footing.finishDigging(cell);
+                }, answered("the dirt at " + cell + " gone", "dig", () -> sent[1], world, cell, w -> !w.isSolid(cell.x(), cell.y(), cell.z())),
+                        DIRT_DIG_TICKS + 2).whenReady(() -> ticks - digStarted[0] > DIRT_DIG_TICKS),
                 new Step("stone at " + cell, () -> {
-                    if (!footing.place(cell, ItemClass.COBBLESTONE, Builder.support(world, cell).orElseThrow(
-                            () -> new IllegalStateException("nothing beside " + cell + " to put a block against")))) {
-                        throw new IllegalStateException("no COBBLESTONE carried - " + inventory.summary());
-                    }
-                }, new Expect("cobblestone at " + cell, () -> world.isSolid(cell.x(), cell.y(), cell.z())
-                        && !world.isSoil(cell.x(), cell.y(), cell.z())), ANSWER_TICKS)), List.of(), timings);
+                    footing.watch(cell);
+                    sent[2] = footing.placed(cell, ItemClass.COBBLESTONE, Builder.support(world, cell).orElseThrow(
+                            () -> new IllegalStateException("nothing beside " + cell + " to put a block against")))
+                            .orElseThrow(() -> new IllegalStateException("no COBBLESTONE carried - " + inventory.summary()));
+                }, answered("cobblestone at " + cell, "place", () -> sent[2], world, cell, w -> w.isSolid(cell.x(), cell.y(), cell.z())
+                        && !w.isSoil(cell.x(), cell.y(), cell.z())), ANSWER_TICKS)), List.of(), timings);
         LOG.info("{} replaces the dirt at {} with cobblestone", name, cell);
     }
 
@@ -362,6 +359,7 @@ public final class Mason {
         boolean solid = world.isSolid(cell.x(), cell.y(), cell.z());
         int breakTicks = solid ? digTicks(world, cell) : 0;
         long[] digStarted = {0};
+        int[] sent = new int[3]; // the dig's start, its finish, the cobblestone's placement
         java.util.function.BooleanSupplier open = () -> !world.isSolid(cell.x(), cell.y(), cell.z());
         job = new Script(name, List.of(
                 new Step("walk to " + stand, () -> {
@@ -370,16 +368,20 @@ public final class Mason {
                     digStarted[0] = ticks;
                     world.hardness(cell.x(), cell.y(), cell.z()).map(h -> Digger.Target.toolFor(h, inventory)).filter(slot -> slot >= 0)
                             .ifPresent(footing::hold); // the tool in hand before the dig: the server times it by what's held
-                    footing.startDigging(cell);
-                }, new Expect("the break time to pass", () -> ticks - digStarted[0] >= breakTicks), breakTicks + 2),
-                new Step("break the floor at " + cell, open, () -> footing.finishDigging(cell),
-                        new Expect("the block at " + cell + " gone", open), ANSWER_TICKS),
+                    sent[0] = footing.startDigging(cell);
+                }, BlockAnswer.begun("the dig at " + cell + " begun", ANSWER_TICKS, () -> sent[0], footing.session()::acknowledged), ANSWER_TICKS),
+                new Step("break the floor at " + cell, open, () -> {
+                    footing.watch(cell);
+                    sent[1] = footing.finishDigging(cell);
+                }, answered("the block at " + cell + " gone", "dig", () -> sent[1], world, cell, w -> !w.isSolid(cell.x(), cell.y(), cell.z())),
+                        breakTicks + 2).whenReady(() -> ticks - digStarted[0] > breakTicks),
                 new Step("cobblestone at " + cell, () -> {
-                    if (!footing.placeClearing(cell, ItemClass.COBBLESTONE, Builder.support(world, cell).orElseThrow(
-                            () -> new IllegalStateException("nothing beside " + cell + " to put a block against")))) {
-                        throw new IllegalStateException("no COBBLESTONE carried - " + inventory.summary());
-                    }
-                }, new Expect("cobblestone at " + cell, () -> world.isCobblestone(cell.x(), cell.y(), cell.z())), ANSWER_TICKS)), List.of(), timings);
+                    footing.watch(cell);
+                    sent[2] = footing.placedClearing(cell, ItemClass.COBBLESTONE, Builder.support(world, cell)
+                            .orElseThrow(() -> new IllegalStateException("nothing beside " + cell + " to put a block against")))
+                            .orElseThrow(() -> new IllegalStateException("no COBBLESTONE carried - " + inventory.summary()));
+                }, answered("cobblestone at " + cell, "place", () -> sent[2], world, cell, w -> w.isCobblestone(cell.x(), cell.y(), cell.z())),
+                        ANSWER_TICKS)), List.of(), timings);
         LOG.info("{} paves {} in cobblestone{}", name, cell, solid ? ", its block dug out first" : "");
     }
 
@@ -480,16 +482,27 @@ public final class Mason {
         claims.add(stand);
         standAt = new Position(stand.x() + 0.5, stand.y(), stand.z() + 0.5);
         ItemClass material = MATERIALS.stream().filter(m -> inventory.count(m) > 0).findFirst().orElseThrow();
+        int[] sent = {0}; // the block's placement
         job = new Script(name, List.of(
                 new Step("walk to " + stand, () -> {
                 }, new Expect("standing in " + stand, () -> on(stand)), WALK_TICKS),
+                // A torch put down on the wall's line when the camp was lit holds the cell: cleared first.
                 new Step("wall at " + cell, () -> world.isSolid(cell.x(), cell.y(), cell.z()), () -> {
-                    // A torch put down on the wall's line when the camp was lit holds the cell.
-                    if (!footing.placeClearing(cell, material, Builder.support(world, cell).orElseThrow(
-                            () -> new IllegalStateException("nothing beside " + cell + " to put a block against")))) {
-                        throw new IllegalStateException("no " + material + " carried - " + inventory.summary());
-                    }
-                }, new Expect("a block at " + cell, () -> world.isSolid(cell.x(), cell.y(), cell.z())), ANSWER_TICKS)), List.of(), timings);
+                    footing.watch(cell);
+                    sent[0] = footing.placedClearing(cell, material, Builder.support(world, cell)
+                            .orElseThrow(() -> new IllegalStateException("nothing beside " + cell + " to put a block against")))
+                            .orElseThrow(() -> new IllegalStateException("no " + material + " carried - " + inventory.summary()));
+                }, answered("a block at " + cell, "place", () -> sent[0], world, cell, w -> w.isSolid(cell.x(), cell.y(), cell.z())),
+                        ANSWER_TICKS)), List.of(), timings);
+    }
+
+    /**
+     * What confirms a block {@code act} of a job at {@code cell} in {@code world}, sent under {@code seq}: its answer
+     * (BlockAnswer) - the cell holding what was {@code wanted}, or acknowledged without it, refused at once.
+     */
+    private Expect answered(String description, String act, java.util.function.IntSupplier seq, WorldView world, BlockPos cell,
+                            java.util.function.Predicate<WorldView> wanted) {
+        return BlockAnswer.expect(description, act, ANSWER_TICKS, seq, footing.session(), cell, () -> world, wanted);
     }
 
     /** Within this of its place's centre: a 0.6-wide body clear of the wall cell beside it. */

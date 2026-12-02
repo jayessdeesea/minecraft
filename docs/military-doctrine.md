@@ -1707,7 +1707,7 @@ A wall of dirt isn't finished: an enderman picks a dirt block out of it and open
 of the wall's blocks of dirt or grass is replaced with cobblestone (`Mason.repoint`): a mason
 carrying some, with no open wall cell it can build, stands inside the wall by the block, digs it
 out by hand for the server's break time, and puts stone in its place, each step confirmed by the
-block update. FORTIFY isn't done while any dirt is left in the wall - but for a block buried, covered over with the camp's ground filled in against it,
+server's answer: the block's update, or its acknowledgement with the cell unchanged - refused, and the job failed then. FORTIFY isn't done while any dirt is left in the wall - but for a block buried, covered over with the camp's ground filled in against it,
 which opens no way in if taken and which nobody can reach; its progress says how many blocks. A mason on it with no cobblestone, the wall
 otherwise closed, draws some from the stockpile when it was last seen holding stone, or quarries
 some where its squad saw stone nearest the camp - as one short of blocks for a wall going up digs

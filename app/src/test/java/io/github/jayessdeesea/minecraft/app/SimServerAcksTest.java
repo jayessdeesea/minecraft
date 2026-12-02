@@ -87,6 +87,20 @@ class SimServerAcksTest {
         assertEquals(List.of(), alice.updates, "no block changed");
     }
 
+    /** A placement into a cell a player's body is in is refused, as vanilla refuses it, and acknowledged: the cell unchanged. */
+    @Test
+    void aPlacementIntoAPlayersBodyIsRefusedAndAcknowledged() {
+        OneSoldier alice = new OneSoldier();
+        alice.server.connector(new PlayerPosition(2.5, GROUND + 1, 0.5), List.of()).join("Bob", PlaySessionListeners.none()).join();
+        alice.clock.advance(100); // joined
+
+        int seq = alice.session().useBlockFace(2, GROUND, 0, BlockFace.UP);
+
+        assertEquals(seq, alice.session().acknowledged(), "acknowledged");
+        assertEquals(List.of(), alice.updates, "no block changed");
+        assertEquals(SimServer.AIR, alice.server.block(2, GROUND + 1, 0), "the cell Bob stands in");
+    }
+
     /** A shield raised is a Use Item, under a sequence as live: the placement after it is the second. */
     @Test
     void aRaisedShieldTakesASequenceAsLive() {

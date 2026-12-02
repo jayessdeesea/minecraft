@@ -20,16 +20,21 @@ public interface Timings {
      */
     final class Kept implements Timings {
 
-        private final Hands.Routine routine;
+        private final String routine;
         private final List<Timed> timed = new ArrayList<>();
 
         public Kept(Hands.Routine routine) {
+            this(routine.name());
+        }
+
+        /** The timed acts of {@code routine}, named for one no {@code Hands.Routine} holds the hands for: a route's own. */
+        public Kept(String routine) {
             this.routine = routine;
         }
 
         /** {@code step}'s {@code act}, expected in {@code expectedTicks}, answered {@code outcome} after {@code ticks}. */
         public void timed(String step, String act, int expectedTicks, int ticks, Timed.Outcome outcome) {
-            timed.add(new Timed(routine.name(), step, act, expectedTicks, ticks, outcome));
+            timed.add(new Timed(routine, step, act, expectedTicks, ticks, outcome));
         }
 
         @Override

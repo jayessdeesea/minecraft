@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.craft.Recipe;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
@@ -40,10 +41,11 @@ public final class Fixtures {
     /** The kind it's putting up, or null. */
     private ItemClass placing;
 
-    public Fixtures(String name, PlaySession session, Inventory inventory) {
+    /** Hands for a template's fixtures whose builds record their timed acts into {@code timings}, its routine's. */
+    public Fixtures(String name, PlaySession session, Inventory inventory, Timings.Kept timings) {
         this.name = name;
         this.inventory = inventory;
-        MAKES.keySet().forEach(item -> builders.put(item, new Builder(name, session, inventory, List.of(item))));
+        MAKES.keySet().forEach(item -> builders.put(item, new Builder(name, session, inventory, List.of(item), timings)));
         // Nothing is put up from a cell of the layout: a post put in under a soldier standing on the line fences it in. And a
         // gate faces the way it's put from: across its fence line - the line the posts beside it in its layout run along.
         builders.forEach((item, b) -> b.putFrom((cell, stand) -> !laidCells.contains(BlockPos.containing(stand.x(), stand.y(), stand.z()))

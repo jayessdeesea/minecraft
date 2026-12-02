@@ -5832,17 +5832,17 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             soldier.reportKit(drawn);
         });
         supplyRun.set(run);
-        Armourer armourer = new Armourer(name, session, inventory, treeClaims, furnaces, () -> {
+        Armourer armourer = new Armourer(name, session, inventory, treeClaims, furnaces, state.timings(Hands.Routine.ARMOURER), () -> {
             Kit made = inventory.kit();
             lastKit.set(made);
             soldier.reportKit(made);
         });
         armourers.put(name, armourer);
-        Gatherer gatherer = new Gatherer(name, session, inventory, treeClaims, scaffolding);
+        Gatherer gatherer = new Gatherer(name, session, inventory, treeClaims, scaffolding, state.timings(Hands.Routine.GATHERER));
         gatherers.put(name, gatherer);
-        Farmer farmer = new Farmer(name, session, inventory, treeClaims, farmCellsFailed, scaffolding);
+        Farmer farmer = new Farmer(name, session, inventory, treeClaims, farmCellsFailed, scaffolding, state.timings(Hands.Routine.FARMER));
         farmers.put(name, farmer);
-        Forester forester = new Forester(name, session, inventory, treeClaims, farmCellsFailed); // a cell one couldn't plant, none tries for a while
+        Forester forester = new Forester(name, session, inventory, treeClaims, farmCellsFailed, state.timings(Hands.Routine.FORESTER)); // a cell one couldn't plant, none tries for a while
         foresters.put(name, forester);
         AtomicReference<Depositor> stashing = new AtomicReference<>();
         // What a chest held once a load went in: a mine's stash is kept as the mine's, the rest is the stockpile.
@@ -5873,7 +5873,8 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             }
         });
         stashing.set(depositor);
-        Fitter storeFitter = new Fitter(name, session, inventory, furnaces, new io.github.jayessdeesea.minecraft.bot.Acts.Kept(Hands.Routine.DEPOSITOR)); // the depositor's hands
+        Fitter storeFitter = new Fitter(name, session, inventory, furnaces, new io.github.jayessdeesea.minecraft.bot.Acts.Kept(Hands.Routine.DEPOSITOR),
+                state.timings(Hands.Routine.DEPOSITOR)); // the depositor's hands
         storeFitters.put(name, storeFitter);
         depositors.put(name, depositor);
         depositorRef.set(depositor);
@@ -5887,8 +5888,8 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
         Pack pack = new Pack(name, session, inventory);
         Breacher doorway = new Breacher(name, session, inventory, state.timings(Hands.Routine.DOORWAY));
         // Cutting steps is part of moving, like a pillar step's block: no routine has the hands for it.
-        Breacher stepCutter = new Breacher(name, session, inventory);
-        Breacher lidCutter = new Breacher(name, session, inventory); lidCutter.keepStations(false); // a block over the chest it's at: no chest opens under one - a furnace too, left standing as a workshop's it was never broken and the trip never begun (field704-707)
+        Breacher stepCutter = new Breacher(name, session, inventory, state.timings(SoldierState.ROUTE));
+        Breacher lidCutter = new Breacher(name, session, inventory, state.timings(Hands.Routine.DEPOSITOR)); lidCutter.keepStations(false); // a block over the chest it's at: no chest opens under one - a furnace too, left standing as a workshop's it was never broken and the trip never begun (field704-707)
         Footing footing = new Footing(session, inventory);
         RouteSteps routeStep = routeSteps.computeIfAbsent(name, n -> new RouteSteps(n, () -> clockwork.millis(), chunkCache, world,
                 activeSoldiers, scaffolding, stepPlacedAt, this::blocksThatStopped, this::builtCell));
@@ -5899,7 +5900,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
         AtomicBoolean drawingSent = new AtomicBoolean();
         Quiver quiver = new Quiver(session, inventory);
         armourerRef.set(armourer);
-        Torchmaker torchmaker = new Torchmaker(name, session, inventory, furnaces);
+        Torchmaker torchmaker = new Torchmaker(name, session, inventory, furnaces, state.timings(Hands.Routine.TORCHMAKER));
         torchmakers.put(name, torchmaker);
         AtomicInteger ladderTicks = new AtomicInteger();
         AtomicInteger crowdTicks = new AtomicInteger(); // the crowd watch looks once a second
@@ -5921,12 +5922,12 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
         hunters.put(name, hunter);
         Mason mason = new Mason(name, inventory, footing, wallClaims, state.timings(Hands.Routine.MASON));
         masons.put(name, mason);
-        Clearer clearer = new Clearer(name, session, inventory, clearClaims);
+        Clearer clearer = new Clearer(name, session, inventory, clearClaims, state.timings(Hands.Routine.CLEARER));
         clearers.put(name, clearer);
-        Filler plainFiller = new Filler(name, session, inventory);
+        Filler plainFiller = new Filler(name, session, inventory, state.timings(Hands.Routine.FILLER));
         // The keep's slab is cobblestone only: a filler of its own, the plain one's dirt never in it.
-        Filler paver = new Filler(name, session, inventory, Filler.STONE);
-        Filler soiler = new Filler(name, session, inventory, Filler.SOIL);
+        Filler paver = new Filler(name, session, inventory, Filler.STONE, state.timings(Hands.Routine.FILLER));
+        Filler soiler = new Filler(name, session, inventory, Filler.SOIL, state.timings(Hands.Routine.FILLER));
         fillers.put(name, plainFiller);
         // Logs too, last: live, a farmer with two logs and no dirt floated beside its farm for minutes.
         Builder sealer = new Builder(name, session, inventory, List.of(ItemClass.COBBLESTONE, ItemClass.DIRT, ItemClass.LOG), state.timings(Hands.Routine.SEALER));
@@ -5934,7 +5935,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
         AtomicLong tickCount = new AtomicLong();
         Scavenger scavenger = new Scavenger(name);
         scavengers.put(name, scavenger);
-        Miner miner = new Miner(name, session, inventory);
+        Miner miner = new Miner(name, session, inventory, state.timings(Hands.Routine.MINER));
         miners.put(name, miner);
 
         ScheduledExecutorService scheduler = clockwork.scheduler(name + "-tick");
@@ -6420,7 +6421,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                     builder.stop();
                 }
             }));
-            turns.put(Hands.Routine.FIXTURES, templateFixtures.turn(name, session, inventory, status.position(), world, stores, threatened, soldier::lookAt));
+            turns.put(Hands.Routine.FIXTURES, templateFixtures.turn(name, session, inventory, state.timings(Hands.Routine.FIXTURES), status.position(), world, stores, threatened, soldier::lookAt));
             turns.put(Hands.Routine.PLACING, turn(() -> placing.containsKey(name)
                     && (placeProgress.get(name) == null || placeProgress.get(name) instanceof Builder.Progress.Working), free -> {
                 List<BlockPos> cells = placing.get(name);

@@ -1,5 +1,7 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.Hands;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.farm.FarmPlan;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
@@ -70,7 +72,7 @@ class FarmerYieldsTest {
     }
 
     private Map<String, int[]> run(WorldView world, int ticks) {
-        Farmer farmer = new Farmer("Bob", session, inventory, new HashSet<>());
+        Farmer farmer = new Farmer("Bob", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FARMER));
         for (int i = 0; i < ticks; i++) {
             farmer.tick(new Position(1.5, GROUND + 1, 0.5), world, Optional.of(new FarmPlan(WATER, List.of(CELL))), i > 0);
         }
@@ -94,7 +96,7 @@ class FarmerYieldsTest {
 
     @Test
     void takingYieldsEmptiesThem() {
-        Farmer farmer = new Farmer("Bob", session, inventory, new HashSet<>());
+        Farmer farmer = new Farmer("Bob", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FARMER));
         Position at = new Position(1.5, GROUND + 1, 0.5);
         farmer.tick(at, field(true), Optional.of(new FarmPlan(WATER, List.of(CELL))), false);
         farmer.tick(at, field(true), Optional.of(new FarmPlan(WATER, List.of(CELL))), true);

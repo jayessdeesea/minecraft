@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.Acts;
 import io.github.jayessdeesea.minecraft.bot.Hands;
 import io.github.jayessdeesea.minecraft.bot.craft.CraftPlan;
@@ -83,19 +84,23 @@ public final class Armourer implements Acts {
         this.digsItsMakings = digs;
     }
 
+    /** An armourer whose digs and fittings record their timed acts into {@code timings}, its routine's. */
     public Armourer(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, Map<BlockPos, String> furnaces,
-                    Runnable kitChanged) {
+                    Timings.Kept timings, Runnable kitChanged) {
+        this.timings = timings;
         this.name = name;
         this.session = session;
         this.inventory = inventory;
         this.claims = claims;
         this.kitChanged = kitChanged;
         this.crafter = new Crafter(name, session, inventory, furnaces, acts);
-        this.fitter = new Fitter(name, session, inventory, furnaces, acts);
+        this.fitter = new Fitter(name, session, inventory, furnaces, acts, timings);
     }
 
     /** Fits out the workshop it's sent to, when a fixture it needs isn't standing there. */
     private final Fitter fitter;
+    /** Its routine's timed acts, where its digs and fittings record them. */
+    private final Timings.Kept timings;
     /** What it makes, its crafter's and its fitter's: the armourer's acts. */
     private final Acts.Kept acts = new Acts.Kept(Hands.Routine.ARMOURER);
 
@@ -490,7 +495,7 @@ public final class Armourer implements Acts {
                 return;
             }
             LOG.info("{} goes to dig {} for {} - {} short - at {}", name, target, describe(making), count, spot.get().block());
-            digger = new Digger(name, session, inventory, claims, spot.get(), Digger.walkTicks(soldier, spot.get().stand()));
+            digger = new Digger(name, session, inventory, claims, spot.get(), Digger.walkTicks(soldier, spot.get().stand()), timings);
         }
         switch (digger.tick(soldier, world)) {
             case Digger.Progress.Working _ -> {

@@ -239,6 +239,9 @@ public final class PlayClientHandler extends SimpleChannelInboundHandler<Packet>
                 case InventoryUpdate.HeldSlot held -> throw new IllegalStateException("held slot under container " + container.containerId());
             }
         } else if (packet instanceof BlockUpdatePackets blocks) {
+            if (session != null) {
+                session.saw(blocks.changes()); // its own acts' cells, before the ack that follows them
+            }
             listeners.onBlockChanges().accept(blocks.changes());
         } else if (packet instanceof BlockChangedAckPacket ack) {
             // After the Block Updates its acts caused, on this same thread: they're in the cache before the ack is.

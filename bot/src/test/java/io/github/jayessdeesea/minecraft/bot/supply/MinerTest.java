@@ -1,5 +1,7 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.Hands;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.nav.Goal;
@@ -130,7 +132,7 @@ class MinerTest {
     }
 
     private Miner.Progress dig(Staircase stairs, int ticks, Inventory inventory, Position from) {
-        Miner miner = new Miner("Alice", session, inventory);
+        Miner miner = new Miner("Alice", session, inventory, new Timings.Kept(Hands.Routine.MINER));
         last = miner;
         Position soldier = from;
         Miner.Progress progress = null;
@@ -479,7 +481,7 @@ class MinerTest {
         List<Staircase.Cut> branch = stairs.cuts().stream().filter(c -> c.tunnel() == 1).toList();
         cave.add(branch.get(2).feet().offset(0, -1, 0));
         Inventory inventory = new Inventory();
-        Miner miner = new Miner("Alice", session, inventory);
+        Miner miner = new Miner("Alice", session, inventory, new Timings.Kept(Hands.Routine.MINER));
         Position soldier = new Position(0.5, GROUND, 0.5);
         for (int tick = 0; tick < 60000; tick++) {
             answers.forEach(Runnable::run);
@@ -511,7 +513,7 @@ class MinerTest {
         BlockPos gap = branch.get(2).feet().offset(0, -1, 0);
         cave.add(gap);
         Inventory inventory = carrying(Miner.FLOOR_RESERVE);
-        Miner miner = new Miner("Alice", session, inventory);
+        Miner miner = new Miner("Alice", session, inventory, new Timings.Kept(Hands.Routine.MINER));
         Position soldier = new Position(0.5, GROUND, 0.5);
         for (int tick = 0; tick < 60000; tick++) {
             answers.forEach(Runnable::run);
@@ -541,7 +543,7 @@ class MinerTest {
         Inventory stonePickaxe = new Inventory();
         stonePickaxe.setSlot(Inventory.HOTBAR_FIRST, new int[]{pickaxe(1), 1});
 
-        Miner miner = new Miner("Alice", session, stonePickaxe);
+        Miner miner = new Miner("Alice", session, stonePickaxe, new Timings.Kept(Hands.Routine.MINER));
         assertInstanceOf(Miner.Progress.Done.class, miner.tick(new Position(0.5, GROUND, 0.5), world, stairs, true),
                 "from the top, the mine reads done: the squad holds the top");
 
@@ -644,7 +646,7 @@ class MinerTest {
         for (int m = 0; m < miners; m++) {
             Set<BlockPos> mine = new HashSet<>();
             cutBy.add(mine);
-            crew.add(new Miner("Miner" + m, recording(mine), new Inventory()));
+            crew.add(new Miner("Miner" + m, recording(mine), new Inventory(), new Timings.Kept(Hands.Routine.MINER)));
             at.add(new Position(0.5, GROUND, 0.5));
         }
         boolean[] done = new boolean[miners];
@@ -696,7 +698,7 @@ class MinerTest {
         for (int m = 0; m < miners; m++) {
             Set<BlockPos> mine = new HashSet<>();
             cutBy.add(mine);
-            crew.add(new Miner("Miner" + m, recording(mine), new Inventory()));
+            crew.add(new Miner("Miner" + m, recording(mine), new Inventory(), new Timings.Kept(Hands.Routine.MINER)));
             at.add(new Position(0.5, GROUND, 0.5));
         }
         int byTheMainsEnd = -1;
@@ -725,7 +727,7 @@ class MinerTest {
     void aStandWithNoRouteGivesUpItsTunnelButNeverTheStairs() {
         Staircase stairs = new Staircase(HEAD, GROUND - 6);
         Set<BlockPos> cut = new HashSet<>();
-        Miner miner = new Miner("Miner", recording(cut), new Inventory());
+        Miner miner = new Miner("Miner", recording(cut), new Inventory(), new Timings.Kept(Hands.Routine.MINER));
         Position at = new Position(0.5, GROUND, 0.5);
         miner.tick(at, world, stairs, true);
         Position onTheStairs = miner.standAt().orElseThrow();
@@ -778,7 +780,7 @@ class MinerTest {
     void aPartnerIsDoneWhenTheLevelsMainTunnelIsGivenUp() {
         Staircase stairs = new Staircase(HEAD, GROUND - 6);
         Set<Integer> levelBlocked = new HashSet<>(Set.of(0));
-        Miner partner = new Miner("Partner", recording(new HashSet<>()), new Inventory());
+        Miner partner = new Miner("Partner", recording(new HashSet<>()), new Inventory(), new Timings.Kept(Hands.Routine.MINER));
         Position at = new Position(0.5, GROUND, 0.5);
         Miner.Progress progress = null;
         for (int tick = 0; tick < 50_000; tick++) {
@@ -804,7 +806,7 @@ class MinerTest {
         Staircase stairs = mine.stairs;
         Position soldier = StoppedStairs.centre(stairs.step(StoppedStairs.CUT - 1));
         for (Optional<Miner.Progress.Stopped> stop : List.of(Optional.<Miner.Progress.Stopped>empty(), Optional.of(new Miner.Progress.Stopped(MineStop.UNFLOORED, StoppedStairs.CUT, "no floor")))) {
-            Miner miner = new Miner("Gus", StoppedStairs.idle(), new Inventory());
+            Miner miner = new Miner("Gus", StoppedStairs.idle(), new Inventory(), new Timings.Kept(Hands.Routine.MINER));
             Miner.Progress progress = null;
             for (int tick = 0; tick < 2 * Miner.UNREACHABLE_TICKS; tick++) {
                 progress = miner.tick(soldier, mine.world(), stairs, true, Optional.of(stairs.share(1, 2)), 1, new HashSet<>(), stop);
@@ -826,7 +828,7 @@ class MinerTest {
         Staircase stairs = new Staircase(HEAD, GROUND - 6);
         List<Staircase.Cut> main = stairs.cuts().stream().filter(c -> c.tunnel() == 0).toList();
         cave.add(main.get(main.size() / 2).feet().offset(0, -1, 0));
-        Miner miner = new Miner("Alice", session, new Inventory());
+        Miner miner = new Miner("Alice", session, new Inventory(), new Timings.Kept(Hands.Routine.MINER));
         Position soldier = new Position(0.5, GROUND, 0.5);
         Miner.Progress progress = null;
         for (int tick = 0; tick < 200_000; tick++) {

@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.craft.Recipe;
 import io.github.jayessdeesea.minecraft.bot.farm.TreeFarm;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
@@ -84,21 +85,25 @@ public final class Forester {
     private final Map<ItemClass, Builder> fitters = new EnumMap<>(ItemClass.class);
     /** The kind of fixture it's putting up. */
     private ItemClass fitting;
+    /** Its routine's timed acts, where its digs and builds record them. */
+    private final Timings.Kept timings;
     /** A tree chunk's fixtures, in the order they're put up: lit, then its chest for the spares (TreeChunk.Stage). */
     static final List<ItemClass> FIXTURES = List.of(ItemClass.TORCH, ItemClass.CHEST);
 
-    public Forester(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims) {
-        this(name, session, inventory, claims, new Setbacks<>(Farmer.PASS_OVER_TICKS, 16L * Farmer.PASS_OVER_TICKS));
+    /** A forester whose digs and builds record their timed acts into {@code timings}, its routine's. */
+    public Forester(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, Timings.Kept timings) {
+        this(name, session, inventory, claims, new Setbacks<>(Farmer.PASS_OVER_TICKS, 16L * Farmer.PASS_OVER_TICKS), timings);
     }
 
     /** As above, the cells it couldn't plant {@code shared} with every forester. */
-    public Forester(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, Setbacks<BlockPos> shared) {
+    public Forester(String name, PlaySession session, Inventory inventory, Set<BlockPos> claims, Setbacks<BlockPos> shared, Timings.Kept timings) {
+        this.timings = timings;
         this.name = name;
         this.session = session;
         this.inventory = inventory;
         this.claims = claims;
         this.shared = shared;
-        FIXTURES.forEach(item -> fitters.put(item, new Builder(name, session, inventory, List.of(item))));
+        FIXTURES.forEach(item -> fitters.put(item, new Builder(name, session, inventory, List.of(item), timings)));
     }
 
     public synchronized boolean active() {
@@ -242,7 +247,7 @@ public final class Forester {
             fail("no sapling, and no leaves within " + Digger.SEARCH_RADIUS + " blocks to get one from");
             return;
         }
-        digger = new Digger(name, session, inventory, claims, leaves.get(), Digger.walkTicks(soldier, leaves.get().stand()));
+        digger = new Digger(name, session, inventory, claims, leaves.get(), Digger.walkTicks(soldier, leaves.get().stand()), timings);
     }
 
     /** The slot of a sapling to plant: the first choice of {@link #PREFERRED} carried, any other if none is. */

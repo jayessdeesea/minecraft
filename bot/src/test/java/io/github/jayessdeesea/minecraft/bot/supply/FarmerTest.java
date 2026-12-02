@@ -1,5 +1,7 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.Hands;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.farm.FarmPlan;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
@@ -120,7 +122,7 @@ class FarmerTest {
         inventory.setSlot(Inventory.MAIN_FIRST + 1, new int[]{item(ItemClass.SEEDS), 5});
         Setbacks<BlockPos> shared = new Setbacks<>(Farmer.PASS_OVER_TICKS, 16L * Farmer.PASS_OVER_TICKS);
         shared.failed(PLOT.get(0), 0);
-        Farmer farmer = new Farmer("Bob", session, inventory, new HashSet<>(), shared);
+        Farmer farmer = new Farmer("Bob", session, inventory, new HashSet<>(), shared, new Timings.Kept(Hands.Routine.FARMER));
         Position soldier = new Position(0.5, GROUND + 1, 1.5);
 
         for (int tick = 0; tick < 400; tick++) {
@@ -137,7 +139,7 @@ class FarmerTest {
     @Test
     void aCellWithNoRouteToItIsPassedOverAtOnce() {
         inventory.setSlot(Inventory.MAIN_FIRST, new int[]{item(ItemClass.HOE), 1});
-        Farmer farmer = new Farmer("Bob", session, inventory, new HashSet<>());
+        Farmer farmer = new Farmer("Bob", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FARMER));
         Position soldier = new Position(0.5, GROUND + 1, 1.5);
         farmer.tick(soldier, world, Optional.of(new FarmPlan(WATER, PLOT)), true);
         Position first = farmer.standAt().orElseThrow();
@@ -151,7 +153,7 @@ class FarmerTest {
     @Test
     void aFarmerFarFromThePlotIsGivenTheWalkThere() {
         inventory.setSlot(Inventory.MAIN_FIRST, new int[]{item(ItemClass.HOE), 1});
-        Farmer farmer = new Farmer("Bob", session, inventory, new HashSet<>());
+        Farmer farmer = new Farmer("Bob", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FARMER));
         // 60 blocks off, closing at 2 blocks a second - a winding route's pace: half a minute there.
         Position soldier = new Position(60.5, GROUND + 1, 0.5);
 
@@ -192,7 +194,7 @@ class FarmerTest {
             }
         };
         inventory.setSlot(Inventory.MAIN_FIRST, new int[]{item(ItemClass.HOE), 1});
-        Farmer farmer = new Farmer("Bob", session, inventory, new HashSet<>());
+        Farmer farmer = new Farmer("Bob", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FARMER));
 
         farmer.tick(new Position(0.5, GROUND + 1, 1.5), world, Optional.of(new FarmPlan(WATER, PLOT)), true);
 
@@ -225,7 +227,7 @@ class FarmerTest {
             }
         };
         inventory.setSlot(Inventory.MAIN_FIRST, new int[]{item(ItemClass.HOE), 1});
-        Farmer farmer = new Farmer("Bob", session, inventory, new HashSet<>());
+        Farmer farmer = new Farmer("Bob", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FARMER));
 
         farmer.tick(new Position(0.5, GROUND + 1, 1.5), world, Optional.of(new FarmPlan(WATER, PLOT)), true);
 
@@ -255,11 +257,11 @@ class FarmerTest {
         });
         wheat.put(PLOT.get(1).offset(0, 1, 0), Digger.RIPE);
         Set<BlockPos> claims = new HashSet<>();
-        Farmer far = new Farmer("Ned", session, inventory, claims);
+        Farmer far = new Farmer("Ned", session, inventory, claims, new Timings.Kept(Hands.Routine.FARMER));
         far.tick(new Position(30.5, GROUND + 1, 0.5), world, Optional.of(new FarmPlan(WATER, PLOT)), true);
         assertTrue(!claims.contains(PLOT.get(1).offset(0, 1, 0)), "28 off, one ripe: left for a batch " + claims);
 
-        Farmer near = new Farmer("Ned", session, inventory, claims);
+        Farmer near = new Farmer("Ned", session, inventory, claims, new Timings.Kept(Hands.Routine.FARMER));
         near.tick(new Position(0.5, GROUND + 1, 1.5), world, Optional.of(new FarmPlan(WATER, PLOT)), true);
         assertTrue(claims.contains(PLOT.get(1).offset(0, 1, 0)), "beside it: harvested " + claims);
     }
@@ -270,11 +272,11 @@ class FarmerTest {
         PLOT.forEach(farmland::add);
         wheat.put(PLOT.get(0).offset(0, 1, 0), 3); // one growing, one bare
         inventory.setSlot(Inventory.MAIN_FIRST, new int[]{item(ItemClass.SEEDS), 16});
-        Farmer far = new Farmer("Dana", session, inventory, new HashSet<>());
+        Farmer far = new Farmer("Dana", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FARMER));
         far.tick(new Position(30.5, GROUND + 1, 0.5), world, Optional.of(new FarmPlan(WATER, PLOT)), true);
         assertTrue(far.standAt().isEmpty(), "28 off, one bare: left for a batch, not walked to: " + far.standAt());
 
-        Farmer near = new Farmer("Dana", session, inventory, new HashSet<>());
+        Farmer near = new Farmer("Dana", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FARMER));
         near.tick(new Position(0.5, GROUND + 1, 1.5), world, Optional.of(new FarmPlan(WATER, PLOT)), true);
         assertEquals(Optional.of(new Position(PLOT.get(1).x() + 0.5, GROUND + 1, PLOT.get(1).z() + 0.5)), near.standAt(), "beside it: sown");
     }
@@ -286,7 +288,7 @@ class FarmerTest {
             wheat.put(c.offset(0, 1, 0), Digger.RIPE);
         });
         Set<BlockPos> claims = new HashSet<>(Set.of(PLOT.get(0).offset(0, 1, 0))); // a squadmate's harvest of the nearer
-        Farmer farmer = new Farmer("Bob", session, inventory, claims);
+        Farmer farmer = new Farmer("Bob", session, inventory, claims, new Timings.Kept(Hands.Routine.FARMER));
 
         farmer.tick(new Position(0.5, GROUND + 1, 1.5), world, Optional.of(new FarmPlan(WATER, PLOT)), true);
 
@@ -305,7 +307,7 @@ class FarmerTest {
             wheat.put(c.offset(0, 1, 0), Digger.RIPE);
         });
         Set<BlockPos> claims = new HashSet<>();
-        Farmer farmer = new Farmer("Eli", session, inventory, claims);
+        Farmer farmer = new Farmer("Eli", session, inventory, claims, new Timings.Kept(Hands.Routine.FARMER));
         Position near = new Position(0.5, GROUND + 1, 1.5);
         BlockPos nearer = PLOT.get(0).offset(0, 1, 0);
 
@@ -323,7 +325,7 @@ class FarmerTest {
     void tillsThePlotThenPlantsIt() {
         inventory.setSlot(Inventory.MAIN_FIRST, new int[]{item(ItemClass.HOE), 1});
         inventory.setSlot(Inventory.MAIN_FIRST + 1, new int[]{item(ItemClass.SEEDS), 5});
-        Farmer farmer = new Farmer("Alice", session, inventory, new HashSet<>());
+        Farmer farmer = new Farmer("Alice", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FARMER));
         Position soldier = new Position(0.5, GROUND + 1, 1.5);
 
         for (int tick = 0; tick < 400 && wheat.size() < PLOT.size(); tick++) {
@@ -422,7 +424,7 @@ class FarmerTest {
             }
         };
         inventory.setSlot(Inventory.MAIN_FIRST, new int[]{item(ItemClass.BUCKET), 1});
-        Farmer farmer = new Farmer("Olga", session, inventory, new HashSet<>());
+        Farmer farmer = new Farmer("Olga", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FARMER));
         FarmPlan plan = new FarmPlan(new BlockPos(8, GROUND, 30), List.of(), List.of(), List.of(chunk));
         Position soldier = new Position(8.5, GROUND + 1, 8.5);
         farmer.tick(soldier, dry, Optional.of(plan), true);
@@ -477,7 +479,7 @@ class FarmerTest {
         // And the hole waits on them, not watered and failed over and over: live, its four failures in a row took
         // Olga off the farm before its earthwork was ever reached.
         inventory.setSlot(Inventory.MAIN_FIRST, new int[]{item(ItemClass.BUCKET), 1});
-        Farmer farmer = new Farmer("Olga", session, inventory, new HashSet<>());
+        Farmer farmer = new Farmer("Olga", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FARMER));
         for (int tick = 0; tick < 4 * Farmer.COOLDOWN_TICKS; tick++) {
             farmer.tick(new Position(8.5, GROUND + 1, 8.5), boxed, Optional.of(plan), true);
             assertTrue(farmer.failure().filter(f -> f.contains("no ground beside")).isEmpty(), "the boxed hole failed at tick " + tick + ": " + farmer.failure());
@@ -569,7 +571,7 @@ class FarmerTest {
             }
         };
         inventory.setSlot(Inventory.MAIN_FIRST, new int[]{item(ItemClass.PICKAXE), 1});
-        Farmer farmer = new Farmer("Fran", session, inventory, new HashSet<>());
+        Farmer farmer = new Farmer("Fran", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FARMER));
         boolean cut = false;
         for (int tick = 0; tick < 1_000 && !cut; tick++) {
             farmer.tick(new Position(3.5, GROUND + 1, 7.5), field, Optional.of(new FarmPlan(WATER, plot)), true);
@@ -630,7 +632,7 @@ class FarmerTest {
                 return List.of();
             }
         };
-        Farmer farmer = new Farmer("Fran", session, inventory, new HashSet<>());
+        Farmer farmer = new Farmer("Fran", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FARMER));
         boolean cut = false;
         for (int tick = 0; tick < 2_000 && !cut; tick++) {
             // Nearest the column: looked at from off the farmland and on it, set aside, and the dirt across the field next.
@@ -691,7 +693,7 @@ class FarmerTest {
             }
         };
         Farmer farmer = new Farmer("Fran", session, inventory, new HashSet<>(), new Setbacks<>(Farmer.PASS_OVER_TICKS, 16L * Farmer.PASS_OVER_TICKS),
-                Set.of(step, wayOut));
+                Set.of(step, wayOut), new Timings.Kept(Hands.Routine.FARMER));
         boolean cut = false;
         for (int tick = 0; tick < 1_000 && !cut; tick++) {
             farmer.tick(new Position(3.5, GROUND + 1, 3.5), field, Optional.of(new FarmPlan(WATER, plot)), true);
@@ -745,7 +747,7 @@ class FarmerTest {
         for (String name : List.of("Olga", "Ned")) {
             Inventory own = new Inventory();
             own.setSlot(Inventory.MAIN_FIRST, new int[]{item(ItemClass.BUCKET), 1});
-            new Farmer(name, session, own, claims, shared, Set.of()).tick(by, dry, Optional.of(plan), true);
+            new Farmer(name, session, own, claims, shared, Set.of(), new Timings.Kept(Hands.Routine.FARMER)).tick(by, dry, Optional.of(plan), true);
         }
         assertEquals(2, claims.stream().filter(holes::contains).count(), "each waters a hole of its own: " + claims);
     }
@@ -793,7 +795,7 @@ class FarmerTest {
 
         inventory.setSlot(Inventory.MAIN_FIRST, new int[]{item(ItemClass.BUCKET), 1});
         Farmer farmer = new Farmer("Olga", session, inventory, new HashSet<>(), new Setbacks<>(Farmer.PASS_OVER_TICKS, 16L * Farmer.PASS_OVER_TICKS),
-                Set.of(roof));
+                Set.of(roof), new Timings.Kept(Hands.Routine.FARMER));
         boolean dug = false;
         for (int tick = 0; tick < 4 * Farmer.COOLDOWN_TICKS && !dug; tick++) {
             farmer.tick(new Position(hole.x() + 2.5, GROUND + 1, hole.z() + 0.5), roofed, Optional.of(plan), true);
@@ -848,7 +850,7 @@ class FarmerTest {
                 return List.of();
             }
         };
-        Farmer farmer = new Farmer("Olga", session, inventory, new HashSet<>());
+        Farmer farmer = new Farmer("Olga", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FARMER));
         // Far off - a hollow it can't climb out of, so nothing reaches from there - for four looks and more.
         for (int tick = 0; tick < 6 * Clearer.COOLDOWN_TICKS; tick++) {
             farmer.tick(new Position(3.5, GROUND - 20, 70.5), field, Optional.of(new FarmPlan(WATER, plot)), true);
@@ -894,7 +896,7 @@ class FarmerTest {
                 return List.of();
             }
         };
-        Farmer farmer = new Farmer("Olga", session, inventory, new HashSet<>());
+        Farmer farmer = new Farmer("Olga", session, inventory, new HashSet<>(), new Timings.Kept(Hands.Routine.FARMER));
         for (int tick = 0; tick < 50 && !farmer.outOfSeeds(); tick++) {
             farmer.tick(new Position(2.5, GROUND + 1, 2.5), bare, Optional.of(new FarmPlan(WATER, plot)), true);
         }
