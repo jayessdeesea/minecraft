@@ -1,7 +1,8 @@
 ---
-status: ready
+status: in-progress
 priority: P1
-doctrine: docs/architecture.md (functional core, imperative shell)
+doctrine: "docs/architecture.md (functional core, imperative shell)"
+stream: claude/wizardly-leavitt-a8ab26
 ---
 
 # Every act confirmed by the world, its expected time a flag and never the finish
@@ -48,3 +49,101 @@ and a block update later than expected is an overrun - both rows for backlog/sim
 - An act with no server answer by design (facing, a swing's cooldown, a bow's draw) is not a step to confirm; the
   cooldown and draw are game rules, timed, and the hit is confirmed by the target's health or hurt animation.
 - Each row is its own commit, the routine's sim first.
+
+## Design (designer, 2026-12-01, at ab7fd49b)
+
+### The wire order
+Checked in the pinned 26.3 server's bytecode. A placement (`handleUseItemOn`) records the sequence, attempts, and sends
+Block Updates for the clicked cell and the placed cell at once; the Acknowledge Block Change (0x04, VarInt sequence)
+goes out only in the connection's tick. A dig's change is broadcast from the level tick, which runs before the
+connection tick; a refused dig sends its update directly. So for both, the block's update is on the wire before the ack
+covering its sequence, and both arrive on the client's one I/O thread in order: **acknowledged, and the cell does not
+hold what was wanted, is refused at once** - it fails no act that landed. An ack with no update at all (out of range,
+build limit) is a real refusal. Every container click we send carries stateId 0, so the server answers it with a full
+Set Container Content (rarely, on a matching id, slot updates instead); a click for the wrong container gets no answer.
+
+### State: each pending act hangs off the work that sent it
+| Value / state | Home | Owner |
+|---|---|---|
+| `Overrun(act, expectedTicks, ticks)`, `FACTOR = 1.25`, `of(...)`, `line(owner)` | `command.Overrun`, pure | constant |
+| Highest sequence acked: `PlaySession.acknowledged()`; block acts return their `int` sequence | `NettyPlaySession` (volatile, written by I/O; the tick reads the ack before the cache) | the connection; a reconnect starts at 0 |
+| `BlockAct(act, cell, seq, sentTick, wanted)`, `SlotAct(act, contentsAtSend, sentTick)` | `bot.script` | the work that sent it |
+| Full-Contents answers counted: `Inventory.replaced()` | `Inventory.replaceAll` | the connection's inventory |
+| `Timed(routine, step, act, expectedTicks, ticks, Outcome{CONFIRMED,REFUSED,UNANSWERED})`, `Timings.Kept` | `bot.script`, the shape of `Acts.Kept` | one per routine per soldier |
+| `Answer { BLOCK(3,40), SLOT(3,40), WINDOW(3,40), PICKUP(25,100) }`: expected and deadline ticks | `bot.script.Answer` | constant |
+
+Pending acts: `Mover.inFlight` (route block), `InPassing.pending: Map<BlockPos, BlockAct>` per Farmer (replaces
+`sownAt`), `Builder.clearing`, `Pack.inFlight` (replaces `settle`), the scout's `swap` (replaces `swapWait`),
+`SoldierState.StandTo` (off the runner's fields), `Armourer.equipping`, `Hunter.pickup(countBefore, quarry, killTick)`
+(replaces `pickupTicks`). Nothing survives a reconnect: an act's sequence is never acked on a new session, so it fails
+loud at its deadline.
+
+### Decisions (pure) and their rows
+`Overrun.of(act, expected, ticks)`: present iff `expected > 0 && ticks > FACTOR * expected` (strict, as
+`VerifyEstimate.over`). Rows: 4/4 none; 4/5 none; 4/6 overrun; 3/4 overrun; 0/500 none; 40/50 none; 40/51 overrun;
+-1 throws.
+
+`BlockAnswer.of(act, ackedUpTo, stateNow)`:
+
+| acked >= seq | wanted(stateNow) | answer |
+|---|---|---|
+| no | yes | Confirmed (the update came first) |
+| no | no | Waiting |
+| yes | yes | Confirmed |
+| yes | no | Refused("processed, and the cell holds <state>") |
+
+Two in flight: each decided by its own sequence. `wanted`: route step solid; sow wheat above; harvest not ripe wheat;
+dig target gone; torch clear not a torch.
+
+`SlotAnswer.of(contentsAtSend, contentsNow, outcomeHolds)`: holds - Confirmed; not holding and a new Contents since -
+Refused("the server's inventory came back without it"); neither - Waiting.
+
+`PickupAnswer.of(before, now, quarryRemoved, dropsNear)`: count up - Confirmed; quarry not removed - Waiting; removed
+with drops near - Waiting (walk to them); removed, none near - Confirmed("none dropped, or another took it").
+
+Every kind: Waiting at its deadline is UNANSWERED and fails the step loud, as `Script` does today.
+
+### The shell
+- `Script`: `Expect` gains `expectedTicks` and `act` (old constructors 0, ""); `Step` gains `ready`, a precondition -
+  a dig's break time - the step does not act until it holds, counted against the deadline, guards checked meanwhile.
+  A met, failed or refused Expect with `expectedTicks > 0` is a `Timed` in the routine's `Timings.Kept`.
+- `app`: the runner takes timings beside acts; `SoldierState.timed` writes `[Overrun]` (`LOG.warn`) when
+  `Overrun.of` has one, and an `Act.Note(Kind.STEP, ...)` for every timed act with columns `expected_ticks`, `ticks`,
+  `answer` (migration `V012__act_answer.sql`), read by `tools/ops/telemetry/acts.sql`: overruns by act over count.
+- Route (`app.RouteSteps`, out of `SoldierRunner`): the place returns its sequence, which also covers the clearing
+  dig before it; `Mover.inFlight` is answered by `BlockAnswer` each tick. Confirmed adds the cell to `scaffolding`;
+  refused or unanswered counts in `refusedStep` (`STEP_TRIES`, `STEP_REFUSED_MILLIS`) and forces a replan, an
+  unanswered one also a warning. While in flight nothing is resent; `standIn`, `STAND_IN_MILLIS`, `Mover.buildWait`,
+  `STEP_FRESH_MILLIS` go. The torch broken in passing is the same act.
+- Equip: `Hold` (select a hotbar slot) has no answer and is no step; `Wear`, `BringToHand`, `Replace`, `ToOffHand` are
+  `SlotAct`s.
+- `SimServer` (through `SimAnswers`): per kind {BLOCK, SLOT, WINDOW} `AtOnce | Late(n server ticks) | Never`, set per
+  scenario on `SimSquad`; it keeps a sequence and acks after applying, a refused or no-op act acked too, as vanilla.
+  Default `AtOnce`.
+
+### Commits
+Room first (`SimServer` at its 1000 lines, `SoldierRunner` at its cap, `Farmer` near 1000): R1 `SimDigs` out of
+`SimServer`; R2 `app.RouteSteps` out of `SoldierRunner` (cap and `RUNNER_FIELDS` down); R3 `bot.supply.InPassing` out
+of `Farmer`. Then the shared pieces: 1 `command.Overrun` and the conventions section; 2 timings in `Script`, the shell,
+V012, `acts.sql` (no expectation stated yet); 3 the ack decoded, `acknowledged()`, `int` sequences, `SimServer` acks
+in vanilla order; 4 `SimAnswers`; 5 `BlockAnswer`/`SlotAnswer`/`PickupAnswer`/`Answer`. Then a commit a gap, its sims
+first - late (passes slower, overruns said) and never (fails at the deadline, a known failure until the fix flips it):
+G7 dig and placement by ack (`Digger`, `Breacher`, `Mason`, `Builder`; break-time Expects become `ready`; a refused
+dig fails the next tick); G5 Handover's facing step removed; G2 in-passing harvest/sow/torch counted on confirmation;
+G1 the route (the risky one); G3 `Pack` and the scout's swap; G6 stand-to and the Armourer; G4 the Hunter's pickup.
+
+### Operator decisions (open)
+1. A pillar block not yet confirmed when the soldier must land on it. Recommended: (A) it hovers at the jump's top
+   until the answer or its deadline (40, under the server's 80-tick float kick). Alternatives: (B) a prediction only
+   its own collision sees, resolved by the ack, never a timer (vanilla's model); (C) no prediction, it lands back and
+   waits.
+2. The factor's one home, given `landing` may not depend on `command`. Recommended: two constants, the rule written
+   once in docs/conventions.md, `ArchitectureTest` holding them equal.
+3. Expected ticks: BLOCK, SLOT, WINDOW 3; PICKUP 25; deadlines unchanged (40; 100 for a pickup); the field's 5%
+   signal tunes them.
+4. An `act` row for every timed act (the ratio's denominator), not only for overruns. Recommended.
+5. `SimServer` keeps answering at once by default in this item; one tick late by default would move every sim and is
+   its own item.
+6. A route placement refused or unanswered counts as a refusal in `refusedStep` and forces a replan (not a CANTCO).
+7. Out of scope unless said: `Digger`'s `MAYBE_DROP_TICKS` pickup wait, Handover's `PICKUP_DELAY_TICKS` (a game rule),
+   `PlacementAudit.SENT_MILLIS` (naming, not confirmation).
