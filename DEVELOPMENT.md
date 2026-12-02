@@ -355,7 +355,8 @@ remember across a restart - each camp wall's layout - is kept under `minecraft.s
   `profile.sh --read <file.jfr>` reads one already made (docs/conventions.md, "Profile every sixteenth commit").
 - `deploy.sh [<run>]` builds `origin/main` - what's verified and pushed, whatever state the tree here is in - in a
   worktree of its own (`DEPLOY_WORKTREE`, default `C:/mc-worktrees/deploy`), checks the fat jar, stops the run before by the PID in
-  `garrison.pid` and starts the new one from a copy of the jar (`start-garrison.sh`). Each run is a line of
+  `garrison.pid` and starts the new one from a copy of the jar (`start-garrison.sh`), through `detach.sh`, so the
+  garrison outlives the shell that ran deploy.sh - a Bash call that times out, a terminal tab closed. Each run is a line of
   `runs.log` there - its name, when it started (UTC), its commit and its PID; with no name, the new run is the next
   number after the last. Its arguments - your name, the camp, the mission - are yours, one a line in `garrison.args`
   there, not in the repo. The run's name is passed on to the app (`--minecraft.telemetry.run`), so each row of the

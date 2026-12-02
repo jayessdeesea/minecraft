@@ -71,7 +71,9 @@ cp app/target/app.jar "$S/garrison-app.jar"
 cd "$ROOT"
 STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 echo "app.jar $SIZE bytes; starting $RUN"
-GARRISON_RUN="$RUN" nohup sh tools/ops/start-garrison.sh > /dev/null 2>&1 &
+# Started outside this shell's process group, parent chain and console (detach.sh): a caller killed - a Bash call timed
+# out - or closed leaves the garrison running.
+GARRISON_RUN="$RUN" sh tools/ops/detach.sh tools/ops/start-garrison.sh
 # Its PID file is written once the app is up; a start that never gets there says why on its console.
 for wait in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
   [ -s "$S/garrison.pid" ] && break
