@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry;
@@ -10,7 +11,6 @@ import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -66,8 +66,7 @@ class WaterCarrierTest {
     }
 
     /** The server: a bucket fills, a full one pours into the hole - each answered a tick later, the look recorded. */
-    private final PlaySession session = (PlaySession) Proxy.newProxyInstance(PlaySession.class.getClassLoader(),
-            new Class<?>[]{PlaySession.class}, (proxy, method, args) -> {
+    private final PlaySession session = FakeSession.proxy((proxy, method, args) -> {
                 switch (method.getName()) {
                     case "useItem" -> {
                         int slot = Inventory.HOTBAR_FIRST + inventory.heldHotbarSlot();

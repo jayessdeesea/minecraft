@@ -1,0 +1,84 @@
+package io.github.jayessdeesea.minecraft.bot.script;
+
+import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.api.Test;
+
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/** The pure answers to an act (backlog/confirmed-acts.md, "Decisions"): each table exactly the item's rows. */
+class AnswersTest {
+
+    private static final int STONE = 1, AIR = 0;
+    /** A placement of stone, sent under sequence 5: wanted when the cell holds stone. */
+    private static final BlockAct PLACE = new BlockAct("place", new BlockPos(0, 64, 0), 5, 100, state -> state == STONE);
+
+    static Stream<Arguments> blocks() {
+        return Stream.of(
+                Arguments.of(4, STONE, "Confirmed"),                                        // no ack, wanted: the update came first
+                Arguments.of(4, AIR, "Waiting"),                                            // no ack, not wanted
+                Arguments.of(5, STONE, "Confirmed"),                                        // acked, wanted
+                Arguments.of(5, AIR, "Refused processed, and the cell holds " + AIR));     // acked, not wanted
+    }
+
+    @ParameterizedTest
+    @MethodSource("blocks")
+    void aBlockAct(int ackedUpTo, int stateNow, String expected) {
+        assertEquals(expected, line(BlockAnswer.of(PLACE, ackedUpTo, stateNow)));
+    }
+
+    /** Two in flight: each decided by its own sequence - the ack covering the first doesn't answer the second. */
+    @Test
+    void twoBlockActsInFlightEachByItsOwnSequence() {
+        BlockAct second = new BlockAct("place", new BlockPos(1, 64, 0), 6, 100, state -> state == STONE);
+
+        assertEquals("Refused processed, and the cell holds " + AIR, line(BlockAnswer.of(PLACE, 5, AIR)));
+        assertEquals("Waiting", line(BlockAnswer.of(second, 5, AIR)));
+    }
+
+    static Stream<Arguments> slots() {
+        return Stream.of(
+                Arguments.of(3, 3, true, "Confirmed"),                                                  // holds
+                Arguments.of(3, 4, false, "Refused the server's inventory came back without it"),      // not holding, a new Contents since
+                Arguments.of(3, 3, false, "Waiting"));                                                 // neither
+    }
+
+    @ParameterizedTest
+    @MethodSource("slots")
+    void aSlotAct(int contentsAtSend, int contentsNow, boolean outcomeHolds, String expected) {
+        assertEquals(expected, line(SlotAnswer.of(contentsAtSend, contentsNow, outcomeHolds)));
+    }
+
+    static Stream<Arguments> pickups() {
+        return Stream.of(
+                Arguments.of(2, 4, false, false, "Confirmed"),                                       // count up
+                Arguments.of(2, 2, false, false, "Waiting"),                                         // quarry not removed
+                Arguments.of(2, 2, true, true, "Waiting"),                                           // removed, drops near: walk to them
+                Arguments.of(2, 2, true, false, "Confirmed none dropped, or another took it"));     // removed, none near
+    }
+
+    @ParameterizedTest
+    @MethodSource("pickups")
+    void aPickup(int before, int now, boolean quarryRemoved, boolean dropsNear, String expected) {
+        assertEquals(expected, line(PickupAnswer.of(before, now, quarryRemoved, dropsNear)));
+    }
+
+    /** Expected and deadline ticks by kind (operator's decision 3). */
+    @Test
+    void theExpectedTicksAndDeadlinesByKind() {
+        assertEquals("BLOCK 3/40 SLOT 3/40 WINDOW 3/40 PICKUP 25/100", String.join(" ", Stream.of(Answer.values())
+                .map(a -> a + " " + a.expectedTicks() + "/" + a.deadlineTicks()).toList()));
+    }
+
+    private static String line(Answered answered) {
+        return switch (answered) {
+            case Answered.Waiting w -> "Waiting";
+            case Answered.Confirmed c -> ("Confirmed " + c.note()).strip();
+            case Answered.Refused r -> "Refused " + r.why();
+        };
+    }
+}

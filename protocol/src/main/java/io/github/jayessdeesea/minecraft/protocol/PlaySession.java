@@ -69,21 +69,21 @@ public interface PlaySession {
      * it, and the server answers with a {@code ContainerUpdate.Opened} and the chest's contents.
      * The server ignores a block out of reach (about 4.5 blocks from the eyes).
      */
-    void useBlock(int x, int y, int z);
+    int useBlock(int x, int y, int z);
 
     /**
      * Uses the item in hand on {@code face} of the block at ({@code x}, {@code y}, {@code z}): with
      * a block in hand, places it in the cell on that side. The server refuses a cell a player
      * stands in, and one out of reach.
      */
-    void useBlockFace(int x, int y, int z, BlockFace face);
+    int useBlockFace(int x, int y, int z, BlockFace face);
 
     /**
      * Uses the item in hand at nothing in particular - for food, starts eating it. The server
      * finishes the meal on its own once the item's eating time has passed (1.6 seconds for most
      * food), as long as the same item stays in hand.
      */
-    void useItem(float yaw, float pitch);
+    int useItem(float yaw, float pitch);
 
     /**
      * Raises the shield in the off hand, looking along {@code yaw} and {@code pitch}. It blocks a
@@ -135,10 +135,18 @@ public interface PlaySession {
      * {@link #finishDigging} follows after the block's break time - bare-handed, a log takes 3
      * seconds; the server times it and ignores an early finish.
      */
-    void startDigging(int x, int y, int z);
+    int startDigging(int x, int y, int z);
 
     /** Finishes digging the block {@link #startDigging} started: breaks it if enough time has passed. */
-    void finishDigging(int x, int y, int z);
+    int finishDigging(int x, int y, int z);
+
+    /**
+     * The highest block act's sequence the server has acknowledged on this connection, 0 before any: each of
+     * {@link #useBlock}, {@link #useBlockFace}, {@link #useItem}, {@link #startDigging} and {@link #finishDigging}
+     * returns the sequence it was sent under. The ack follows the Block Updates its acts caused, so an act acknowledged
+     * whose block isn't there was refused. A new connection starts again at 0.
+     */
+    int acknowledged();
 
     /** Closes the container this player has open. */
     void closeContainer(int containerId);

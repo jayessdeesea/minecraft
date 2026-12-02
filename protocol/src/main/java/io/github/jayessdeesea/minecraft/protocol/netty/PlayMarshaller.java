@@ -1,6 +1,7 @@
 package io.github.jayessdeesea.minecraft.protocol.netty;
 
 import io.github.jayessdeesea.minecraft.protocol.packet.AddEntityPacket;
+import io.github.jayessdeesea.minecraft.protocol.packet.BlockChangedAckPacket;
 import io.github.jayessdeesea.minecraft.protocol.packet.BlockUpdatePackets;
 import io.github.jayessdeesea.minecraft.protocol.packet.ChunkBatchFinishedPacket;
 import io.github.jayessdeesea.minecraft.protocol.packet.ChunkDataPacket;
@@ -60,6 +61,7 @@ public final class PlayMarshaller implements PacketMarshaller {
             case ContainerPackets.OpenScreen.PACKET_ID -> ContainerPackets.OpenScreen.decode(data);
             case BlockUpdatePackets.BLOCK_UPDATE_PACKET_ID -> BlockUpdatePackets.decodeBlockUpdate(data);
             case BlockUpdatePackets.SECTION_UPDATE_PACKET_ID -> BlockUpdatePackets.decodeSectionUpdate(data);
+            case BlockChangedAckPacket.PACKET_ID -> BlockChangedAckPacket.decode(data);
             case ContainerPackets.ContainerClosed.PACKET_ID -> ContainerPackets.ContainerClosed.decode(data);
             default -> new UnknownPacket(packetId, ByteBufUtil.getBytes(data));
         };

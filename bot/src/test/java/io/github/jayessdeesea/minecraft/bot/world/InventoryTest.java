@@ -18,6 +18,18 @@ class InventoryTest {
     private static final int IRON_HELMET = 1080;
     private static final int ROTTEN_FLESH = 1264;
 
+    /** Each full Contents answer counted, a slot's own update not: a container click is answered by a new one. */
+    @Test
+    void countsTheFullContentsAnswers() {
+        Inventory inventory = new Inventory();
+        inventory.setSlot(36, new int[]{ARROW, 1});
+        assertEquals(0, inventory.replaced());
+
+        inventory.replaceAll(List.of());
+        inventory.replaceAll(List.of());
+        assertEquals(2, inventory.replaced());
+    }
+
     @Test
     void anEmptyInventoryIsABareHandedSoldier() {
         assertEquals(new Kit(Optional.empty(), 0, 0), new Inventory().kit());

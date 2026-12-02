@@ -1,12 +1,12 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry;
 import io.github.jayessdeesea.minecraft.protocol.ContainerUpdate;
 import io.github.jayessdeesea.minecraft.protocol.ItemSlot;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -54,8 +54,7 @@ final class FakeChestServer {
         due.forEach(Runnable::run);
     }
 
-    final PlaySession session = (PlaySession) Proxy.newProxyInstance(PlaySession.class.getClassLoader(),
-            new Class<?>[]{PlaySession.class}, (proxy, method, args) -> {
+    final PlaySession session = FakeSession.proxy((proxy, method, args) -> {
                 log.add(method.getName() + (args == null ? "" : " " + Arrays.toString(args)));
                 if (silent) {
                     return null;

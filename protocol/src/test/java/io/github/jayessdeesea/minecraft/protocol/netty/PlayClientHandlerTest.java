@@ -1,7 +1,9 @@
 package io.github.jayessdeesea.minecraft.protocol.netty;
 
+import io.github.jayessdeesea.minecraft.protocol.BlockFace;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 import io.github.jayessdeesea.minecraft.protocol.PlaySessionListeners;
+import io.github.jayessdeesea.minecraft.protocol.packet.BlockChangedAckPacket;
 import io.github.jayessdeesea.minecraft.protocol.packet.PlayLoginPacket;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.Test;
@@ -10,6 +12,9 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -71,6 +76,53 @@ class PlayClientHandlerTest {
         channel.close();
 
         assertTrue(result.isCompletedExceptionally(), "the join should fail when the connection closes before Play");
+    }
+
+    /** The highest sequence the server has acknowledged rises with each ack, and an older one arriving late never lowers it. */
+    @Test
+    void theAcknowledgedSequenceRisesAndNeverFalls() {
+        CompletableFuture<PlaySession> result = new CompletableFuture<>();
+        EmbeddedChannel channel = newChannel(new AtomicReference<>(), result);
+        channel.writeInbound(PLAY_LOGIN);
+        PlaySession session = result.getNow(null);
+        assertEquals(0, session.acknowledged(), "a new connection has had nothing acknowledged");
+
+        channel.writeInbound(new BlockChangedAckPacket(5));
+        assertEquals(5, session.acknowledged());
+        channel.writeInbound(new BlockChangedAckPacket(3));
+        assertEquals(5, session.acknowledged(), "an older ack doesn't lower it");
+        channel.writeInbound(new BlockChangedAckPacket(7));
+        assertEquals(7, session.acknowledged());
+    }
+
+    /** An ack before Play has no session to raise: the connection fails, saying so. */
+    @Test
+    void anAckBeforePlayFailsTheJoinSayingSo() {
+        CompletableFuture<PlaySession> result = new CompletableFuture<>();
+        EmbeddedChannel channel = newChannel(new AtomicReference<>(), result);
+
+        channel.writeInbound(new BlockChangedAckPacket(1));
+
+        Throwable cause = assertThrows(java.util.concurrent.CompletionException.class, result::join).getCause();
+        assertInstanceOf(IllegalStateException.class, cause);
+        assertEquals("block ack before Play", cause.getMessage());
+    }
+
+    /** Each block act returns the sequence it was sent under, one counter across them; a new connection starts it again. */
+    @Test
+    void eachBlockActReturnsItsSequence() {
+        CompletableFuture<PlaySession> result = new CompletableFuture<>();
+        EmbeddedChannel channel = newChannel(new AtomicReference<>(), result);
+        channel.writeInbound(PLAY_LOGIN);
+        PlaySession session = result.getNow(null);
+
+        assertEquals(List.of(1, 2, 3, 4, 5), List.of(session.useBlock(0, 64, 0), session.useBlockFace(0, 64, 0, BlockFace.UP),
+                session.useItem(0, 0), session.startDigging(1, 64, 0), session.finishDigging(1, 64, 0)));
+
+        CompletableFuture<PlaySession> again = new CompletableFuture<>();
+        newChannel(new AtomicReference<>(), again).writeInbound(PLAY_LOGIN);
+        assertEquals(1, again.getNow(null).useBlockFace(0, 64, 0, BlockFace.UP), "a reconnect starts at 1 again");
+        assertEquals(0, again.getNow(null).acknowledged());
     }
 
     private static EmbeddedChannel newChannel(AtomicReference<Throwable> disconnectCause) {

@@ -247,6 +247,7 @@ server's own `GameProtocols` registration lists (read with `javap` - see DEVELOP
 | Dir | ID | Packet | Class | Confirmation |
 |---|---|---|---|---|
 | ← | `0x01` | Add Entity | `AddEntityPacket` | live (real entities decode with zero trailing bytes) |
+| ← | `0x04` | Acknowledge Block Change | `BlockChangedAckPacket` | `packets.json` (`minecraft:block_changed_ack`); a VarInt sequence; not yet seen live |
 | ← | `0x0B` | Chunk Batch Finished | `ChunkBatchFinishedPacket` | live (chunks keep streaming once acked) |
 | ← | `0x11` | Container Close | `ContainerPackets.ContainerClosed` | registration order |
 | ← | `0x12` | Container Set Content | `InventoryPackets` | live |
@@ -290,6 +291,12 @@ server's own `GameProtocols` registration lists (read with `javap` - see DEVELOP
 **One position report per client tick.** The server disconnects a player that sends a second Move
 Player before the next Client Tick End ("Invalid move player packet received"), so a client that
 reports its position every tick ends every tick (`PlaySession.endTick`).
+
+**Block acts' sequences.** Use Item On, Use Item and the dig's Player Actions each carry a sequence, one counter
+per connection; the server answers with Acknowledge Block Change, the highest sequence it has processed. A placement's
+Block Updates go out as it is handled and a dig's from the level tick, the ack only in the connection's tick after
+both, so on the client's one I/O thread a block's update arrives before the ack that covers its act
+(`PlaySession.acknowledged()`).
 
 **Chat.** Player Chat is decoded only as far as the sender UUID and the message, which come
 before the NBT text component and the registry-bound chat type; the rest of the frame is left

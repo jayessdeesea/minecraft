@@ -129,6 +129,13 @@ in as an argument, never held as ambient/global state. This is deliberate, not i
   - **Sending back to back is fine when the server applies in order.** Several clicks, or a swap,
     select and place, can go out in one tick without waiting between them; one answer confirms
     them all (`SupplyRun`, `Footing`).
+  - **A block act is answered by the server's acknowledgement of its sequence.** Each block act
+    (`PlaySession.useBlock`, `useBlockFace`, `useItem`, `startDigging`, `finishDigging`) returns the sequence it went
+    under, and `PlaySession.acknowledged()` is the highest the server has acknowledged on that connection. The ack
+    follows on the wire the block's update its act caused, so acknowledged and the cell not holding what was wanted is
+    refused at once, and the cell holding it is confirmed, ack or not (`bot.script.BlockAnswer`; a click's answer is
+    `SlotAnswer`, a kill's pickup `PickupAnswer`, each kind's expected and deadline ticks `Answer`). No routine reads
+    them yet (backlog/confirmed-acts.md).
 
 - **One routine has the hands at a time, by one priority order** (`bot.Hands`). Routines tick in
   that order, each told whether it's free: free while no other is under way. Nothing preempts;
@@ -385,8 +392,13 @@ farm's and the wood's duties, routing, the rejoin after a server stops), each un
   into water or off a drop (`SimAnimals`); `AnimalScoutEvalTest` walks `bot.supply.Herder` against them, and
   `ScoutMissionSimulationTest` a squad on the operator's mission. A soldier is sent the chunks in view of where it
   joins and those that come into view as it walks, each once, none unloaded behind it (`SimChunks`). What it
-  doesn't model throws, naming the action. A server that stops and starts is a connector wrapped round its joins,
-  refusing them while down (`RejoinSimulationTest`).
+  doesn't model throws, naming the action. It acknowledges each block act after the block's update, as vanilla does, a
+  refused or no-op act too. It handles a soldier's acts in the order sent, as the server does, and a scenario can have
+  it answer blocks, slots or windows late by some server ticks or never (`SimAnswers`, set through `SimSquad`): such an
+  act holds the soldier's stream - it and everything sent after it, a select or a move included, handled in order when
+  it falls due, or never. By default every act is handled at once. A
+  server that stops and starts is a connector wrapped round its joins, refusing them while down
+  (`RejoinSimulationTest`).
 - **The platoon leader and squad leader are scripted**: a `PlatoonLeader` that hands out a fixed objective, and
   a `ChatModel` that answers a fixed `SquadOrder`.
 - **One builder wires the squad**: `SimSquad` takes the ground's server and clock, the roster, the kit, the scripted

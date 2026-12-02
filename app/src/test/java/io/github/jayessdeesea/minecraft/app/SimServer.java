@@ -5,7 +5,6 @@ import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry.ItemClass;
 import io.github.jayessdeesea.minecraft.protocol.BlockChange;
 import io.github.jayessdeesea.minecraft.protocol.BlockFace;
-import io.github.jayessdeesea.minecraft.protocol.ChunkUpdate;
 import io.github.jayessdeesea.minecraft.protocol.ContainerUpdate;
 import io.github.jayessdeesea.minecraft.protocol.EntityMove;
 import io.github.jayessdeesea.minecraft.protocol.EntityUpdate;
@@ -38,7 +37,8 @@ import static io.github.jayessdeesea.minecraft.app.SimItems.*;
 
 /**
  * The server's side of a squad simulation: one world, and a {@link PlaySession} per soldier that
- * answers as the vanilla server does, a tick late - blocks broken and placed, items picked up,
+ * answers as the vanilla server does, at once unless the scenario says ({@link SimAnswers}), each block act acknowledged
+ * after its update - blocks broken and placed, items picked up,
  * inventory slots clicked and swapped, crafting in the 2x2 grid and at a table, a furnace that
  * burns a plank for 300 ticks and smelts in 200, the time of day; zombies that walk at the nearest
  * soldier, hit it, and die to its blows; and a soldier killed respawning empty-handed at spawn. What it doesn't model throws, naming the action, so a
@@ -66,11 +66,7 @@ final class SimServer {
             ITEM_TORCH = 395, ITEM_OAK_LOG = 163;
     private static final int CRAFTING_MENU = 12, FURNACE_MENU = 14, GENERIC_9X3_MENU = 2;
     static final int ZOMBIE_TYPE = 154;
-    /** A zombie: 20 health, 3 a hit once a second within reach, a slow walk. */
-    private static final double ZOMBIE_REACH = 1.5, ZOMBIE_STEP = 0.08;
-    private static final int ZOMBIE_HIT = 3, ZOMBIE_COOLDOWN = 20;
-    private static final int MIN_Y = -64;
-    private static final int SECTIONS = 24;
+    static final int MIN_Y = -64;
     /** Chunks sent round a soldier on joining: radius 3, 7x7. */
     private static final int VIEW = 3;
     /** How far a thrown item carries to be picked up. */
@@ -85,6 +81,8 @@ final class SimServer {
     private final Map<Long, int[]> burning = new HashMap<>();
     /** What happened, in order, for a scenario to read. */
     final List<String> log = new ArrayList<>();
+    /** When each kind of act is answered: at once unless a scenario says otherwise. */
+    final SimAnswers answers = new SimAnswers();
 
     /** Writes every event so far to {@code target/sim/<scenario>-server.log}, beside the scenario's own log, for reading after a failure. */
     void dumpLog(String scenario) {
@@ -98,8 +96,8 @@ final class SimServer {
     }
     private long dayTicks;
     private int nextEntity = 1000;
-    /** Each zombie: [x, y, z, health, cooldown] by entity ID. */
-    private final Map<Integer, double[]> zombies = new LinkedHashMap<>();
+    /** The zombies: each walks at the nearest soldier, hits it, and dies to its blows (SimZombies). */
+    private final SimZombies zombies = new SimZombies(this::block);
     /** The animals: each stands where it spawned till it is led (SimAnimals). */
     final SimAnimals animals = new SimAnimals(this::block);
     /** Deaths by soldier, for a scenario to count. */
@@ -156,7 +154,7 @@ final class SimServer {
     /** A zombie at the given cell's feet, seen by every soldier at once. */
     int spawnZombie(double x, double y, double z) {
         int id = nextEntity++;
-        zombies.put(id, new double[]{x, y, z, 20, 0});
+        zombies.spawn(id, x, y, z);
         players.values().forEach(p -> p.listeners.onEntitySpawn()
                 .accept(new EntityUpdate(id, UUID.randomUUID(), ZOMBIE_TYPE, x, y, z)));
         log.add("a zombie spawned at " + x + "," + y + "," + z);
@@ -182,41 +180,17 @@ final class SimServer {
     }
 
     int zombiesLeft() {
-        return zombies.size();
-    }
-
-    private void zombies() {
-        for (Map.Entry<Integer, double[]> e : List.copyOf(zombies.entrySet())) {
-            double[] z = e.getValue();
-            Player target = players.values().stream().filter(p -> p.health > 0)
-                    .min(Comparator.comparingDouble(p -> Math.hypot(p.position.x() - z[0], p.position.z() - z[2])))
-                    .orElse(null);
-            if (target == null) {
-                continue;
-            }
-            double dx = target.position.x() - z[0], dz = target.position.z() - z[2], d = Math.hypot(dx, dz);
-            if (d > ZOMBIE_REACH * 0.8) {
-                // Walks straight at it, stopped by a wall in the way.
-                double nx = z[0] + dx / d * ZOMBIE_STEP, nz = z[2] + dz / d * ZOMBIE_STEP;
-                int fy = (int) Math.floor(z[1]);
-                if (block((int) Math.floor(nx), fy, (int) Math.floor(nz)) == AIR && block((int) Math.floor(nx), fy + 1, (int) Math.floor(nz)) == AIR) {
-                    z[0] = nx;
-                    z[2] = nz;
-                    players.values().forEach(p -> p.listeners.onEntityMove().accept(new EntityMove(e.getKey(), z[0], z[1], z[2])));
-                }
-            }
-            if (z[4] > 0) {
-                z[4]--;
-            } else if (d <= ZOMBIE_REACH && Math.abs(target.position.y() - z[1]) < 2) {
-                z[4] = ZOMBIE_COOLDOWN;
-                target.hurt(ZOMBIE_HIT, "death.attack.mob[" + target.name + ", entity.minecraft.zombie]");
-            }
-        }
+        return zombies.left();
     }
 
     private void tick() {
         dayTicks++;
-        zombies();
+        answers.tick();
+        List.copyOf(players.values()).forEach(p -> p.stream.drain());
+        if (zombies.left() > 0) {
+            zombies.tick(players.values().stream().map(p -> new SimZombies.Target(() -> p.position, () -> p.health > 0, p.name, p::hurt)).toList(),
+                    (id, z) -> players.values().forEach(p -> p.listeners.onEntityMove().accept(new EntityMove(id, z[0], z[1], z[2]))));
+        }
         animals.follow(players.values().stream().filter(p -> p.health > 0).map(p -> new SimAnimals.Tempter(p.position.x(), p.position.y(), p.position.z(),
                 p.heldItem().flatMap(ItemClassRegistry::classOf))).toList(), (id, a) -> players.values().forEach(p -> p.listeners.onEntityMove().accept(new EntityMove(id, a[0], a[1], a[2]))));
         grow();
@@ -368,6 +342,8 @@ final class SimServer {
         Long open;
         int openId = -1;
         int nextId = 1;
+        /** Its acts in the order sent, handled as the scenario answers them; a new connection's starts at sequence 0. */
+        final SimAnswers.Stream stream = answers.stream();
 
         Player(String name, PlaySessionListeners listeners, PlayerPosition spawn) {
             this.name = name;
@@ -396,7 +372,7 @@ final class SimServer {
         void join() {
             listeners.onRegistry().accept("minecraft:world_clock", List.of("minecraft:overworld"));
             listeners.onRegistry().accept("minecraft:enchantment", List.of());
-            served.comeIntoView(position.x(), position.z(), VIEW).forEach(c -> listeners.onChunkUpdate().accept(chunk(c[0], c[1])));
+            served.comeIntoView(position.x(), position.z(), VIEW).forEach(c -> listeners.onChunkUpdate().accept(SimChunks.chunk(SimServer.this::block, c[0], c[1])));
             listeners.onPlayerPosition().accept(position);
             sendInventory();
             listeners.onHealth().accept(new HealthUpdate(20, 20));
@@ -405,19 +381,6 @@ final class SimServer {
 
         void sendTime() {
             listeners.onTime().accept(new TimeUpdate(dayTicks, Map.of(0, new TimeUpdate.Clock(dayTicks, 1))));
-        }
-
-        private ChunkUpdate chunk(int cx, int cz) {
-            List<int[]> sections = new ArrayList<>(SECTIONS);
-            for (int s = 0; s < SECTIONS; s++) {
-                int[] states = new int[4096];
-                for (int i = 0; i < 4096; i++) {
-                    int x = cx * 16 + (i & 15), z = cz * 16 + (i >> 4 & 15), y = MIN_Y + s * 16 + (i >> 8);
-                    states[i] = block(x, y, z);
-                }
-                sections.add(states);
-            }
-            return new ChunkUpdate(cx, cz, sections);
         }
 
         private Optional<ItemSlot> item(int slot) {
@@ -476,19 +439,21 @@ final class SimServer {
 
         @Override
         public void reportPosition(double x, double y, double z, float yaw, float pitch, boolean onGround) {
-            position = new PlayerPosition(x, y, z);
-            served.comeIntoView(x, z, VIEW).forEach(c -> listeners.onChunkUpdate().accept(chunk(c[0], c[1]))); // as it crosses a chunk line
-            // Trampling, as vanilla's farmland: landing on it from more than half a block turns it to
-            // dirt (vanilla: a chance of the fall less half a block; here always).
-            peakY = Math.max(peakY, y);
-            if (onGround) {
-                int bx = (int) Math.floor(x), by = (int) Math.floor(y - 0.01), bz = (int) Math.floor(z);
-                if (peakY - y > 0.5 && block(bx, by, bz) == FARMLAND) {
-                    set(bx, by, bz, DIRT);
-                    log.add(name + " trampled the farmland at " + bx + "," + by + "," + bz + " falling from " + peakY + " to " + y);
+            stream.act(() -> {
+                position = new PlayerPosition(x, y, z);
+                served.comeIntoView(x, z, VIEW).forEach(c -> listeners.onChunkUpdate().accept(SimChunks.chunk(SimServer.this::block, c[0], c[1]))); // as it crosses a chunk line
+                // Trampling, as vanilla's farmland: landing on it from more than half a block turns it to
+                // dirt (vanilla: a chance of the fall less half a block; here always).
+                peakY = Math.max(peakY, y);
+                if (onGround) {
+                    int bx = (int) Math.floor(x), by = (int) Math.floor(y - 0.01), bz = (int) Math.floor(z);
+                    if (peakY - y > 0.5 && block(bx, by, bz) == FARMLAND) {
+                        set(bx, by, bz, DIRT);
+                        log.add(name + " trampled the farmland at " + bx + "," + by + "," + bz + " falling from " + peakY + " to " + y);
+                    }
+                    peakY = y;
                 }
-                peakY = y;
-            }
+            });
         }
 
         /** The highest it has been since it last stood on the ground. */
@@ -500,45 +465,42 @@ final class SimServer {
 
         @Override
         public void respawn() {
-            // Kit dropped where it died - not modelled as items on the ground: it's gone.
-            Arrays.fill(slots, null);
-            health = 20;
-            position = spawn;
-            sendInventory();
-            listeners.onHealth().accept(new HealthUpdate(health, 20));
-            listeners.onPlayerPosition().accept(spawn);
+            stream.act(() -> {
+                // Kit dropped where it died - not modelled as items on the ground: it's gone.
+                Arrays.fill(slots, null);
+                health = 20;
+                position = spawn;
+                sendInventory();
+                listeners.onHealth().accept(new HealthUpdate(health, 20));
+                listeners.onPlayerPosition().accept(spawn);
+            });
         }
 
         @Override
         public void attack(int entityId) {
-            SimAnimals.Hit hit = animals.hit(entityId, position.x(), position.z(), heldItem().map(i -> i == ITEM_WOODEN_SWORD ? 4 : 1).orElse(1));
-            if (hit == SimAnimals.Hit.OUT_OF_REACH) {
-                log.add(name + " REFUSED: attack on " + entityId + " out of reach");
-            } else if (hit == SimAnimals.Hit.KILLED) {
-                players.values().forEach(p -> p.listeners.onEntitiesRemoved().accept(List.of(entityId)));
-                give(itemOf(ItemClass.WOOL)); // its drops walked onto at once: the hunter stands over them
-                give(itemNamedOrMinus("mutton"));
-                sync();
-                log.add(name + " killed sheep " + entityId);
-            }
-            if (hit != SimAnimals.Hit.NONE) {
-                return;
-            }
-            double[] z = zombies.get(entityId);
-            if (z == null) {
-                return;
-            }
-            if (Math.hypot(z[0] - position.x(), z[2] - position.z()) > 3.5) {
-                log.add(name + " REFUSED: attack on " + entityId + " out of reach");
-                return;
-            }
-            int damage = heldItem().map(i -> i == ITEM_WOODEN_SWORD ? 4 : itemNamedOrMinus("stone_sword") == i ? 5 : 1).orElse(1);
-            z[3] -= damage;
-            if (z[3] <= 0) {
-                zombies.remove(entityId);
-                players.values().forEach(p -> p.listeners.onEntitiesRemoved().accept(List.of(entityId)));
-                log.add(name + " killed zombie " + entityId);
-            }
+            stream.act(() -> {
+                SimAnimals.Hit hit = animals.hit(entityId, position.x(), position.z(), heldItem().map(i -> i == ITEM_WOODEN_SWORD ? 4 : 1).orElse(1));
+                if (hit == SimAnimals.Hit.OUT_OF_REACH) {
+                    log.add(name + " REFUSED: attack on " + entityId + " out of reach");
+                } else if (hit == SimAnimals.Hit.KILLED) {
+                    players.values().forEach(p -> p.listeners.onEntitiesRemoved().accept(List.of(entityId)));
+                    give(itemOf(ItemClass.WOOL)); // its drops walked onto at once: the hunter stands over them
+                    give(itemNamedOrMinus("mutton"));
+                    sync();
+                    log.add(name + " killed sheep " + entityId);
+                }
+                if (hit != SimAnimals.Hit.NONE) {
+                    return;
+                }
+                int damage = heldItem().map(i -> i == ITEM_WOODEN_SWORD ? 4 : itemNamedOrMinus("stone_sword") == i ? 5 : 1).orElse(1);
+                SimZombies.Hit struck = zombies.hit(entityId, position, damage);
+                if (struck == SimZombies.Hit.OUT_OF_REACH) {
+                    log.add(name + " REFUSED: attack on " + entityId + " out of reach");
+                } else if (struck == SimZombies.Hit.KILLED) {
+                    players.values().forEach(p -> p.listeners.onEntitiesRemoved().accept(List.of(entityId)));
+                    log.add(name + " killed zombie " + entityId);
+                }
+            });
         }
 
         @Override
@@ -558,7 +520,18 @@ final class SimServer {
         }
 
         @Override
-        public void useBlock(int x, int y, int z) {
+        public int acknowledged() {
+            return stream.acked();
+        }
+
+        @Override
+        public int useBlock(int x, int y, int z) {
+            int state = block(x, y, z);
+            boolean window = state == CHEST || state == CRAFTING_TABLE || state == FURNACE;
+            return stream.blockAct(window ? SimAnswers.Kind.WINDOW : SimAnswers.Kind.BLOCK, () -> useBlockNow(x, y, z));
+        }
+
+        private void useBlockNow(int x, int y, int z) {
             if (!SimDigs.reaches(position, x, y, z)) {
                 log.add(name + " REFUSED: use of " + x + "," + y + "," + z + " from " + position);
                 return;
@@ -682,7 +655,11 @@ final class SimServer {
         }
 
         @Override
-        public void useBlockFace(int x, int y, int z, BlockFace face) {
+        public int useBlockFace(int x, int y, int z, BlockFace face) {
+            return stream.blockAct(SimAnswers.Kind.BLOCK, () -> useBlockFaceNow(x, y, z, face));
+        }
+
+        private void useBlockFaceNow(int x, int y, int z, BlockFace face) {
             Optional<Integer> held = heldItem();
             Optional<ItemClass> using = held.flatMap(ItemClassRegistry::classOf);
             // A hoe tills dirt or grass with nothing on it; seeds go into farmland with nothing on it.
@@ -736,7 +713,11 @@ final class SimServer {
         }
 
         @Override
-        public void useItem(float yaw, float pitch) {
+        public int useItem(float yaw, float pitch) {
+            return stream.blockAct(SimAnswers.Kind.BLOCK, () -> useItemNow(yaw, pitch));
+        }
+
+        private void useItemNow(float yaw, float pitch) {
             int bucket = SimBuckets.use(SimServer.this, position, yaw, pitch, heldItem().orElse(-1), e -> log.add(name + " " + e))
                     .orElseThrow(() -> new UnsupportedOperationException("simulated: using " + heldItem()));
             slots[36 + held] = new int[]{bucket, 1};
@@ -745,10 +726,12 @@ final class SimServer {
 
         @Override
         public void raiseShield(float yaw, float pitch) {
+            stream.blockAct(SimAnswers.Kind.BLOCK, () -> { }); // a Use Item, under a sequence as live; the simulation keeps no shield
         }
 
         @Override
         public void releaseUseItem() {
+            stream.act(() -> { }); // in its place among the acts; the simulation keeps no shield
         }
 
         @Override
@@ -758,6 +741,10 @@ final class SimServer {
 
         @Override
         public void quickMove(int window, int stateId, int slot) {
+            stream.act(SimAnswers.Kind.SLOT, () -> quickMoveNow(window, slot));
+        }
+
+        private void quickMoveNow(int window, int slot) {
             if (window != 0 && window != openId) {
                 return; // the server ignores a click for a window that isn't open
             }
@@ -823,6 +810,10 @@ final class SimServer {
 
         @Override
         public void click(int window, int stateId, int slot, boolean right) {
+            stream.act(SimAnswers.Kind.SLOT, () -> clickNow(window, slot, right));
+        }
+
+        private void clickNow(int window, int slot, boolean right) {
             if (window != 0 && window != openId) {
                 return;
             }
@@ -849,6 +840,10 @@ final class SimServer {
 
         @Override
         public void swapWithHotbar(int containerId, int stateId, int slot, int hotbarSlot) {
+            stream.act(SimAnswers.Kind.SLOT, () -> swapWithHotbarNow(containerId, slot, hotbarSlot));
+        }
+
+        private void swapWithHotbarNow(int containerId, int slot, int hotbarSlot) {
             if (containerId != 0) {
                 throw new UnsupportedOperationException("simulated: swap in container " + containerId);
             }
@@ -861,6 +856,10 @@ final class SimServer {
 
         @Override
         public void throwOne(int containerId, int stateId, int slot) {
+            stream.act(SimAnswers.Kind.SLOT, () -> throwOneNow(containerId, slot));
+        }
+
+        private void throwOneNow(int containerId, int slot) {
             if (containerId != 0 || slots[slot] == null) {
                 throw new UnsupportedOperationException("simulated: throwing from slot " + slot + " of " + containerId);
             }
@@ -879,6 +878,10 @@ final class SimServer {
 
         @Override
         public void throwStack(int containerId, int stateId, int slot) {
+            stream.act(SimAnswers.Kind.SLOT, () -> throwStackNow(containerId, slot));
+        }
+
+        private void throwStackNow(int containerId, int slot) {
             if (containerId != 0 || slots[slot] == null) {
                 throw new UnsupportedOperationException("simulated: throwing a stack from slot " + slot + " of " + containerId);
             }
@@ -892,42 +895,46 @@ final class SimServer {
         private final SimDigs digs;
 
         @Override
-        public void startDigging(int x, int y, int z) {
-            digs.start(x, y, z);
+        public int startDigging(int x, int y, int z) {
+            return stream.blockAct(SimAnswers.Kind.BLOCK, () -> digs.start(x, y, z));
         }
 
         @Override
-        public void finishDigging(int x, int y, int z) {
-            digs.finish(x, y, z);
+        public int finishDigging(int x, int y, int z) {
+            return stream.blockAct(SimAnswers.Kind.BLOCK, () -> digs.finish(x, y, z));
         }
 
         @Override
         public void closeContainer(int window) {
-            int[][] grid = window == 0 ? grid2 : window == openId && !furnaceOpen() ? tableGrid : null;
-            if (grid != null) {
-                for (int cell = 1; cell < grid.length; cell++) {
-                    if (grid[cell] != null) {
-                        store(grid[cell]);
-                        grid[cell] = null;
+            stream.act(() -> {
+                int[][] grid = window == 0 ? grid2 : window == openId && !furnaceOpen() ? tableGrid : null;
+                if (grid != null) {
+                    for (int cell = 1; cell < grid.length; cell++) {
+                        if (grid[cell] != null) {
+                            store(grid[cell]);
+                            grid[cell] = null;
+                        }
                     }
                 }
-            }
-            if (cursor != null) {
-                store(cursor);
-                cursor = null;
-            }
-            if (window != 0 && window == openId) {
-                open = null;
-                openId = -1;
-                listeners.onContainer().accept(new ContainerUpdate.Closed(window));
-            }
-            sync();
+                if (cursor != null) {
+                    store(cursor);
+                    cursor = null;
+                }
+                if (window != 0 && window == openId) {
+                    open = null;
+                    openId = -1;
+                    listeners.onContainer().accept(new ContainerUpdate.Closed(window));
+                }
+                sync();
+            });
         }
 
         @Override
         public void selectHotbarSlot(int hotbarSlot) {
-            held = hotbarSlot;
-            listeners.onInventory().accept(new InventoryUpdate.HeldSlot(held));
+            stream.act(() -> {
+                held = hotbarSlot;
+                listeners.onInventory().accept(new InventoryUpdate.HeldSlot(held));
+            });
         }
 
         @Override

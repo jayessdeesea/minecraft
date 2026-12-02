@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.craft;
 
+import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry;
@@ -13,7 +14,6 @@ import io.github.jayessdeesea.minecraft.protocol.ContainerUpdate;
 import io.github.jayessdeesea.minecraft.protocol.ItemSlot;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -93,8 +93,7 @@ final class FakeCraftingServer {
         }
     };
 
-    final PlaySession session = (PlaySession) Proxy.newProxyInstance(PlaySession.class.getClassLoader(),
-            new Class<?>[]{PlaySession.class}, (proxy, method, args) -> {
+    final PlaySession session = FakeSession.proxy((proxy, method, args) -> {
                 switch (method.getName()) {
                     case "click" -> click((int) args[0], (int) args[2], (boolean) args[3]);
                     case "quickMove" -> quickMove((int) args[0], (int) args[2]);

@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.craft.CraftPlan;
 import io.github.jayessdeesea.minecraft.bot.craft.Recipe;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
@@ -77,9 +78,8 @@ class ArmourerTest {
     @Test
     void aSoldierOnItsWorkSaysWhatItsShortOfRatherThanDigIt() {
         java.util.List<String> sent = new java.util.ArrayList<>();
-        io.github.jayessdeesea.minecraft.protocol.PlaySession session = (io.github.jayessdeesea.minecraft.protocol.PlaySession)
-                java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
-                        new Class<?>[]{io.github.jayessdeesea.minecraft.protocol.PlaySession.class}, (proxy, method, args) -> {
+        io.github.jayessdeesea.minecraft.protocol.PlaySession session = FakeSession.proxy(
+                        (proxy, method, args) -> {
                             sent.add(method.getName());
                             return method.getReturnType() == boolean.class ? Boolean.FALSE : null;
                         });

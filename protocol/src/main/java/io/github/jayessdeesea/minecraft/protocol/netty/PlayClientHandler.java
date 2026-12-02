@@ -16,6 +16,7 @@ import io.github.jayessdeesea.minecraft.protocol.TimeUpdate;
 import io.github.jayessdeesea.minecraft.protocol.packet.AcceptTeleportationPacket;
 import io.github.jayessdeesea.minecraft.protocol.packet.AcknowledgeFinishConfigurationPacket;
 import io.github.jayessdeesea.minecraft.protocol.packet.AddEntityPacket;
+import io.github.jayessdeesea.minecraft.protocol.packet.BlockChangedAckPacket;
 import io.github.jayessdeesea.minecraft.protocol.packet.BlockUpdatePackets;
 import io.github.jayessdeesea.minecraft.protocol.packet.ChunkBatchFinishedPacket;
 import io.github.jayessdeesea.minecraft.protocol.packet.ChunkBatchReceivedPacket;
@@ -112,6 +113,8 @@ public final class PlayClientHandler extends SimpleChannelInboundHandler<Packet>
     private boolean playReached = false;
     private Throwable failureCause = null;
     private boolean loadedSent = false;
+    /** This connection's session, once Play is reached: the server's acks are its. */
+    private NettyPlaySession session;
 
     /** Asked for in every Chunk Batch Received; the server clamps it. Vanilla's own ceiling is 64. */
     private static final float DESIRED_CHUNKS_PER_TICK = 32f;
@@ -162,7 +165,8 @@ public final class PlayClientHandler extends SimpleChannelInboundHandler<Packet>
             PlayState playState = PlayState.fromLogin(login);
             LOG.info("Entered Play: {}", playState);
             playReached = true;
-            result.complete(new NettyPlaySession(ctx.channel(), playState));
+            session = new NettyPlaySession(ctx.channel(), playState);
+            result.complete(session);
         } else if (packet instanceof KeepAliveRequestPacket keepAlive) {
             LOG.debug("Keep Alive received: id={} - replying", keepAlive.id());
             ctx.writeAndFlush(new KeepAliveResponsePacket(keepAlive.id()));
@@ -236,6 +240,12 @@ public final class PlayClientHandler extends SimpleChannelInboundHandler<Packet>
             }
         } else if (packet instanceof BlockUpdatePackets blocks) {
             listeners.onBlockChanges().accept(blocks.changes());
+        } else if (packet instanceof BlockChangedAckPacket ack) {
+            // After the Block Updates its acts caused, on this same thread: they're in the cache before the ack is.
+            if (session == null) {
+                throw new IllegalStateException("block ack before Play");
+            }
+            session.acknowledge(ack.sequence());
         } else if (packet instanceof ContainerPackets.OpenScreen open) {
             listeners.onContainer().accept(new ContainerUpdate.Opened(open.containerId(), open.menuType()));
         } else if (packet instanceof ContainerPackets.ContainerClosed closed) {

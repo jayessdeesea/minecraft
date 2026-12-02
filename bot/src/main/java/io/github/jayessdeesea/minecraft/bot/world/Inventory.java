@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 /**
@@ -35,10 +36,17 @@ public final class Inventory {
     @SuppressWarnings("unchecked")
     private final Map<String, Integer>[] enchantments = new Map[SLOTS];
     private int heldHotbarSlot;
+    /** Full Contents answers applied ({@link #contentsAnswered}), read without the lock by a click waiting on its answer. */
+    private final AtomicInteger replaced = new AtomicInteger();
 
     public Inventory() {
         Arrays.fill(itemIds, -1);
         Arrays.fill(enchantments, Map.of());
+    }
+
+    /** How many full Contents answers this inventory has had: one more since a click was sent answers it. */
+    public int replaced() {
+        return replaced.get();
     }
 
     /**
@@ -53,11 +61,20 @@ public final class Inventory {
         return kit();
     }
 
-    /** Every slot at once; slots past the end of {@code items} (an incomplete update) are left as they were. */
+    /** Every slot at once, a full Contents ({@link #contentsAnswered}); slots past the end of {@code items} (an incomplete update) are left as they were. */
     public synchronized Kit replaceAll(List<int[]> items) {
         for (int slot = 0; slot < Math.min(items.size(), SLOTS); slot++) {
             set(slot, items.get(slot));
         }
+        return contentsAnswered();
+    }
+
+    /**
+     * A full Contents of this inventory applied, its last slot already in: counted in {@link #replaced}, since a
+     * container click is answered by one.
+     */
+    public Kit contentsAnswered() {
+        replaced.incrementAndGet();
         return kit();
     }
 

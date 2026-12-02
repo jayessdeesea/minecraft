@@ -40,7 +40,7 @@ TIERS = [("Foundations", ["values", "contract", "wire", "world-model", "telemetr
 # such class is printed as stale. A command class not named here is filed by layer: values at layer 0-1, else platoon.
 AREAS = {
     "contract": "Order OrderEvent Report SoldierStatus Soldier Progress DutyOrder DutyYield Kit Script Timed Timings Setbacks Directive "
-                "SquadOrder Supply",
+                "SquadOrder Supply Answer Answered BlockAct SlotAct BlockAnswer SlotAnswer PickupAnswer",
     "movement": "Gait Mover Body Trip GateHabit Hands BodyMeasures MovementRates Headway Acts",
     "combat": "ContactThresholds Contact Engagement Ballistics Strike ContactLog Quiver ReactToContact SquadContact OffTheLip "
               "HostileMobRegistry WeaponStats",

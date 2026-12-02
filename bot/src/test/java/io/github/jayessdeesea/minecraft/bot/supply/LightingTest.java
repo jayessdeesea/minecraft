@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.nav.Pathfinder;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
@@ -11,7 +12,6 @@ import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -144,7 +144,7 @@ class LightingTest {
         Inventory inventory = new Inventory();
         inventory.setSlot(Inventory.MAIN_FIRST, new int[]{item(ItemClass.TORCH), 64});
         List<Runnable> answers = new ArrayList<>();
-        PlaySession session = (PlaySession) Proxy.newProxyInstance(PlaySession.class.getClassLoader(), new Class<?>[]{PlaySession.class},
+        PlaySession session = FakeSession.proxy(
                 (proxy, method, args) -> {
                     switch (method.getName()) {
                         case "useBlockFace" -> {

@@ -6,7 +6,6 @@ import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -49,7 +48,7 @@ class GateHabitTest {
     };
 
     /** A session that answers a use of the gate as the server does: it swings. */
-    private final PlaySession session = (PlaySession) Proxy.newProxyInstance(PlaySession.class.getClassLoader(), new Class<?>[]{PlaySession.class},
+    private final PlaySession session = FakeSession.proxy(
             (proxy, method, args) -> {
                 if (method.getName().equals("useBlock")) {
                     uses.add(args[0] + "," + args[1] + "," + args[2] + (shut ? " opened" : " shut"));

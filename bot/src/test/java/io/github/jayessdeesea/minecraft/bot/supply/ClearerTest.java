@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.world.Hardness;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
@@ -9,7 +10,6 @@ import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Proxy;
 import java.util.HashSet;
 import java.util.List;
 
@@ -46,8 +46,7 @@ class ClearerTest {
         }
     };
 
-    private final PlaySession session = (PlaySession) Proxy.newProxyInstance(PlaySession.class.getClassLoader(),
-            new Class<?>[]{PlaySession.class}, (proxy, method, args) -> null);
+    private final PlaySession session = FakeSession.proxy((proxy, method, args) -> null);
 
     /**
      * A stand is somewhere a walk can end now: open, on solid ground - not a cell inside a bank that a step cut on the

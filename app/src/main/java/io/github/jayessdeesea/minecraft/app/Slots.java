@@ -32,6 +32,18 @@ final class Slots {
         return inventory.setSlot(slot, new int[]{item.get().itemId(), item.get().count()}, named);
     }
 
+    /**
+     * The inventory's full Contents, every slot as {@link #setSlot} applies one, then counted as answered
+     * ({@link Inventory#contentsAnswered}) - after the last slot is in, so a click that reads the count first and its
+     * outcome after never sees the count without the slots.
+     */
+    static Kit setContents(Inventory inventory, List<Optional<ItemSlot>> slots, List<String> enchantmentNames) {
+        for (int slot = 0; slot < slots.size(); slot++) {
+            setSlot(inventory, slot, slots.get(slot), enchantmentNames);
+        }
+        return inventory.contentsAnswered();
+    }
+
     /** {@code it} in {@code set} exactly while {@code in}: membership that follows a condition, cycle by cycle. */
     static <T> void member(java.util.Set<T> set, T it, boolean in) {
         if (in) {

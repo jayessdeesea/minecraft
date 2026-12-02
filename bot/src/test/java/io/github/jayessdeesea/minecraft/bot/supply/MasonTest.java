@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.nav.FallAllowance;
 import io.github.jayessdeesea.minecraft.bot.nav.Goal;
@@ -15,7 +16,6 @@ import io.github.jayessdeesea.minecraft.protocol.BlockFace;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -82,8 +82,7 @@ class MasonTest {
         assertEquals(1, Math.abs(stand.x() - cell.x()), "a column along from the cell's own: " + stand);
     }
 
-    private final PlaySession session = (PlaySession) Proxy.newProxyInstance(PlaySession.class.getClassLoader(),
-            new Class<?>[]{PlaySession.class}, (proxy, method, args) -> {
+    private final PlaySession session = FakeSession.proxy((proxy, method, args) -> {
                 switch (method.getName()) {
                     case "useBlockFace" -> {
                         BlockFace face = (BlockFace) args[3];
@@ -222,8 +221,7 @@ class MasonTest {
                 return List.of();
             }
         };
-        PlaySession digging = (PlaySession) Proxy.newProxyInstance(PlaySession.class.getClassLoader(),
-                new Class<?>[]{PlaySession.class}, (proxy, method, args) -> {
+        PlaySession digging = FakeSession.proxy((proxy, method, args) -> {
                     switch (method.getName()) {
                         case "finishDigging" -> {
                             BlockPos cell = new BlockPos((int) args[0], (int) args[1], (int) args[2]);
@@ -448,8 +446,7 @@ class MasonTest {
         List<String> sent = new ArrayList<>();
         int[] tick = {0};
         int[] started = {-1}, finished = {-1};
-        PlaySession session = (PlaySession) Proxy.newProxyInstance(PlaySession.class.getClassLoader(),
-                new Class<?>[]{PlaySession.class}, (proxy, method, args) -> {
+        PlaySession session = FakeSession.proxy((proxy, method, args) -> {
                     switch (method.getName()) {
                         case "swapWithHotbar" -> sent.add("swap " + args[2]);
                         case "selectHotbarSlot" -> sent.add("select");

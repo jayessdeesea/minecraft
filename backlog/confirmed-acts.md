@@ -133,8 +133,12 @@ runner's `Handover`, `builder`/`placer`/`sealer` (`Builder`), `doorway` (`Breach
 each in its gap's commit: `Digger` (built by `Gatherer`, `Farmer`, `Forester`, `Clearer`, `Armourer`), the `Builder`s
 and `Breacher`s those routines build (`Farmer`, `Filler`, `Fitter`, `Fixtures`, `Forester`, `Miner`), the runner's
 `stepCutter` (no routine holds the hands for it) and `lidCutter`, and `Pack`, `Hunter`, `Armourer` (no script yet).
-The shared pieces left: 3 the ack decoded, `acknowledged()`, `int` sequences, `SimServer` acks
-in vanilla order; 4 `SimAnswers`; 5 `BlockAnswer`/`SlotAnswer`/`PickupAnswer`/`Answer`. Then a commit a gap, its sims
+Shared pieces 3-5 are built: the ack decoded, `acknowledged()`, `int` sequences; `SimServer` acks after the update, in
+one in-order stream of acts per player that a scenario can hold `Late(n)` or `Never` by kind (`SimAnswers`); the pure
+`BlockAnswer`/`SlotAnswer`/`PickupAnswer`/`Answer`. A `useBlock`'s kind (window or block) is judged as it is sent, so
+a late sim sets one kind at a time. `Inventory.replaced()` counts the inventory's own full Contents (window 0,
+`Slots.setContents`); a window's Contents (`ChestWindow`, `Crafter`, through `setWindowSlot`) is not counted, left
+for the gap that needs it. Then a commit a gap, its sims
 first - late (passes slower, overruns said) and never (fails at the deadline, a known failure until the fix flips it):
 G7 dig and placement by ack (`Digger`, `Breacher`, `Mason`, `Builder`; break-time Expects become `ready`; a refused
 dig fails the next tick); G5 Handover's facing step removed; G2 in-passing harvest/sow/torch counted on confirmation;

@@ -5676,12 +5676,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                     }
                 }, update -> {
                     Kit kit = switch (update) {
-                        case InventoryUpdate.Contents(var slots, var complete) -> {
-                            for (int slot = 0; slot < slots.size(); slot++) {
-                                setSlot(inventory, slot, slots.get(slot), enchantmentNames.get());
-                            }
-                            yield inventory.kit();
-                        }
+                        case InventoryUpdate.Contents(var slots, var complete) -> Slots.setContents(inventory, slots, enchantmentNames.get());
                         case InventoryUpdate.Slot(int slot, var item) -> setSlot(inventory, slot, item, enchantmentNames.get());
                         case InventoryUpdate.HeldSlot(int hotbarSlot) -> inventory.selectHotbar(hotbarSlot);
                     };

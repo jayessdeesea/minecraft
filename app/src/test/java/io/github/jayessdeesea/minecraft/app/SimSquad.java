@@ -211,6 +211,12 @@ final class SimSquad {
             return this;
         }
 
+        /** The server answers {@code kind} of act {@code when}: at once unless set, late by some ticks, or never. */
+        Builder answers(SimAnswers.Kind kind, SimAnswers.When when) {
+            server.answers.set(kind, when);
+            return this;
+        }
+
         /** The chain's events go to {@code sink}, for a test that reads them; else to a simulation's own. */
         Builder events(EventSink sink) {
             this.events = sink;

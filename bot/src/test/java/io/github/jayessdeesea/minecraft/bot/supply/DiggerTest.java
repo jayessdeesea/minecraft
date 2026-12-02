@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.world.Hardness;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
@@ -11,7 +12,6 @@ import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -257,8 +257,7 @@ class DiggerTest {
         Position landsAt;
         int tick;
         int digStarted;
-        final PlaySession session = (PlaySession) Proxy.newProxyInstance(PlaySession.class.getClassLoader(),
-                new Class<?>[]{PlaySession.class}, (proxy, method, args) -> {
+        final PlaySession session = FakeSession.proxy((proxy, method, args) -> {
                     calls.add(method.getName());
                     switch (method.getName()) {
                         case "startDigging" -> digStarted = tick;

@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry.ItemClass;
@@ -98,9 +99,8 @@ class PackTest {
             inventory.setSlot(slot, new int[]{item(ItemClass.DIRT), 64});
         }
         java.util.List<Integer> throws_ = new java.util.ArrayList<>();
-        io.github.jayessdeesea.minecraft.protocol.PlaySession session = (io.github.jayessdeesea.minecraft.protocol.PlaySession)
-                java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
-                        new Class<?>[]{io.github.jayessdeesea.minecraft.protocol.PlaySession.class}, (proxy, method, args) -> {
+        io.github.jayessdeesea.minecraft.protocol.PlaySession session = FakeSession.proxy(
+                        (proxy, method, args) -> {
                             if (method.getName().equals("throwStack")) {
                                 throws_.add((Integer) args[2]); // picked straight back up: the pack stays as it was
                             }
@@ -126,9 +126,8 @@ class PackTest {
             inventory.setSlot(slot, new int[]{item(ItemClass.SEEDS), 64});
         }
         java.util.List<Integer> throws_ = new java.util.ArrayList<>();
-        io.github.jayessdeesea.minecraft.protocol.PlaySession session = (io.github.jayessdeesea.minecraft.protocol.PlaySession)
-                java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
-                        new Class<?>[]{io.github.jayessdeesea.minecraft.protocol.PlaySession.class}, (proxy, method, args) -> {
+        io.github.jayessdeesea.minecraft.protocol.PlaySession session = FakeSession.proxy(
+                        (proxy, method, args) -> {
                             if (method.getName().equals("throwStack")) {
                                 throws_.add((Integer) args[2]); // picked straight back up: the pack stays as it was
                             }
@@ -242,9 +241,8 @@ class PackTest {
         }
         inventory.setSlot(Inventory.MAIN_FIRST, new int[]{JUNK, 3});
         java.util.List<Integer> throws_ = new java.util.ArrayList<>();
-        io.github.jayessdeesea.minecraft.protocol.PlaySession session = (io.github.jayessdeesea.minecraft.protocol.PlaySession)
-                java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
-                        new Class<?>[]{io.github.jayessdeesea.minecraft.protocol.PlaySession.class}, (proxy, method, args) -> {
+        io.github.jayessdeesea.minecraft.protocol.PlaySession session = FakeSession.proxy(
+                        (proxy, method, args) -> {
                             if (method.getName().equals("throwStack")) {
                                 throws_.add((Integer) args[2]); // thrown, and picked straight back up: the slot stays as it was
                             }

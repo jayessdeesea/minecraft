@@ -29,6 +29,8 @@ final class NettyPlaySession implements PlaySession {
     private final PlayState playState;
     /** Block-interaction sequence; the server acknowledges each. */
     private final AtomicInteger sequence = new AtomicInteger();
+    /** The highest sequence the server has acknowledged: written by the I/O thread, read by the soldier's tick. */
+    private final AtomicInteger acknowledged = new AtomicInteger();
 
     NettyPlaySession(Channel channel, PlayState playState) {
         this.channel = channel;
@@ -77,8 +79,10 @@ final class NettyPlaySession implements PlaySession {
     }
 
     @Override
-    public void useBlock(int x, int y, int z) {
-        channel.writeAndFlush(new ContainerPackets.UseItemOn(x, y, z, BlockFace.UP, sequence.incrementAndGet()));
+    public int useBlock(int x, int y, int z) {
+        int sent = sequence.incrementAndGet();
+        channel.writeAndFlush(new ContainerPackets.UseItemOn(x, y, z, BlockFace.UP, sent));
+        return sent;
     }
 
     @Override
@@ -88,8 +92,10 @@ final class NettyPlaySession implements PlaySession {
     }
 
     @Override
-    public void useItem(float yaw, float pitch) {
-        channel.writeAndFlush(new UseItemPacket(UseItemPacket.MAIN_HAND, sequence.incrementAndGet(), yaw, pitch));
+    public int useItem(float yaw, float pitch) {
+        int sent = sequence.incrementAndGet();
+        channel.writeAndFlush(new UseItemPacket(UseItemPacket.MAIN_HAND, sent, yaw, pitch));
+        return sent;
     }
 
     @Override
@@ -103,8 +109,10 @@ final class NettyPlaySession implements PlaySession {
     }
 
     @Override
-    public void useBlockFace(int x, int y, int z, BlockFace face) {
-        channel.writeAndFlush(new ContainerPackets.UseItemOn(x, y, z, face, sequence.incrementAndGet()));
+    public int useBlockFace(int x, int y, int z, BlockFace face) {
+        int sent = sequence.incrementAndGet();
+        channel.writeAndFlush(new ContainerPackets.UseItemOn(x, y, z, face, sent));
+        return sent;
     }
 
     @Override
@@ -133,13 +141,27 @@ final class NettyPlaySession implements PlaySession {
     }
 
     @Override
-    public void startDigging(int x, int y, int z) {
-        channel.writeAndFlush(PlayerActionPacket.dig(PlayerActionPacket.START_DESTROY_BLOCK, x, y, z, sequence.incrementAndGet()));
+    public int startDigging(int x, int y, int z) {
+        int sent = sequence.incrementAndGet();
+        channel.writeAndFlush(PlayerActionPacket.dig(PlayerActionPacket.START_DESTROY_BLOCK, x, y, z, sent));
+        return sent;
     }
 
     @Override
-    public void finishDigging(int x, int y, int z) {
-        channel.writeAndFlush(PlayerActionPacket.dig(PlayerActionPacket.STOP_DESTROY_BLOCK, x, y, z, sequence.incrementAndGet()));
+    public int finishDigging(int x, int y, int z) {
+        int sent = sequence.incrementAndGet();
+        channel.writeAndFlush(PlayerActionPacket.dig(PlayerActionPacket.STOP_DESTROY_BLOCK, x, y, z, sent));
+        return sent;
+    }
+
+    @Override
+    public int acknowledged() {
+        return acknowledged.get();
+    }
+
+    /** The server's Acknowledge Block Change: acts up to {@code upTo} processed. An older one arriving never lowers it. */
+    void acknowledge(int upTo) {
+        acknowledged.accumulateAndGet(upTo, Math::max);
     }
 
     @Override

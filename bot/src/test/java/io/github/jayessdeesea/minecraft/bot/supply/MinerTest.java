@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.nav.Goal;
 import io.github.jayessdeesea.minecraft.bot.nav.Pathfinder;
@@ -12,7 +13,6 @@ import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -103,8 +103,7 @@ class MinerTest {
         }
     };
 
-    private final PlaySession session = (PlaySession) Proxy.newProxyInstance(PlaySession.class.getClassLoader(),
-            new Class<?>[]{PlaySession.class}, (proxy, method, args) -> {
+    private final PlaySession session = FakeSession.proxy((proxy, method, args) -> {
                 switch (method.getName()) {
                     case "startDigging", "selectHotbarSlot", "swapWithHotbar" -> {
                     }
@@ -854,7 +853,7 @@ class MinerTest {
 
     /** A session like the shared one, that also notes each block it breaks in {@code cut}. */
     private PlaySession recording(Set<BlockPos> cut) {
-        return (PlaySession) Proxy.newProxyInstance(PlaySession.class.getClassLoader(), new Class<?>[]{PlaySession.class}, (proxy, method, args) -> {
+        return FakeSession.proxy((proxy, method, args) -> {
             if (method.getName().equals("finishDigging")) {
                 cut.add(new BlockPos((int) args[0], (int) args[1], (int) args[2]));
             }

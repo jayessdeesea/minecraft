@@ -1,5 +1,6 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
+import io.github.jayessdeesea.minecraft.bot.FakeSession;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
 import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry;
@@ -8,7 +9,6 @@ import io.github.jayessdeesea.minecraft.protocol.BlockFace;
 import io.github.jayessdeesea.minecraft.protocol.PlaySession;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Proxy;
 import java.util.Optional;
 import java.util.stream.IntStream;
 
@@ -16,8 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class FootingTest {
 
-    private final PlaySession session = (PlaySession) Proxy.newProxyInstance(PlaySession.class.getClassLoader(),
-            new Class<?>[]{PlaySession.class}, (proxy, method, args) -> null);
+    private final PlaySession session = FakeSession.proxy((proxy, method, args) -> null);
 
     @Test
     void aStepIsBuiltOfDirtBeforeCobblestone() {
