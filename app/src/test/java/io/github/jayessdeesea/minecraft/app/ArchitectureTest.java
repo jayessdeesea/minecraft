@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -182,6 +183,45 @@ class ArchitectureTest {
             }
         }
         assertEquals(List.of(), wrong);
+    }
+
+    /** An {@code Expect} whose {@code met} is the constant {@code () -> true}: a step confirmed by nothing. */
+    static final java.util.regex.Pattern CONFIRMED_BY_NOTHING = java.util.regex.Pattern.compile(
+            "new\\s+(?:Script\\.)?Expect\\((?:[^()]|\\([^()]*\\))*?,\\s*\\(\\)\\s*->\\s*true\\s*[,)]");
+
+    /**
+     * Every {@code Expect} reads the world, the inventory or a window (backlog/confirmed-acts.md, done when 3): an act the
+     * server never answers - facing - is no step, so no step of the main sources waits on {@code () -> true}.
+     */
+    @Test
+    void noStepIsConfirmedByNothing() throws IOException {
+        Path root = Path.of("..").toAbsolutePath().normalize();
+        List<String> wrong = new ArrayList<>();
+        for (String module : MODULES) {
+            Path src = root.resolve(module).resolve("src").resolve("main");
+            if (!Files.isDirectory(src)) {
+                continue;
+            }
+            try (Stream<Path> files = Files.walk(src)) {
+                for (Path file : files.filter(f -> f.toString().endsWith(".java")).toList()) {
+                    java.util.regex.Matcher found = CONFIRMED_BY_NOTHING.matcher(Files.readString(file));
+                    while (found.find()) {
+                        wrong.add(root.relativize(file).toString().replace(java.io.File.separatorChar, '/') + ": " + found.group());
+                    }
+                }
+            }
+        }
+        assertEquals(List.of(), wrong);
+    }
+
+    @Test
+    void theConfirmedByNothingPatternFindsWhatItShould() {
+        assertTrue(CONFIRMED_BY_NOTHING.matcher("new Expect(\"facing \" + receiver, () -> true), 1)").find());
+        assertTrue(CONFIRMED_BY_NOTHING.matcher("new Script.Expect(\"x\",\n        () -> true, 0, 4, \"place\")").find());
+        assertTrue(CONFIRMED_BY_NOTHING.matcher("new Expect(what(), () -> true)").find());
+        assertFalse(CONFIRMED_BY_NOTHING.matcher("new Expect(\"x\", () -> trueThing())").find());
+        assertFalse(CONFIRMED_BY_NOTHING.matcher("new Expect(\"x\", () -> carried() <= before)").find());
+        assertFalse(CONFIRMED_BY_NOTHING.matcher("new Step(\"x\", () -> true, act, expect, 40)").find());
     }
 
     @Test

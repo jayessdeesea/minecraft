@@ -19,7 +19,6 @@ routines are written in it. These are not:
 | Harvest, sow, torch broken in passing | `InPassing`, `Builder` ~228, `RouteSteps.tick` | the send; `harvested`/`sown` count sends | the block update; counters count confirmed changes |
 | Hotbar swap, merge, throw | `Pack.SETTLE_TICKS`, `ScoutMissions.swapWait` | 20 or 40 ticks, nothing read | the slot update |
 | Pickup after a kill | `Hunter` ~129 | a fixed 40-tick pause | the inventory count, or the drop gone |
-| Facing a receiver | `Handover` ~209 | `Expect(() -> true)` | none needed: an act with no answer is not a step |
 | Equip at stand-to | `SoldierRunner` ~6779, `Armourer` ~448 | re-derived every 40 ticks | the equipment update |
 | A dig's break, a placement's refusal | `Digger`, `Breacher`, `Mason`, `Builder` | the block update or a deadline | the server's Acknowledge Block Change with the act's sequence: "processed, and the block isn't there" fails at once |
 
@@ -141,7 +140,9 @@ a late sim sets one kind at a time. `Inventory.replaced()` counts the inventory'
 for the gap that needs it. Then a commit a gap, its sims
 first - late (passes slower, overruns said) and never (fails at the deadline, a known failure until the fix flips it):
 G7 dig and placement by ack (`Digger`, `Breacher`, `Mason`, `Builder`; break-time Expects become `ready`; a refused
-dig fails the next tick); G5 Handover's facing step removed; G2 in-passing harvest/sow/torch counted on confirmation;
+dig fails the next tick); G5 Handover's facing step removed, built: the facing goes out with the walk's confirming tick and the first throw
+the tick after, and `ArchitectureTest.noStepIsConfirmedByNothing` keeps any `Expect` of `() -> true` out of the main
+sources (done when 3, for that pattern) - no late or never sim, a facing has no answer; G2 in-passing harvest/sow/torch counted on confirmation;
 G1 the route (the risky one); G3 `Pack` and the scout's swap; G6 stand-to and the Armourer; G4 the Hunter's pickup.
 
 ### Operator decisions (operator, 2026-12-01)

@@ -79,11 +79,9 @@ class HandoverTest {
         assertEquals(Optional.of(new Report.CrossLeveling("Alice", CrossLevel.Item.LOGS, 3)), handover.report());
         assertEquals(Optional.of(new Position(Handover.STAND_OFF, 64, 0)), handover.standAt());
 
-        tick(handover, CLOSE, toAlice(3)); // within a throw
-        assertEquals(Optional.of(RECEIVER), tick(handover, CLOSE, toAlice(3)), "turns to the receiver first");
+        assertEquals(Optional.of(RECEIVER), tick(handover, CLOSE, toAlice(3)), "within a throw: turns to the receiver first");
         assertEquals(List.of(), thrown);
         tick(handover, CLOSE, toAlice(3)); // the facing has gone out
-        tick(handover, CLOSE, toAlice(3));
         assertEquals(List.of(36, 36, 36), thrown);
 
         tick(handover, CLOSE, Optional.empty()); // the server's answer; the receiver no longer asks
@@ -97,10 +95,44 @@ class HandoverTest {
         assertEquals(13, inventory.countAt(36));
     }
 
+    /**
+     * The facing goes out on the tick the walk is confirmed - with that tick's position report, which the runner sends
+     * after the routine's tick - and the first throw on the next: a throw flies the way the server last heard the
+     * soldier face.
+     */
+    @Test
+    void theFacingGoesOutOnTheTickTheWalkIsConfirmedAndTheFirstThrowOnTheNext() {
+        Handover handover = new Handover("Bob", session, carrying(36, 16));
+        List<String> wire = new ArrayList<>(); // what each tick sends, in order
+        Position soldier = new Position(10, 64, 0);
+        for (int t = 0; t < 4; t++) {
+            List<String> sent = new ArrayList<>();
+            int throwsBefore = thrown.size();
+            Optional<Position> facing = tick(handover, soldier, toAlice(3));
+            thrown.subList(throwsBefore, thrown.size()).forEach(slot -> sent.add("throw"));
+            facing.ifPresent(at -> sent.add("face")); // the runner's lookAt, sent with this tick's position
+            wire.add(String.join(" ", sent));
+            soldier = CLOSE; // within a throw from the second tick: the walk is confirmed on it
+        }
+        assertEquals(List.of("", "face", "throw throw throw face", "face"), wire,
+                "a tick at a time: the walk starts, the facing as it is confirmed, then the throws");
+    }
+
+    /** No step confirmed by nothing: once the walk is confirmed, the very next tick throws. */
+    @Test
+    void noStepStandsBetweenTheWalkConfirmedAndTheFirstThrow() {
+        Handover handover = new Handover("Bob", session, carrying(36, 16));
+        tick(handover, new Position(10, 64, 0), toAlice(3)); // the walk starts
+        tick(handover, CLOSE, toAlice(3)); // the walk is confirmed
+        assertEquals(List.of(), thrown);
+        tick(handover, CLOSE, toAlice(3));
+        assertEquals(List.of(36, 36, 36), thrown, "the throw follows the walk's confirmation at once");
+    }
+
     @Test
     void aGiverThatPicksItsOwnLogsBackUpFailsLoudly() {
         Handover handover = new Handover("Bob", session, carrying(36, 16));
-        for (int i = 0; i < 7; i++) { // walk confirmed, face, facing out, throw, answer, back off
+        for (int i = 0; i < 5; i++) { // walk, walk confirmed and facing out, throw, answer, back off
             tick(handover, CLOSE, toAlice(3));
         }
         assertTrue(handover.active());
@@ -142,7 +174,7 @@ class HandoverTest {
     void logsSpreadOverSlotsAreThrownSlotBySlotEachOnTheServersCount() {
         Handover handover = new Handover("Bob", session, carrying(9, 2, 36, 16));
 
-        for (int i = 0; i < 5; i++) { // walk confirmed, face, facing out, throw
+        for (int i = 0; i < 3; i++) { // walk, walk confirmed and facing out, throw
             tick(handover, CLOSE, toAlice(3));
         }
         assertEquals(List.of(9, 9), thrown);
@@ -157,7 +189,7 @@ class HandoverTest {
         silent = true;
         Handover handover = new Handover("Bob", session, carrying(36, 16));
 
-        for (int i = 0; i < 6 + Handover.ANSWER_TICKS; i++) {
+        for (int i = 0; i < 4 + Handover.ANSWER_TICKS; i++) { // walk, walk confirmed, throw, then its answer's deadline
             tick(handover, CLOSE, toAlice(3));
         }
 

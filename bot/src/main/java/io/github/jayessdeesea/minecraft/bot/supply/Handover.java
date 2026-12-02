@@ -162,7 +162,8 @@ public final class Handover {
     /**
      * Each tick: starts {@code delivery} when there is one, and advances one under way.
      *
-     * @return where to face this tick - the receiver, while throwing
+     * @return where to face this tick - the receiver, while throwing or once within a throw of it: the facing goes out
+     *         with the walk's confirming tick's position report, before the first throw on the next
      */
     public synchronized Optional<Position> tick(Position soldier, Optional<Delivery> delivery) {
         if (cooldown > 0) {
@@ -180,7 +181,9 @@ public final class Handover {
         }
         delivery.filter(d -> d.receiver().equals(receiver)).ifPresent(d -> receiverAt = d.at());
         Script.Status status = script.tick();
-        Optional<Position> facing = phase == Phase.THROWING ? Optional.of(receiverAt) : Optional.empty();
+        // Facing the receiver from within a throw - the walk's confirming tick on - so the facing is out before a throw.
+        boolean faces = phase == Phase.THROWING || phase == Phase.WALKING && withinThrow();
+        Optional<Position> facing = faces ? Optional.of(receiverAt) : Optional.empty();
         switch (status) {
             case Script.Status.Running _ -> {
             }
@@ -216,11 +219,11 @@ public final class Handover {
         LOG.info("{} takes {} {} over to {}", name, remaining, what(), receiver);
         script = new Script(name, List.of(
                 new Step("walk up to " + receiver, () -> phase = Phase.WALKING,
-                        new Expect("within a throw of " + receiver, () -> horizontalDistance(soldierAt, receiverAt) <= THROW_DISTANCE),
+                        new Expect("within a throw of " + receiver, this::withinThrow),
                         WALK_TIMEOUT_TICKS),
-                // Facing goes out with this tick's position report, ahead of the first throw: a
-                // throw goes the way the server thinks the soldier faces.
-                new Step("face " + receiver, () -> phase = Phase.THROWING, new Expect("facing " + receiver, () -> true), 1),
+                // No step to face: the server never answers a facing. It goes out with the position report of the
+                // tick the walk is confirmed on (tick's facing), a tick ahead of the first throw, which flies the
+                // way the server last heard the soldier face.
                 Step.untilEach("throw the " + what(), () -> remaining == 0, this::throwSlot, ANSWER_TICKS),
                 // Done when the receiver stops asking - it has them - not when the giver gets clear:
                 // inside a hut there may be nowhere clear to go.
@@ -237,12 +240,17 @@ public final class Handover {
                         || offered.filter(d -> d.receiver().equals(receiver)).isPresent())), timings);
     }
 
+    private boolean withinThrow() {
+        return horizontalDistance(soldierAt, receiverAt) <= THROW_DISTANCE;
+    }
+
     private String what() {
         return item.name().toLowerCase(Locale.ROOT);
     }
 
     /** Throws the first slot of what's handed, as many as are still to give; confirmed by the server's count. */
     private Expect throwSlot() {
+        phase = Phase.THROWING;
         // A weapon given is a spare - the worst beyond the best - never the one in hand.
         int slot = item == CrossLevel.Item.WEAPON ? inventory.spareWeaponSlot()
                 : item == CrossLevel.Item.PICKAXE || item == CrossLevel.Item.SHOVEL ? inventory.spareToolSlot(thrown)
