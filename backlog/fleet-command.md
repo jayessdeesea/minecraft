@@ -2,7 +2,7 @@
 status: ready
 priority: P1
 depends-on: [authority-and-missions]
-doctrine: ATP 3-21.8 (infantry platoon and squad: duties of the platoon leader, platoon sergeant and squad leader; sustainment; troop leading procedures); ADP 5-0 / FM 5-0 (commander's critical information requirements, decision points); ADP 6-0 (mission command)
+doctrine: "ATP 3-21.8 (infantry platoon and squad: duties of the platoon leader, platoon sergeant and squad leader; sustainment; troop leading procedures); ADP 5-0 / FM 5-0 (commander's critical information requirements, decision points); ADP 6-0 (mission command)"
 ---
 
 # Fleet command: what's left of a platoon with a model only at the top

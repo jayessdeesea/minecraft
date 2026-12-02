@@ -2,7 +2,7 @@
 status: ready
 priority: P1
 depends-on: []
-doctrine: FM 2-0 (intelligence: confirm what's reported)
+doctrine: "FM 2-0 (intelligence: confirm what's reported)"
 ---
 
 # The world model holds blocks the server no longer has

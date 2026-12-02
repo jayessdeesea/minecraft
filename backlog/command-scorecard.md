@@ -1,7 +1,7 @@
 ---
 status: proposed
 priority: P2
-doctrine: TC 25-20 (after-action review: sustain and improve); AR 11-33 (lessons learned)
+doctrine: "TC 25-20 (after-action review: sustain and improve); AR 11-33 (lessons learned)"
 ---
 
 # The command scorecard: what the orders couldn't say, and a verdict

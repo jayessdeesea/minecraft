@@ -2,7 +2,7 @@
 status: ready
 priority: P1
 depends-on: [renewables]
-doctrine: ATP 3-21.18 (foot marches: the fighting load, the approach march load, and what's left with the trains); FM 4-0 (supply discipline; Class II, V)
+doctrine: "ATP 3-21.18 (foot marches: the fighting load, the approach march load, and what's left with the trains); FM 4-0 (supply discipline; Class II, V)"
 ---
 
 # Load plans: the depot's spares drawn, the bow, and old tiers cleared out

@@ -1,7 +1,7 @@
 ---
 status: proposed
 priority: P2
-doctrine: FM 6-0 (staff estimates: one staff section per function, the commander deciding from them)
+doctrine: "FM 6-0 (staff estimates: one staff section per function, the commander deciding from them)"
 ---
 
 # Model calls: triage first, then a prompt made for the case

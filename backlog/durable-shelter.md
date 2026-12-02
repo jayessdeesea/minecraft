@@ -2,7 +2,7 @@
 status: proposed
 priority: P2
 depends-on: [rest-plan]
-doctrine: ATP 3-37.34 (survivability: hasty to deliberate positions, overhead cover, observation); ATP 3-21.8 (patrol base)
+doctrine: "ATP 3-37.34 (survivability: hasty to deliberate positions, overhead cover, observation); ATP 3-21.8 (patrol base)"
 ---
 
 # A durable shelter: a gate, observation, beds

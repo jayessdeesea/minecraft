@@ -2,7 +2,7 @@
 status: ready
 priority: P1
 depends-on: []
-doctrine: FM 3-21.8 (movement: legs between checkpoints)
+doctrine: "FM 3-21.8 (movement: legs between checkpoints)"
 ---
 
 # Routes that still fail: legs planned over and over, ore with no walk to it, one mine to another

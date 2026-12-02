@@ -2,7 +2,7 @@
 status: proposed
 priority: P1
 depends-on: [fleet-command, authority-and-missions]
-doctrine: ADP 5-0 (planning; course-of-action screening: feasible, acceptable, suitable); FM 4-0 (logistics estimate, concept of support); ADP 3-0 (operational reach, basing)
+doctrine: "ADP 5-0 (planning; course-of-action screening: feasible, acceptable, suitable); FM 4-0 (logistics estimate, concept of support); ADP 3-0 (operational reach, basing)"
 ---
 
 # Mission estimates: what a mission costs, and whether it's in reach
