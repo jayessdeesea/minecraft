@@ -49,6 +49,19 @@ proven wrong, so a gap is fixed before work that leans on it.
    (docs/test-map.md). Wanted: tables of what the real server answers, measured live and checked in. A dig's ticks
    come first, per block and tool. Both simulators read those tables, and the bot's estimate is held to them in both
    directions: never early, never far late.
+   Decided (operator, 2026-12-01), measured both ways:
+   - **Passively, from the garrison's own work:** an `act` row gives the tick it was sent and the tick the server
+     confirmed it (backlog/confirmed-acts.md), so every dig, placement, window and walk the force makes is a sample.
+   - **On demand, a range run on the dev server:** a soldier breaks each block with each tool, walks, swims and climbs
+     each medium, and each hostile is staged against it, so a case the force hasn't met yet has a row.
+   The tables are regenerated with the protocol pin (backlog/timing-audit.md), and the simulator is one
+   (backlog/one-simulator.md).
+8. **Hostiles from what they do live.** `Battle`'s personas (a zombie's 0.2 a tick, a skeleton holding off at 13, a
+   creeper's 30-tick fuse) are estimates by its own account, and `SimServer`'s zombie disagrees with them. Each
+   hostile near a soldier is recorded live - its kind, position and motion a tick at a time, its attacks and what they
+   did, the time of day and the ground - as a telemetry table of tracks; from those, each kind's persona (its speed,
+   how it closes, holds off or strafes, its reach, damage and cooldown, when it gives up) is a checked-in table the
+   simulator moves it by, and the contact table (`ContactEvalTest`) and the combat matrices are judged against.
 
 ## Done when
 - The ledger runs live and in the simulation, and a `[Fidelity]` line names each act whose live rate is off the

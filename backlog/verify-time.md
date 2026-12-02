@@ -31,7 +31,17 @@ simulations run those phases again - and a mission test that flattens a chunk be
   floored (a prepared `SimServer` world), not by flattening for an hour of simulated time.
 - The verify is measurably shorter, and the number is in DEVELOPMENT.md where the verify's time is stated.
 
+- **A squad simulation runs at a stated speed.** On a virtual clock with no I/O a simulated minute should cost far
+  under a wall second; `aSupplyPointIsFlattenedPavedLitAndItsFirstRowsPutUp` ran at about 13x real time. Each
+  simulation's simulated minutes a wall second is printed, and the slowest is the next profile's subject.
+
 ## Notes
+- **Where a simulation's time goes (Flight Recorder, 2026-12-01):** CPU in repeated world searches, each re-run every
+  second for each soldier over ground that hasn't changed - not the H2 registers (2% of samples), logging or the
+  simulator. On `FarmMissionSimulationTest.aFloorIsLaidOutOverAPit`, after the equipment ladder's searches were made
+  once a material a call (243 s to 217 s alone): `Pathfinder.reachable`'s flood from `SoldierRunner.cutOff` and
+  `CampFarm.kept` 15% of samples, `Armourer.tick`'s search 13%, the ladder's remaining searches 10%. The lead: a
+  revision the world model counts up on each block change, and those searches kept until it moves.
 - Pulled forward (operator, 2026-11-24). On that day's verify: 1,961 tests, 8,234 s summed across the parallel forks;
   `FarmMissionSimulationTest`'s twelve were ten of the fifteen slowest, 225 to 535 s each - every one flattens or
   floors a chunk before its subject. The prepared ground is the first cut.

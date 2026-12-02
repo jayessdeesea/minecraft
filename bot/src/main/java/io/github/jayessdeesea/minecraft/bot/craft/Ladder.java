@@ -6,6 +6,7 @@ import io.github.jayessdeesea.minecraft.bot.world.ItemClassRegistry.ItemClass;
 import io.github.jayessdeesea.minecraft.command.CrossLevel;
 import io.github.jayessdeesea.minecraft.bot.world.Workstation;
 
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -200,6 +201,10 @@ public final class Ladder {
                                         Predicate<ItemClass> canGather, int highest,
                                         Optional<Optional<io.github.jayessdeesea.minecraft.command.Site.Level>> level, Predicate<Recipe> passedOver) {
         Stock stock = Stock.of(inventory).less(setAside);
+        // Asked once a material a call: the rungs' options ask after the same few, and a caller's answer is a search of
+        // the ground round the soldier - one reading of it serves every rung.
+        Map<ItemClass, Boolean> gatherable = new EnumMap<>(ItemClass.class);
+        Predicate<ItemClass> canGatherOnce = material -> gatherable.computeIfAbsent(material, canGather::test);
         for (Rung rung : LADDER.subList(0, Math.max(0, Math.min(LADDER.size(), highest + 1)))) {
             if (rung.held().test(inventory)) {
                 continue;
@@ -210,7 +215,7 @@ public final class Ladder {
                 }
                 // One more than carried: a spare is a second of what's held.
                 CraftPlan plan = CraftPlan.of(Map.of(option, stock.count(option) + 1), stock, inReach);
-                if (rung.carriedOnly() ? plan.short_().isEmpty() : plan.short_().keySet().stream().allMatch(canGather)) {
+                if (rung.carriedOnly() ? plan.short_().isEmpty() : plan.short_().keySet().stream().allMatch(canGatherOnce)) {
                     return Optional.of(option);
                 }
             }

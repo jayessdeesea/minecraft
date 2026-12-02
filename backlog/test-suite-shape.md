@@ -30,7 +30,18 @@ the squad sims' lines. A test that is mostly setup is one a smaller model can't 
      moves there.
    - `FarmMissionSimulationTest`'s five "its N steps, each DONE" blocks become one helper.
    - The four `hungrySquadFarms` cases become one parameterised test.
-5. **The other areas read the same way.** Only farming was read in depth. Each other area of docs/test-map.md is read
+5. **Found across the suite (2026-12-01)**, each a fold:
+   - A contact is judged four ways - `ContactEvalTest`'s pinned rows, the `Battle` matrices' outcomes,
+     `DeterministicSoldierCombatTest`'s behaviour, `RecordedContactTest` on recorded ground - with no rule that one
+     is the truth and the rest are checked against it. The contact table is (docs/conventions.md, "A contact met
+     live is a row first"); the matrices' outcomes become its rows' evidence.
+   - The five combat matrices are one parameterised runner over their dimensions.
+   - The squad leader's scenarios at three levels: `command`'s `DrillSquadLeaderTest`, `app`'s of the same name
+     (`SquadLeaderScenarios`), and `SquadLeaderScenarioIT`.
+   - The movement eval twice: `MovementEfficiencyTest` (bot, synthetic ground) and `RecordedGroundEfficiencyTest`
+     (app, recorded ground), the same method on two world sources - one eval, two sources of ground.
+   - `app`'s ad hoc known flags (`MIA_FIELD604_KNOWN`, `BAKER_PULLED_OFF_KNOWN`) beside `KnownFailure`.
+6. **The other areas read the same way.** Only farming was read in depth. Each other area of docs/test-map.md is read
    for the same faults, and its fixes added here.
 
 ## Done when
