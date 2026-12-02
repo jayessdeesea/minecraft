@@ -69,6 +69,10 @@ final class BlockClassRegistry {
      * in water a swimmer passes through: swum through at the surface. Filled while loading.
      */
     private static final BitSet WATER = new BitSet();
+    /** The hazards that hold no water: what burns or traps. Every other hazard is water, or a block waterlogged. */
+    private static final Set<String> DRY_HAZARD_NAMES = Set.of("lava", "fire", "soul_fire", "powder_snow");
+    /** Hazard states named in {@link #DRY_HAZARD_NAMES}. Filled while loading. */
+    private static final BitSet DRY_HAZARDS = new BitSet();
     /** Ore of any kind: coal, iron, copper, gold, redstone, lapis, emerald, diamond, either stone. Filled while loading. */
     private static final BitSet ORES = new BitSet();
     /** Gravel, which drops flint one time in ten. Filled while loading. */
@@ -126,6 +130,11 @@ final class BlockClassRegistry {
 
     static boolean isWater(int stateId) {
         return stateId >= 0 && WATER.get(stateId);
+    }
+
+    /** Whether {@code stateId} is a hazard that holds no water: lava, fire, soul fire, powder snow. */
+    static boolean isDryHazard(int stateId) {
+        return stateId >= 0 && DRY_HAZARDS.get(stateId);
     }
 
     /** The tree {@code stateId}'s leaves belong to - empty if it isn't leaves. */
@@ -267,6 +276,9 @@ final class BlockClassRegistry {
                     }
                     if (fields.length > 2 && SWUM.contains(fields[2])) {
                         WATER.set(stateId);
+                    }
+                    if (fields.length > 2 && fields[1].equals("H") && DRY_HAZARD_NAMES.contains(fields[2])) {
+                        DRY_HAZARDS.set(stateId);
                     }
                     if (fields.length > 3 && fields[2].equals("water") && fields[3].equals("level=0")) {
                         WATER_SOURCES.set(stateId);

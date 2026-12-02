@@ -27,12 +27,12 @@ class BodyTest {
             "a three-block drop to stone,                aaas, '',   false",
             "a four-block drop is a drop,                aaaa, '',   true",
             "water three down breaks the fall,           aaw,  '',   false",
-            "lava two down before the stone (Pete),      aaLs, '',   false",
-            "lava under its feet,                        Ls,   '',   false",
+            "lava two down before the stone (Pete),      aaLs, '',   true",
+            "lava under its feet,                        Ls,   '',   true",
             "stone above lava is ground,                 sL,   '',   false",
             "stone beside lava in a row holds the body,  aaL,  aas,  false",
-            "lava beside water in a row is a drop,       aaw,  aaL,  false",
-            "lava off the centre before its stone,       aaas, aL,   false",
+            "lava beside water in a row is a drop,       aaw,  aaL,  true",
+            "lava off the centre before its stone,       aaas, aL,   true",
             "a waterlogged block is water,               gs,   '',   false",
     })
     void overDrop(String row, String under, String east, boolean drop) {
@@ -62,6 +62,11 @@ class BodyTest {
             @Override
             public boolean isWater(int x, int y, int z) {
                 return at(x, y, z) == 'w';
+            }
+
+            @Override
+            public boolean isDryHazard(int x, int y, int z) {
+                return at(x, y, z) == 'L';
             }
 
             @Override

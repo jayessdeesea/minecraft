@@ -239,6 +239,11 @@ public final class WorldModel implements WorldView {
     }
 
     @Override
+    public boolean isDryHazard(int x, int y, int z) {
+        return chunks.isDryHazard(x, y, z);
+    }
+
+    @Override
     public List<Position> bodiesNear(Position center, double radius) {
         return entities.nearbyBodies(center, radius);
     }

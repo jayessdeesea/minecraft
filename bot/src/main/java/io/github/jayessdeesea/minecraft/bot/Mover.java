@@ -754,7 +754,7 @@ abstract class Mover {
         gait.step(world, targetX, targetZ, (shieldRaised() ? pace * SHIELD_SLOWDOWN : pace));
     }
 
-    /** As {@link #stepToward(WorldView, double, double, double)}, not taken if it would leave the soldier over a deeper drop than {@link ContactThresholds#FIGHT_DROP}. */
+    /** As {@link #stepToward(WorldView, double, double, double)}, not taken if it would leave the soldier {@link Body#overDrop over a drop}. */
     void stepGuarded(WorldView world, double targetX, double targetZ) {
         stepGuarded(world, targetX, targetZ, STEP);
     }

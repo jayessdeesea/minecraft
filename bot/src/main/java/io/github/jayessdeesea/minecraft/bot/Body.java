@@ -135,15 +135,39 @@ final class Body {
         return false;
     }
 
-    /** Whether nothing - no ground, no water - lies under {@code at} within {@link ContactThresholds#FIGHT_DROP} blocks of its feet. */
+    /**
+     * Whether {@code at} is over a drop: nothing - no ground, no water - under it within {@link ContactThresholds#FIGHT_DROP}
+     * blocks of its feet, or a {@link WorldView#isDryHazard dry hazard} (lava, fire) under its footprint before the ground.
+     * A soldier does not drop into a hazard, however short the fall (the operator, 2026-12-01). Ground in a row holds the
+     * body over a hazard beside it in the same row; a hazard beside water in a row is fallen into.
+     */
     static boolean overDrop(WorldView world, Position at) {
         int feet = (int) Math.floor(at.y() + EPSILON);
         for (int y = feet - 1; y >= feet - 1 - FIGHT_DROP; y--) {
-            if (anySolid(world, at.x(), at.z(), y, y) || world.isWater((int) Math.floor(at.x()), y, (int) Math.floor(at.z()))) {
+            if (anySolid(world, at.x(), at.z(), y, y)) {
+                return false;
+            }
+            if (anyDryHazard(world, at.x(), at.z(), y)) {
+                return true;
+            }
+            if (world.isWater((int) Math.floor(at.x()), y, (int) Math.floor(at.z()))) {
                 return false;
             }
         }
         return true;
+    }
+
+    /** Whether any block in row {@code y} under the body's footprint at (x, z) is a hazard that holds no water. */
+    private static boolean anyDryHazard(WorldView world, double x, double z, int y) {
+        io.github.jayessdeesea.minecraft.bot.nav.Footprint under = io.github.jayessdeesea.minecraft.bot.nav.Footprint.of(x, z);
+        for (int bx = under.minX(); bx <= under.maxX(); bx++) {
+            for (int bz = under.minZ(); bz <= under.maxZ(); bz++) {
+                if (world.isDryHazard(bx, y, bz)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     static boolean anyHazard(WorldView world, double x, double z, int minY, int maxY) {

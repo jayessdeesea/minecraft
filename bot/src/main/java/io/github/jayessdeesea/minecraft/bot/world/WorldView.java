@@ -186,6 +186,15 @@ public interface WorldView {
         return false;
     }
 
+    /**
+     * Whether the block is a {@link #isHazard hazard} that holds no water - lava, fire, powder snow: one a soldier never
+     * drops into. A waterlogged block or a bubble column is a hazard to walk through, but water to fall into. The default
+     * is for a world with no waterlogged blocks; the world model's answer is the block registry's.
+     */
+    default boolean isDryHazard(int x, int y, int z) {
+        return isHazard(x, y, z) && !isWater(x, y, z);
+    }
+
     /** Whether a hoe tills the block into farmland: dirt, grass, a dirt path. */
     default boolean isTillable(int x, int y, int z) {
         return false;

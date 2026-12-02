@@ -50,6 +50,20 @@ class BlockClassRegistryTest {
         assertTrue(BlockClassRegistry.isCobblestone(33776), "cobbled deepslate");
     }
 
+    /** A hazard that holds no water is one never dropped into; water, and a block waterlogged, breaks a fall. */
+    @Test
+    void aDryHazardHoldsNoWater() {
+        assertTrue(BlockClassRegistry.isDryHazard(105), "lava");
+        assertTrue(BlockClassRegistry.isDryHazard(4931), "fire");
+        assertTrue(BlockClassRegistry.isDryHazard(5443), "soul fire");
+        assertTrue(BlockClassRegistry.isDryHazard(30519), "powder snow");
+        assertFalse(BlockClassRegistry.isDryHazard(89), "water");
+        assertFalse(BlockClassRegistry.isDryHazard(8635), "an oak fence, waterlogged");
+        assertFalse(BlockClassRegistry.isDryHazard(169), "mangrove roots, waterlogged");
+        assertFalse(BlockClassRegistry.isDryHazard(18651), "a bubble column");
+        assertFalse(BlockClassRegistry.isDryHazard(1), "stone");
+    }
+
     @Test
     void aFenceGateIsAGate() {
         assertTrue(BlockClassRegistry.isGate(10387) && BlockClassRegistry.isGate(10385), "oak, shut and open");

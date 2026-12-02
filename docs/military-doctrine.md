@@ -797,7 +797,9 @@ doubles its damage (`WorldView.isStalagmite`; live, two soldiers dropped 13 and 
   engagement doctrine: both can reach, blocking the path; live, a miner stood a minute 2.9 blocks
   from one in a one-wide tunnel). No step in a fight -
   closing, backing off, getting clear, taking cover - is taken over a drop deeper than 3 blocks,
-  the most the server charges nothing for, unless water lies under it: a route plans its drops,
+  the most the server charges nothing for, unless water lies under it, nor over lava, fire or
+  powder snow before the ground, however short the fall (the operator, 2026-12-01: a soldier does
+  not drop into a hazard; a waterlogged block is water): a route plans its drops,
   a fight doesn't, and soldiers fighting on the roofs of the camp's huts backed off their edges.
   Losing health with no hostile within 8 blocks
   means being shot at, so for 5 seconds it looks out to 16 blocks, beyond a skeleton's 15-block

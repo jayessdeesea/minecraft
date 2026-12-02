@@ -337,6 +337,11 @@ public final class ChunkCache {
         return classAt(x, y, z) == BlockClassRegistry.BlockClass.HAZARD;
     }
 
+    /** Whether the block is a hazard that holds no water - lava, fire, powder snow; unknown blocks aren't. */
+    public boolean isDryHazard(int x, int y, int z) {
+        return BlockClassRegistry.isDryHazard(rawStateIdAt(x, y, z));
+    }
+
     private BlockClassRegistry.BlockClass classAt(int x, int y, int z) {
         int stateId = rawStateIdAt(x, y, z);
         // Unknown (unloaded chunk, or outside the decoded vertical range) is treated as solid, not

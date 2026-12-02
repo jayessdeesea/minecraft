@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static io.github.jayessdeesea.minecraft.bot.DeterministicSoldierTest.*;
 
 /** A fight at the edge of a drop: no step in it is taken over a drop, nor into a hazard under a short one. */
@@ -51,10 +52,12 @@ class FightAtADropTest {
             }
         };
 
+        boolean struck = false;
         for (int tick = 0; tick < 20; tick++) {
-            alice.tick(overLava);
+            struck |= alice.tick(overLava).isPresent();
         }
 
-        assertEquals(GROUND - 3, alice.status().position().y(), 1e-9, "today, off the ledge into the lava: " + alice.status().position());
+        assertEquals(64, alice.status().position().y(), 1e-9, "still on the ledge: " + alice.status().position());
+        assertTrue(struck, "it strikes the creeper it can't back away from");
     }
 }
