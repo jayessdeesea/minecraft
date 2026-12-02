@@ -124,7 +124,7 @@ section gives). Each request is
 logged when raised (`[Request] Bob of Alpha -> squad leader: CANTCO: ...`). It's answered when the
 echelon it went to changes the order it was about, judged once the CANTCO has cleared (an order
 that changes while it stands answers nothing, and a contact report in between, under the fight's
-order, doesn't clear it): the soldier's to another kind, or to a place
+order, doesn't clear it, `Progress.passing`): the soldier's to another kind, or to a place
 more than 4 blocks off (a formation's places shift a block or two every cycle, which answers
 nothing); the squad's objective, for a task; and only a `FARM` objective for a request for food -
 another order is logged as not answering it, and the request stays open. In the platoon leader's prompt
@@ -144,15 +144,20 @@ measures it (cells to dig or fill, wall blocks, torches). The report is
 trusted and verified: a soldier reporting work while what's left hasn't fallen in 2 minutes is
 a `stalled` row of its tasking's life (`force.order_event`) and the tasking marked STALLED, until progress shows
 again, a `resumed` row.
-A CANTCO is held open on the tasking it was raised on: the same report still standing after the soldier is
-given other work isn't the new tasking's, which is judged by the world as a working one is - STALLED if what's left
-doesn't fall, and a task that measures nothing is never stalled. The register tells it by the report's reason, so the
-same reason raised afresh on the new task, with no other report shown to the register between, reads as still
-standing. A tasking ends done when what's left reaches 0 - or when its
+A report is filed only on the tasking it was first sent under: the report each soldier sends carries the id of the
+tasking its tick held as it first sent it (`command.Reported.Kept`, `DeterministicSoldier.shown`); a contact in between
+neither takes nor breaks it; one made under none is filed on none while it stands. A CANTCO sent under another
+tasking - the work before, still standing - or under none isn't the tasking's it is paired with, which is judged by
+the world as a working one is - STALLED if what's left doesn't fall, and a task that measures nothing is never
+stalled. A new tasking's own first CANTCO is so filed at least a cycle later, once its soldier has heard of it. A
+contact report neither ends a standing CANTCO nor files it again, its 2 minutes running on (`Progress.passing`, as for
+a request); nor does the same CANTCO however stamped, as a reconnected soldier's is. A tasking ends done when what's
+left reaches 0 - or when its
 soldier moves off a task that now measures 0, as when the last log falls - or is counted as taken
 off unfinished. Ended taskings are counted in the dawn review and forgotten; what's still open is
 listed. A STALLED finding is acted on, and so is a soldier's own CANTCO the world bears out - on a task the squad
-measures, what's left not fallen and the CANTCO standing the same 2 minutes (`TaskRegister.relieve`): the squad takes
+measures, what's left not fallen and the CANTCO standing 2 minutes from its first raise on the tasking, whatever its
+reason since (`TaskRegister.relieve`): the squad takes
 the soldier off that task (digging, filling, walling in dirt or stone, or lighting) for its next work, and puts it back
 after 5 minutes - twice as long each time it fails there again, up to 40 - so a soldier at a tree too tall to fell
 walls instead of standing at it. A CANTCO while the work still falls - a retry that works, squadmates on a shared

@@ -15,14 +15,14 @@ import java.util.function.Supplier;
  * It trusts the report and verifies it: a member that reports working while what's left hasn't
  * fallen in {@link #VERIFY_MILLIS} is a finding, the tasking STALLED - live, a soldier reported
  * stockpiling all night at a chest that wasn't there. A CANTCO is held open against its tasking
- * until the tasking changes, and belongs to the work it was raised on: the same report still standing after the member
- * is given other work isn't the new tasking's - a member's report can still be the one made under the task before, and
+ * until the tasking changes, and is filed only on the tasking it was first sent under ({@link Assignment#under},
+ * {@link Reported.Kept#next}): a member's report can still be the one sent under the task before, or under none, and
  * filed on the next it makes a CANTCO of work never tried. Such a report is no evidence either way, so the tasking is
- * judged by the world as a working one is, and one that measures nothing is never stalled. Told by the report's value,
- * its reason: the same reason raised afresh on the new task, with no other report shown between (a member with no
- * tasking is shown none), reads as still standing, a limit a CANTCO typed by its work would lift
- * (backlog/one-home.md A2). A tasking done is counted for the dawn review and then forgotten; the sites a task leaves
- * are the operations map's to keep (backlog/operations-map.md).
+ * judged by the world as a working one is, and one that measures nothing is never stalled; a new tasking's own first
+ * CANTCO is filed at least a cycle later, and one sent under none is filed on none while it stands. A contact passes a standing CANTCO ({@link Progress#passing}), and so does the same
+ * CANTCO however stamped - a reconnect's fresh soldier stamps none: neither ends it nor files it again. A tasking done
+ * is counted for the dawn review and then forgotten; the sites a task leaves are the operations map's to keep
+ * (backlog/operations-map.md).
  *
  * <p>Pure: the caller passes the time, and the ids of the taskings it gives. Not thread-safe; the squad loop keeps one
  * per squad.
@@ -40,8 +40,11 @@ public final class TaskRegister {
 
     public enum State { UNDER_WAY, STALLED, CANTCO, DONE }
 
-    /** What a member is on this cycle: its task, its report, and what's left of the task, where that's measured. */
-    public record Assignment(String task, Report report, OptionalInt left) {
+    /**
+     * What a member is on this cycle: its task, its report, the id of the tasking the report was made under (none before
+     * the member held one), and what's left of the task, where that's measured.
+     */
+    public record Assignment(String task, Report report, Optional<String> under, OptionalInt left) {
     }
 
     /** One tasking: its id, who, what, since when, and how it stands. */
@@ -82,13 +85,9 @@ public final class TaskRegister {
         }
     }
 
-    /** The CANTCO a member's tasking carried, the task it was raised on, and since when. */
-    private record Held(Report.Cantco report, String task, long since) {
-    }
-
     private final Map<String, Tasking> open = new LinkedHashMap<>();
-    /** By member: its CANTCO and the task it was raised on, held till the member reports anything else. */
-    private final Map<String, Held> held = new LinkedHashMap<>();
+    /** By tasking id: since when a tasking in CANTCO has been in it - its own clock, for {@link #relieve}. */
+    private final Map<String, Long> cantcoSince = new LinkedHashMap<>();
     /** Taskings ended unfinished within {@link #CHURN_MILLIS} since last taken. */
     private int churned;
     /** By task: its measure as last given, and how many times it has gone into 0 - the rounds of its work ended. */
@@ -123,6 +122,7 @@ public final class TaskRegister {
             Assignment now_ = assignments.get(entry.getKey());
             if (now_ == null || !now_.task().equals(entry.getValue().task())) {
                 Tasking ending = open.remove(entry.getKey());
+                cantcoSince.remove(ending.id());
                 Tasking left_ = ending.state() != State.DONE && left.getOrDefault(ending.task(), -1) == 0
                         ? done(ending, now, changes) : ending;
                 end(left_, left_.state() == State.DONE ? 0 : 1);
@@ -145,16 +145,13 @@ public final class TaskRegister {
                 t = new Tasking(ids.get(), who, a.task(), now, State.UNDER_WAY, a.report(), a.left(), now);
                 changes.add(new Change.Given(t));
             }
-            Held h = held.get(who);
-            if (h != null && !h.report().equals(a.report())) {
-                held.remove(who);
-                h = null;
-            }
-            boolean ownReport = h == null || h.task().equals(a.task());
+            // A CANTCO made under another tasking, or under none, isn't this one's: a tasking given this cycle has none of its own yet.
+            boolean ownReport = !(a.report() instanceof Report.Cantco) || a.under().equals(Optional.of(t.id()));
             Tasking next = next(t, a, ownReport, now, changes);
-            // Held whenever its tasking carries it, done too: a CANTCO raised as its task is done is that task's.
-            if (h == null && a.report() instanceof Report.Cantco c) {
-                held.put(who, new Held(c, a.task(), now));
+            if (next.state() == State.CANTCO) {
+                cantcoSince.putIfAbsent(next.id(), now);
+            } else {
+                cantcoSince.remove(next.id());
             }
             open.put(who, next);
         });
@@ -181,7 +178,7 @@ public final class TaskRegister {
         return done;
     }
 
-    /** {@code t} after this cycle's {@code a}; {@code ownReport} false when its CANTCO was raised on another task. */
+    /** {@code t} after this cycle's {@code a}; {@code ownReport} false when its CANTCO was made under another tasking or none. */
     private static Tasking next(Tasking t, Assignment a, boolean ownReport, long now, List<Change> changes) {
         if (t.state() == State.DONE) {
             return t;
@@ -191,6 +188,11 @@ public final class TaskRegister {
         if (a.left().isPresent() && (best.isEmpty() || a.left().getAsInt() < best.getAsInt())) {
             best = a.left();
             bestAt = now;
+        }
+        // A contact passes a standing CANTCO, and so does the same CANTCO however stamped - a reconnect's fresh soldier
+        // stamps none: its report and its clock kept. What's left reaching 0 still ends the work.
+        if (t.state() == State.CANTCO && (Progress.passing(a.report()) || a.report().equals(t.report())) && a.left().orElse(-1) != 0) {
+            return new Tasking(t.id(), t.who(), t.task(), t.given(), State.CANTCO, t.report(), best, bestAt);
         }
         State state;
         if (a.left().isPresent() && a.left().getAsInt() == 0) {
@@ -236,9 +238,11 @@ public final class TaskRegister {
     /**
      * Each tasking to act on at {@code now}: STALLED, the world showing no progress; in its own CANTCO on the same
      * clock (operator, 2026-11-29) - a task the echelon measures whose left hasn't fallen, nor the CANTCO stood less,
-     * than {@link #VERIFY_MILLIS}, on the CANTCO's reason - so a retry that works, squadmates working a shared list or the
+     * than {@link #VERIFY_MILLIS}, its clock from its first raise on the tasking whatever its reason since, relieved on its
+     * reason now - so a retry that works, squadmates working a shared list or the
      * CANTCO's first cycle keep the member on it, and a task that measures nothing is never relieved; DONE. A tasking
-     * carrying another task's CANTCO is under way, judged by the world, so listed only once that shows it stalled.
+     * carrying a CANTCO made under another tasking is under way, judged by the world, so listed only once that shows it
+     * stalled.
      */
     public List<Relief> relieve(long now) {
         List<Relief> reliefs = new ArrayList<>();
@@ -246,7 +250,7 @@ public final class TaskRegister {
             switch (t.state()) {
                 case STALLED -> reliefs.add(new Relief(t, "stalled: the world shows no progress"));
                 case CANTCO -> {
-                    if (t.best().isPresent() && now - t.bestAt() >= VERIFY_MILLIS && now - held.get(t.who()).since() >= VERIFY_MILLIS
+                    if (t.best().isPresent() && now - t.bestAt() >= VERIFY_MILLIS && now - cantcoSince.get(t.id()) >= VERIFY_MILLIS
                             && t.report() instanceof Report.Cantco(String reason)) {
                         reliefs.add(new Relief(t, reason));
                     }

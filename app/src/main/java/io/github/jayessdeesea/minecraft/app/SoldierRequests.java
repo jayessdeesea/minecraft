@@ -3,6 +3,7 @@ package io.github.jayessdeesea.minecraft.app;
 import static io.github.jayessdeesea.minecraft.app.DayWorkRules.answers;
 
 import io.github.jayessdeesea.minecraft.command.Order;
+import io.github.jayessdeesea.minecraft.command.Progress;
 import io.github.jayessdeesea.minecraft.command.Report;
 import io.github.jayessdeesea.minecraft.command.SoldierStatus;
 import org.apache.logging.log4j.LogManager;
@@ -33,7 +34,7 @@ final class SoldierRequests {
                 cantcoOrders.putIfAbsent(soldier.name(), soldier.order());
                 requests.raise(key, RequestLedger.Echelon.SQUAD_LEADER, soldier.name() + " of " + sitrep.squad(), "CANTCO: " + reason, now)
                         .ifPresent(LOG::info);
-            } else if (soldier.report() instanceof Report.InContact) {
+            } else if (Progress.passing(soldier.report())) {
                 // A fight in between neither clears nor answers a standing CANTCO: what the soldier couldn't do is
                 // still undone, and the fight's order is no answer to it. The order held stays the one at the raise.
                 continue;

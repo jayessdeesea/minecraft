@@ -35,6 +35,14 @@ public record Progress(State state, String detail) {
     }
 
     /**
+     * Whether {@code report} neither ends nor answers a standing CANTCO: a fight in between leaves what the soldier
+     * couldn't do still undone, and its order is no answer to it (docs/military-doctrine.md § 4).
+     */
+    public static boolean passing(Report report) {
+        return report instanceof Report.InContact;
+    }
+
+    /**
      * The task's progress: {@code done} when the world shows it's done, saying how; otherwise stalled
      * when no soldier has worked at it for {@link #STALLED_AFTER_MILLIS}, with their reasons counted;
      * otherwise under way, with {@code left}, what's left where that's measured.

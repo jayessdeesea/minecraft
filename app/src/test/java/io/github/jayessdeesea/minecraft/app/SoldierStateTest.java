@@ -495,11 +495,17 @@ class SoldierStateTest {
     /** The stairs' stop is said only while the mine is its task (backlog/cantco-register.md, 2c): before any tasking too. */
     @Test
     void aRoutinesReportIsItsToSayOnlyUnderItsOwnTaskOrNoneYet() {
-        assertTrue(state.reportsFor("cut the mine"), "no tasking yet: the first cycle");
+        assertTrue(SoldierState.reportsFor(Optional.empty(), "cut the mine"), "no tasking yet: the first cycle");
+        assertTrue(SoldierState.reportsFor(Optional.of(MINE), "cut the mine"));
+        assertFalse(SoldierState.reportsFor(Optional.of(new TaskRegister.Tasking("S-8", "Alice", "dig the camp's ground", 0, TaskRegister.State.UNDER_WAY,
+                new Report.Working("dig the camp's ground", 1), OptionalInt.empty(), 0)), "cut the mine"), "a dig the police call handed it");
+    }
+
+    /** The tick's reading returns the tasking it read: the one its report is made under, first reading or not. */
+    @Test
+    void aReadingReturnsTheTaskingItWasMadeUnder() {
+        assertEquals(Optional.empty(), state.observe(journal, 0, MOVING, FREE, NONE));
         state.tasked = Optional.of(MINE);
-        assertTrue(state.reportsFor("cut the mine"));
-        state.tasked = Optional.of(new TaskRegister.Tasking("S-8", "Alice", "dig the camp's ground", 0, TaskRegister.State.UNDER_WAY,
-                new Report.Working("dig the camp's ground", 1), OptionalInt.empty(), 0));
-        assertFalse(state.reportsFor("cut the mine"), "a dig the police call handed it");
+        assertEquals(Optional.of(MINE), state.observe(journal, 1_000, MINING, MINER, NONE));
     }
 }

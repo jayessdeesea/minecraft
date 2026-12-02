@@ -47,3 +47,6 @@ Seen in field758 (2026-12-01), not this item's:
 - A soldier whose last report before death or a disconnect is a contact or a CANTCO keeps its CANTCO request open while
   absent: an alarm, an open line each dawn, and on its return an answer credited to the squad leader or a settle
   (`SoldierRequests` keeps `cantcoOrders` for soldiers missing from the SITREP).
+- The Mover's no-route CANTCO with a tick-level `Moving` between two sends of the same text is re-stamped with the
+  tasking held at the second (`Reported.Kept.next` moves at tick rate, the register samples a cycle): carried into a new
+  tasking, it is filed there. With decision 27's varying text, A2's typed CANTCO is the home.

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -23,11 +24,11 @@ class TaskRegisterTest {
     private final Supplier<String> ids = () -> "S-" + ++minted;
 
     private static TaskRegister.Assignment wall(int left) {
-        return new TaskRegister.Assignment("wall the camp", new Report.Fortifying(), OptionalInt.of(left));
+        return new TaskRegister.Assignment("wall the camp", new Report.Fortifying(), Optional.empty(), OptionalInt.of(left));
     }
 
     private static TaskRegister.Assignment light(int left) {
-        return new TaskRegister.Assignment("light the ground", new Report.Securing(), OptionalInt.of(left));
+        return new TaskRegister.Assignment("light the ground", new Report.Securing(), Optional.empty(), OptionalInt.of(left));
     }
 
     private List<String> update(long now, String who, TaskRegister.Assignment a) {
@@ -35,7 +36,25 @@ class TaskRegisterTest {
     }
 
     private List<String> update(long now, String who, TaskRegister.Assignment a, Map<String, Integer> left) {
-        return said(register.update(now, Map.of(who, a), left, ids));
+        return said(register.update(now, Map.of(who, stamped(who, a)), left, ids));
+    }
+
+    /** By member: the report its soldier last sent that wasn't passing, and the tasking it was first sent under. */
+    private final Map<String, Reported.Kept> kept = new LinkedHashMap<>();
+
+    /**
+     * {@code a} stamped as the shell stamps it: its report sent under the tasking {@code who} held going into the cycle,
+     * the stamp kept while the report stands ({@link Reported.Kept#next}).
+     */
+    private TaskRegister.Assignment stamped(String who, TaskRegister.Assignment a) {
+        Reported.Kept now = kept.getOrDefault(who, Reported.Kept.NONE_SENT).next(a.report(), register.of(who).map(TaskRegister.Tasking::id));
+        kept.put(who, now);
+        return new TaskRegister.Assignment(a.task(), a.report(), now.under(), a.left());
+    }
+
+    /** {@code a} as it is, its stamp pinned by the row: a soldier the shell can't stamp so - a reconnect's fresh one. */
+    private List<String> pinned(long now, String who, TaskRegister.Assignment a) {
+        return said(register.update(now, Map.of(who, a), Map.of(), ids));
     }
 
     /** Each change as a row reads it: its kind, its tasking's id, and what it carries. */
@@ -77,7 +96,7 @@ class TaskRegisterTest {
     @Test
     void leavingATaskThatNowMeasuresZeroIsDoneWithIt() {
         update(0, "Dana", wall(50));
-        TaskRegister.Assignment farm = new TaskRegister.Assignment("keep the farm", new Report.Farming(), OptionalInt.empty());
+        TaskRegister.Assignment farm = new TaskRegister.Assignment("keep the farm", new Report.Farming(), Optional.empty(), OptionalInt.empty());
 
         assertEquals(List.of("Done S-1", "Given S-2 keep the farm"), update(10_000, "Dana", farm, Map.of("wall the camp", 0)));
     }
@@ -94,7 +113,7 @@ class TaskRegisterTest {
 
     @Test
     void aTaskingTakenOffBeforeItCouldGetAnywhereIsChurn() {
-        TaskRegister.Assignment farm = new TaskRegister.Assignment("keep the farm", new Report.Farming(), OptionalInt.empty());
+        TaskRegister.Assignment farm = new TaskRegister.Assignment("keep the farm", new Report.Farming(), Optional.empty(), OptionalInt.empty());
         update(0, "Dana", wall(50));
         update(5_000, "Dana", farm);             // off the wall after 5 s: churn
         update(10_000, "Dana", wall(50));        // off the farm after 5 s: churn
@@ -105,7 +124,7 @@ class TaskRegisterTest {
 
     @Test
     void aCantcoIsHeldOpenOnItsTaskingAndSaidOnce() {
-        TaskRegister.Assignment cantco = new TaskRegister.Assignment("wall the camp", new Report.Cantco("no route"), OptionalInt.of(50));
+        TaskRegister.Assignment cantco = new TaskRegister.Assignment("wall the camp", new Report.Cantco("no route"), Optional.empty(), OptionalInt.of(50));
         update(0, "Bob", wall(50));
 
         assertEquals(List.of("Cantco S-1 no route"), update(1_000, "Bob", cantco));
@@ -128,7 +147,7 @@ class TaskRegisterTest {
         update(TaskRegister.VERIFY_MILLIS, "Dana", wall(50));
 
         assertEquals(List.of(), update(TaskRegister.VERIFY_MILLIS + 1_000, "Dana",
-                new TaskRegister.Assignment("wall the camp", new Report.Idle(), OptionalInt.of(50))));
+                new TaskRegister.Assignment("wall the camp", new Report.Idle(), Optional.empty(), OptionalInt.of(50))));
         assertEquals(TaskRegister.State.STALLED, register.of("Dana").orElseThrow().state());
     }
 
@@ -138,7 +157,7 @@ class TaskRegisterTest {
         update(TaskRegister.VERIFY_MILLIS, "Dana", wall(50));
         assertEquals(List.of("TakenOff S-1 STALLED", "Given S-2 light the ground"), update(TaskRegister.VERIFY_MILLIS + 1_000, "Dana", light(9)));
 
-        update(200_000, "Dana", new TaskRegister.Assignment("light the ground", new Report.Cantco("no torches"), OptionalInt.of(9)));
+        update(200_000, "Dana", new TaskRegister.Assignment("light the ground", new Report.Cantco("no torches"), Optional.empty(), OptionalInt.of(9)));
         assertEquals(List.of("TakenOff S-2 CANTCO", "Given S-3 wall the camp"), update(201_000, "Dana", wall(50)));
     }
 
@@ -159,18 +178,25 @@ class TaskRegisterTest {
     }
 
     // The CANTCO register's rows (backlog/cantco-register.md, design 4a): Ivy's staircase stopped, and she's handed a
-    // step of ground while her report still says the stairs' stop. Rows 4-6 hold before and after; rows 1-3, a CANTCO
-    // filed against the work it was raised on (R-own), come with commit 1, and the relief rows (4b) with commit 4.
+    // step of ground while her report still says the stairs' stop. Each report is stamped as the shell stamps it, with
+    // the tasking held going into the cycle, kept while the report stands: the mine's CANTCO carried onto the dig is
+    // still the mine's, S-1, for as long as it stands.
 
     private static final String STAIRS =
             "can't cut the staircase further: no floor under step 22, not floored: 24 blocks put under it already";
 
     private static TaskRegister.Assignment mine(Report report) {
-        return new TaskRegister.Assignment("cut the mine", report, OptionalInt.empty());
+        return new TaskRegister.Assignment("cut the mine", report, Optional.empty(), OptionalInt.empty());
+    }
+
+    /** The mine's CANTCO filed: the mine worked a cycle, then its CANTCO sent under the mine's tasking. */
+    private void theMinesCantcoFiled() {
+        update(0, "Ivy", mine(new Report.Working("mine", 1)));
+        assertEquals(List.of("Cantco S-1 " + STAIRS), update(1_000, "Ivy", mine(new Report.Cantco(STAIRS))));
     }
 
     private static TaskRegister.Assignment dig(Report report) {
-        return new TaskRegister.Assignment("dig the camp's ground", report, OptionalInt.of(1));
+        return new TaskRegister.Assignment("dig the camp's ground", report, Optional.empty(), OptionalInt.of(1));
     }
 
     /**
@@ -179,7 +205,7 @@ class TaskRegisterTest {
      */
     @Test
     void aCantcoRaisedOnTheTaskBeforeIsntFiledAgainstTheNewOne() {
-        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
+        theMinesCantcoFiled();
 
         List<String> changes = update(5_000, "Ivy", dig(new Report.Cantco(STAIRS)));
 
@@ -190,7 +216,7 @@ class TaskRegisterTest {
     /** Row 2. Today: no change, the dig CANTCO. */
     @Test
     void theTaskBeforesCantcoStillStandingLeavesTheNewTaskUnderWay() {
-        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
+        theMinesCantcoFiled();
         update(5_000, "Ivy", dig(new Report.Cantco(STAIRS)));
 
         assertEquals(List.of(), update(10_000, "Ivy", dig(new Report.Cantco(STAIRS))));
@@ -200,7 +226,7 @@ class TaskRegisterTest {
     /** Row 3. Today: no change - the dig was CANTCO already, on the mine's reason. */
     @Test
     void aCantcoOfTheNewTasksOwnIsFiledAgainstIt() {
-        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
+        theMinesCantcoFiled();
         update(5_000, "Ivy", dig(new Report.Cantco(STAIRS)));
 
         List<String> changes = update(10_000, "Ivy", dig(new Report.Cantco("3 tries in a row failed to dig")));
@@ -212,7 +238,7 @@ class TaskRegisterTest {
     /** A dig carrying the mine's CANTCO is judged by the world, as a working one is: what's left not falling is a stall. */
     @Test
     void aTaskingCarryingAnotherTasksCantcoIsStalledWhenWhatsLeftDoesntFall() {
-        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
+        theMinesCantcoFiled();
         update(5_000, "Ivy", dig(new Report.Cantco(STAIRS)));
 
         List<String> changes = update(5_000 + TaskRegister.VERIFY_MILLIS, "Ivy", dig(new Report.Cantco(STAIRS)));
@@ -224,7 +250,7 @@ class TaskRegisterTest {
     /** The same dig with what's left falling stays under way. */
     @Test
     void aTaskingCarryingAnotherTasksCantcoStaysUnderWayWhileWhatsLeftFalls() {
-        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
+        theMinesCantcoFiled();
         update(5_000, "Ivy", digLeft(5, new Report.Cantco(STAIRS)));
         update(100_000, "Ivy", digLeft(4, new Report.Cantco(STAIRS)));
 
@@ -233,28 +259,31 @@ class TaskRegisterTest {
     }
 
     private static TaskRegister.Assignment digLeft(int left, Report report) {
-        return new TaskRegister.Assignment("dig the camp's ground", report, OptionalInt.of(left));
+        return new TaskRegister.Assignment("dig the camp's ground", report, Optional.empty(), OptionalInt.of(left));
     }
 
-    /** Row 4. Holds before and after: back on the mine, its CANTCO is the mine's. */
+    /**
+     * Row 4: back on the mine, its CANTCO is the mine's - said again under the mine's new tasking. On the dig the stop
+     * isn't said (the stairs' gate, SoldierState.reportsFor), so the report it makes back on the mine is a new one.
+     */
     @Test
     void backOnTheTaskItCameFromTheCantcoIsFiledThere() {
-        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
-        update(5_000, "Ivy", dig(new Report.Cantco(STAIRS)));
+        theMinesCantcoFiled();
+        update(5_000, "Ivy", dig(new Report.Working("dig", 1)));
+        update(10_000, "Ivy", mine(new Report.Working("dig", 1)));
 
-        List<String> changes = update(10_000, "Ivy", mine(new Report.Cantco(STAIRS)));
+        List<String> changes = update(15_000, "Ivy", mine(new Report.Cantco(STAIRS)));
 
         assertTrue(changes.contains("Cantco S-3 " + STAIRS), changes.toString());
         assertEquals(TaskRegister.State.CANTCO, register.of("Ivy").orElseThrow().state());
     }
 
     /**
-     * Row 5. Holds before and after: a report that cleared between raises is held no longer, so raised again on the new
-     * task it's the new task's.
+     * Row 5: a report that cleared between raises, raised again on the new task, is made under it and the new task's.
      */
     @Test
     void aCantcoClearedAndRaisedAgainOnTheNewTaskIsFiledThere() {
-        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
+        theMinesCantcoFiled();
         update(5_000, "Ivy", dig(new Report.Working("dig", 1)));
 
         List<String> again = update(10_000, "Ivy", dig(new Report.Cantco(STAIRS)));
@@ -262,11 +291,18 @@ class TaskRegisterTest {
         assertEquals(List.of("Cantco S-2 " + STAIRS), again);
     }
 
-    /** Row 6. Holds before and after: with no tasking before, nothing is held and the CANTCO is the dig's. */
+    /**
+     * T1 (row 6): a CANTCO first sent under no tasking is filed on none while it stands (decisions 17 and 28); cleared and
+     * sent again, under the dig's tasking, it's the dig's.
+     */
     @Test
-    void aCantcoWithNoTaskingBeforeIsFiledOnItsTasking() {
-        assertEquals(List.of("Given S-1 dig the camp's ground", "Cantco S-1 " + STAIRS), update(0, "Ivy", dig(new Report.Cantco(STAIRS))));
-        assertEquals(TaskRegister.State.CANTCO, register.of("Ivy").orElseThrow().state());
+    void aCantcoWithNoTaskingBeforeIsntFiledWhileItStands() {
+        update(0, "Ivy", dig(new Report.Cantco(STAIRS)));
+
+        assertEquals(List.of(), update(1_000, "Ivy", dig(new Report.Cantco(STAIRS))));
+        assertEquals(TaskRegister.State.UNDER_WAY, register.of("Ivy").orElseThrow().state());
+        update(2_000, "Ivy", dig(new Report.Working("dig", 1)));
+        assertEquals(List.of("Cantco S-1 " + STAIRS), update(3_000, "Ivy", dig(new Report.Cantco(STAIRS))));
     }
 
     // The relief rows (backlog/cantco-register.md, "Commit 4, redesigned"): what the squad takes a soldier off for now,
@@ -290,7 +326,7 @@ class TaskRegisterTest {
     /** Relief row 8: a dig carrying the mine's CANTCO is relieved only as the world shows it stalled. */
     @Test
     void aTaskingCarryingAnotherTasksCantcoIsRelievedOnlyAsStalled() {
-        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
+        theMinesCantcoFiled();
         update(5_000, "Ivy", dig(new Report.Cantco(STAIRS)));
         assertEquals(List.of(), relieve(5_000));
 
@@ -334,18 +370,20 @@ class TaskRegisterTest {
     /** Relief row 4: a CANTCO on its first cycle, and a minute on - never relieved before the clock runs. */
     @Test
     void aCantcoOnItsFirstCycleIsntRelieved() {
-        update(0, "Ivy", digLeft(5, new Report.Cantco(TRIES)));
-        assertEquals(List.of(), relieve(0));
+        update(0, "Ivy", digLeft(5, new Report.Working("dig", 5)));
+        update(1_000, "Ivy", digLeft(5, new Report.Cantco(TRIES)));
+        assertEquals(List.of(), relieve(1_000));
 
-        update(60_000, "Ivy", digLeft(5, new Report.Cantco(TRIES)));
-        assertEquals(List.of(), relieve(60_000));
+        update(61_000, "Ivy", digLeft(5, new Report.Cantco(TRIES)));
+        assertEquals(List.of(), relieve(61_000));
     }
 
     /** Relief row 5: a wall in CANTCO whose blocks still go up each cycle - squadmates working it, a retry that works. */
     @Test
     void aCantcoWhileWhatsLeftFallsEachCycleIsntRelieved() {
         for (int i = 0; i <= 3; i++) {
-            update(i * 60_000L, "Bob", new TaskRegister.Assignment("wall the camp", new Report.Cantco("no route"), OptionalInt.of(50 - i)));
+            Report report = i == 0 ? new Report.Fortifying() : new Report.Cantco("no route");
+            update(i * 60_000L, "Bob", new TaskRegister.Assignment("wall the camp", report, Optional.empty(), OptionalInt.of(50 - i)));
         }
 
         assertEquals(List.of(), relieve(180_000));
@@ -354,9 +392,11 @@ class TaskRegisterTest {
     /** Relief row 6: an unmeasured task - gathering - is never relieved, however long its CANTCO stands. */
     @Test
     void aCantcoOnAnUnmeasuredTaskIsntRelieved() {
-        TaskRegister.Assignment gather = new TaskRegister.Assignment("gather STONE", new Report.Cantco("no stone in reach"), OptionalInt.empty());
-        update(0, "Eve", gather);
+        TaskRegister.Assignment gather = new TaskRegister.Assignment("gather STONE", new Report.Cantco("no stone in reach"), Optional.empty(), OptionalInt.empty());
+        update(0, "Eve", new TaskRegister.Assignment("gather STONE", new Report.Working("gather STONE", 5), Optional.empty(), OptionalInt.empty()));
+        update(1_000, "Eve", gather);
         update(600_000, "Eve", gather);
+        assertEquals(TaskRegister.State.CANTCO, register.of("Eve").orElseThrow().state());
 
         assertEquals(List.of(), relieve(600_000));
     }
@@ -364,7 +404,7 @@ class TaskRegisterTest {
     /** Relief row 7: the mine's own CANTCO, ten minutes on - a stopped stair is the squad's to tell (decision 11). */
     @Test
     void theMinesOwnCantcoIsntRelieved() {
-        update(0, "Ivy", mine(new Report.Cantco(STAIRS)));
+        theMinesCantcoFiled();
         update(600_000, "Ivy", mine(new Report.Cantco(STAIRS)));
 
         assertEquals(List.of(), relieve(600_000));
@@ -373,11 +413,12 @@ class TaskRegisterTest {
     /** Relief row 10: lighting in CANTCO, nothing lit in {@link TaskRegister#VERIFY_MILLIS}. */
     @Test
     void aLightingCantcoTheWorldBearsOutIsRelieved() {
-        TaskRegister.Assignment none = new TaskRegister.Assignment("light the ground", new Report.Cantco("no torches"), OptionalInt.of(9));
-        update(0, "Gus", none);
-        update(TaskRegister.VERIFY_MILLIS, "Gus", none);
+        TaskRegister.Assignment none = new TaskRegister.Assignment("light the ground", new Report.Cantco("no torches"), Optional.empty(), OptionalInt.of(9));
+        update(0, "Gus", new TaskRegister.Assignment("light the ground", new Report.Securing(), Optional.empty(), OptionalInt.of(9)));
+        update(1_000, "Gus", none);
+        update(1_000 + TaskRegister.VERIFY_MILLIS, "Gus", none);
 
-        assertEquals(List.of("Gus light the ground: no torches"), relieve(TaskRegister.VERIFY_MILLIS));
+        assertEquals(List.of("Gus light the ground: no torches"), relieve(1_000 + TaskRegister.VERIFY_MILLIS));
     }
 
     /** Relief row 11: one squad's register, Ivy stalled and Kate in CANTCO - both relieved. */
@@ -385,23 +426,27 @@ class TaskRegisterTest {
     void aStallAndACantcoInOneRegisterAreBothRelieved() {
         Map<String, TaskRegister.Assignment> on = new LinkedHashMap<>();
         on.put("Ivy", digLeft(3, new Report.Working("dig", 3)));
-        on.put("Kate", new TaskRegister.Assignment("wall the camp", new Report.Cantco("no route"), OptionalInt.of(20)));
-        register.update(0, on, Map.of(), ids);
-        register.update(TaskRegister.VERIFY_MILLIS, on, Map.of(), ids);
+        on.put("Kate", new TaskRegister.Assignment("wall the camp", new Report.Cantco("no route"), Optional.empty(), OptionalInt.of(20)));
+        for (long now : new long[] {0, 1_000, 1_000 + TaskRegister.VERIFY_MILLIS}) {
+            Map<String, TaskRegister.Assignment> stamped = new LinkedHashMap<>();
+            on.forEach((who, a) -> stamped.put(who, stamped(who, now == 0 && who.equals("Kate")
+                    ? new TaskRegister.Assignment(a.task(), new Report.Fortifying(), a.under(), a.left()) : a)));
+            register.update(now, stamped, Map.of(), ids);
+        }
 
         assertEquals(Set.of("Ivy dig the camp's ground: stalled: the world shows no progress", "Kate wall the camp: no route"),
-                Set.copyOf(relieve(TaskRegister.VERIFY_MILLIS)));
+                Set.copyOf(relieve(1_000 + TaskRegister.VERIFY_MILLIS)));
     }
 
     // Review round 1's rows (4b): a CANTCO carried off a task done, reliefs parted by work done, and a CANTCO's own first
     // cycle.
 
-    /** A CANTCO first raised on the cycle its task is done is that task's: carried to the next, the world judges it. */
+    /** A CANTCO first raised on the cycle its task is done is that task's: carried to the next, its stamp S-1 kept, the world judges it. */
     @Test
     void aCantcoRaisedAsItsTaskIsDoneIsntTheNextTasks() {
         update(0, "Ivy", digLeft(1, new Report.Working("dig", 1)));
         update(1_000, "Ivy", digLeft(0, new Report.Cantco(TRIES)));
-        TaskRegister.Assignment wall = new TaskRegister.Assignment("wall the camp", new Report.Cantco(TRIES), OptionalInt.of(20));
+        TaskRegister.Assignment wall = new TaskRegister.Assignment("wall the camp", new Report.Cantco(TRIES), Optional.empty(), OptionalInt.of(20));
 
         List<String> changes = update(2_000, "Ivy", wall);
         assertTrue(changes.stream().noneMatch(c -> c.startsWith("Cantco")), changes.toString());
@@ -436,6 +481,134 @@ class TaskRegisterTest {
         assertEquals(List.of(), relieve(180_001 + TaskRegister.VERIFY_MILLIS - 1));
         update(180_001 + TaskRegister.VERIFY_MILLIS, "Ivy", digLeft(3, new Report.Cantco(TRIES)));
         assertEquals(List.of("Ivy dig the camp's ground: " + TRIES), relieve(180_001 + TaskRegister.VERIFY_MILLIS));
+    }
+
+    // Fix 1's rows (backlog/cantco-register.md, "Rework design"): a report filed only on the tasking it was made under,
+    // and a contact passing a standing CANTCO.
+
+    /** F1: the mine's CANTCO, a contact, then the dig with the same CANTCO made under the mine - filed nowhere. */
+    @Test
+    void aCantcoMadeUnderTheMineAfterAContactIsntFiledOnTheDig() {
+        update(0, "Ivy", mine(new Report.Working("mine", 1)));
+        update(1_000, "Ivy", mine(new Report.Cantco(STAIRS)));
+        update(2_000, "Ivy", mine(new Report.InContact(1)));
+
+        List<String> changes = update(3_000, "Ivy", dig(new Report.Cantco(STAIRS)));
+        assertTrue(changes.stream().noneMatch(c -> c.startsWith("Cantco S-2")), changes.toString());
+        assertEquals(TaskRegister.State.UNDER_WAY, register.of("Ivy").orElseThrow().state());
+    }
+
+    /** F2: a CANTCO made under no tasking is filed on none - the dig given, under way. */
+    @Test
+    void aCantcoMadeUnderNoTaskingIsntFiled() {
+        assertEquals(List.of("Given S-1 dig the camp's ground"), update(0, "Ivy", dig(new Report.Cantco(STAIRS))));
+        assertEquals(TaskRegister.State.UNDER_WAY, register.of("Ivy").orElseThrow().state());
+        assertEquals(List.of(), update(1_000, "Ivy", dig(new Report.Cantco(STAIRS))), "T2: nor the next cycle, still standing");
+        assertEquals(TaskRegister.State.UNDER_WAY, register.of("Ivy").orElseThrow().state());
+    }
+
+    /** The dig's CANTCO twice, a contact, the CANTCO again: what each cycle changed, all of them. */
+    private List<String> cantcoAContactAndTheCantcoAgain() {
+        List<String> changes = new java.util.ArrayList<>(update(0, "Ivy", digLeft(1, new Report.Working("dig", 1))));
+        changes.addAll(update(1_000, "Ivy", digLeft(1, new Report.Cantco(TRIES))));
+        changes.addAll(update(2_000, "Ivy", digLeft(1, new Report.Cantco(TRIES))));
+        changes.addAll(update(3_000, "Ivy", digLeft(1, new Report.InContact(1))));
+        changes.addAll(update(4_000, "Ivy", digLeft(1, new Report.Cantco(TRIES))));
+        return changes;
+    }
+
+    /** F3: a contact passes a standing CANTCO - filed once, and standing after it. */
+    @Test
+    void aContactBetweenTwoCantcosLeavesItFiledOnceAndStanding() {
+        assertEquals(List.of("Given S-1 dig the camp's ground", "Cantco S-1 " + TRIES), cantcoAContactAndTheCantcoAgain());
+        assertEquals(TaskRegister.State.CANTCO, register.of("Ivy").orElseThrow().state());
+    }
+
+    /** F4: as F3, its clock from the first raise - relieved {@link TaskRegister#VERIFY_MILLIS} after it. */
+    @Test
+    void aContactBetweenTwoCantcosKeepsItsClockFromTheFirstRaise() {
+        cantcoAContactAndTheCantcoAgain();
+        update(1_000 + TaskRegister.VERIFY_MILLIS, "Ivy", digLeft(1, new Report.Cantco(TRIES)));
+
+        assertEquals(List.of("Ivy dig the camp's ground: " + TRIES), relieve(1_000 + TaskRegister.VERIFY_MILLIS));
+    }
+
+    // Review round 1's rows: the stamp sticks to its report, a reconnect's unstamped report, a reason changing.
+
+    private static final String NOTHING = "nothing left to gather";
+
+    /** R2: an ungated CANTCO carried from S-1 into S-2, stamped as the shell stamps it, is never filed on S-2. */
+    @Test
+    void anUngatedCantcoCarriedIntoTheNextTaskingIsntFiledThere() {
+        update(0, "Eve", new TaskRegister.Assignment("gather STONE", new Report.Working("gather STONE", 5), Optional.empty(), OptionalInt.empty()));
+        assertEquals(List.of("Cantco S-1 " + NOTHING), update(1_000, "Eve",
+                new TaskRegister.Assignment("gather STONE", new Report.Cantco(NOTHING), Optional.empty(), OptionalInt.empty())));
+        update(2_000, "Eve", digLeft(5, new Report.Cantco(NOTHING)));
+
+        assertEquals(List.of(), update(3_000, "Eve", digLeft(5, new Report.Cantco(NOTHING))));
+        assertEquals(TaskRegister.State.UNDER_WAY, register.of("Eve").orElseThrow().state());
+    }
+
+    /** T3: a contact between the CANTCO carried into S-2 and the same CANTCO again leaves it S-1's: not filed on S-2. */
+    @Test
+    void aContactAfterACarriedCantcoDoesntMakeItTheNewTaskings() {
+        update(0, "Eve", new TaskRegister.Assignment("gather STONE", new Report.Working("gather STONE", 5), Optional.empty(), OptionalInt.empty()));
+        assertEquals(List.of("Cantco S-1 " + NOTHING), update(1_000, "Eve",
+                new TaskRegister.Assignment("gather STONE", new Report.Cantco(NOTHING), Optional.empty(), OptionalInt.empty())));
+        update(2_000, "Eve", digLeft(5, new Report.Cantco(NOTHING)));
+        update(3_000, "Eve", digLeft(5, new Report.InContact(1)));
+
+        assertEquals(List.of(), update(4_000, "Eve", digLeft(5, new Report.Cantco(NOTHING))));
+        assertEquals(TaskRegister.State.UNDER_WAY, register.of("Eve").orElseThrow().state());
+    }
+
+    /**
+     * T4, pinned with today's answer (decision 27): a CANTCO whose reason text varies - stuck in water, its place in it -
+     * takes the tasking it's sent under at each change, so carried onto the wall it's filed there; a CANTCO typed by its
+     * work (backlog/one-home.md A2) would lift it.
+     */
+    @Test
+    void aCantcoWhoseTextVariesIsFiledOnTheTaskingItsSentUnder() {
+        update(0, "Ivy", digLeft(5, new Report.Working("dig", 5)));
+        assertEquals(List.of("Cantco S-1 no route from (1, 64, 1) out of the water"),
+                update(1_000, "Ivy", digLeft(5, new Report.Cantco("no route from (1, 64, 1) out of the water"))));
+        update(2_000, "Ivy", new TaskRegister.Assignment("wall the camp", new Report.Cantco("no route from (1, 64, 1) out of the water"),
+                Optional.empty(), OptionalInt.of(20)));
+
+        assertEquals(List.of("Cantco S-2 no route from (2, 64, 1) out of the water"), update(3_000, "Ivy", new TaskRegister.Assignment(
+                "wall the camp", new Report.Cantco("no route from (2, 64, 1) out of the water"), Optional.empty(), OptionalInt.of(20))));
+    }
+
+    /**
+     * R3: the same CANTCO however stamped - none, as a reconnect's fresh soldier sends it, or its own - leaves the CANTCO
+     * standing on its clock: filed once, relieved on time. Both stamps are pinned, one a cycle each, to show either passes.
+     */
+    @Test
+    void theSameCantcoUnstampedLeavesItStandingOnItsClock() {
+        List<String> changes = new java.util.ArrayList<>(update(0, "Ivy", digLeft(1, new Report.Working("dig", 1))));
+        changes.addAll(update(1_000, "Ivy", digLeft(1, new Report.Cantco(TRIES))));
+        List<TaskRegister.State> states = new java.util.ArrayList<>();
+        changes.addAll(pinned(2_000, "Ivy", new TaskRegister.Assignment(DIG, new Report.Cantco(TRIES), Optional.empty(), OptionalInt.of(1))));
+        states.add(register.of("Ivy").orElseThrow().state());
+        changes.addAll(pinned(3_000, "Ivy", new TaskRegister.Assignment(DIG, new Report.Cantco(TRIES), Optional.of("S-1"), OptionalInt.of(1))));
+        states.add(register.of("Ivy").orElseThrow().state());
+        pinned(1_000 + TaskRegister.VERIFY_MILLIS, "Ivy", new TaskRegister.Assignment(DIG, new Report.Cantco(TRIES), Optional.of("S-1"), OptionalInt.of(1)));
+
+        assertEquals(List.of("Given S-1 " + DIG, "Cantco S-1 " + TRIES), changes);
+        assertEquals(List.of(TaskRegister.State.CANTCO, TaskRegister.State.CANTCO), states);
+        assertEquals(List.of("Ivy " + DIG + ": " + TRIES), relieve(1_000 + TaskRegister.VERIFY_MILLIS));
+    }
+
+    /** R1: a standing CANTCO whose reason changes keeps its clock from the first raise - relieved on its reason now. */
+    @Test
+    void aCantcoWhoseReasonChangesKeepsItsClockFromTheFirstRaise() {
+        List<String> changes = new java.util.ArrayList<>(update(0, "Ivy", digLeft(1, new Report.Working("dig", 1))));
+        changes.addAll(update(1_000, "Ivy", digLeft(1, new Report.Cantco("no route from (1, 64, 1)"))));
+        changes.addAll(update(2_000, "Ivy", digLeft(1, new Report.Cantco("no route from (2, 64, 1)"))));
+        changes.addAll(update(1_000 + TaskRegister.VERIFY_MILLIS, "Ivy", digLeft(1, new Report.Cantco("no route from (3, 64, 1)"))));
+
+        assertEquals(List.of("Given S-1 " + DIG, "Cantco S-1 no route from (1, 64, 1)"), changes);
+        assertEquals(List.of("Ivy " + DIG + ": no route from (3, 64, 1)"), relieve(1_000 + TaskRegister.VERIFY_MILLIS));
     }
 
     // The work rows (backlog/cantco-register.md, "4b's run of reliefs", decision 14): which round of a task's work the

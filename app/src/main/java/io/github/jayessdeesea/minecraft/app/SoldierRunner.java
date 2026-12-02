@@ -1311,7 +1311,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             SquadState state = squadStates.computeIfAbsent(squad.name(), name -> new SquadState());
             // Replacements (respawned soldiers) go to the rear and rejoin by link-up, so the first formed soldier is the point man.
             // The soldiers' own reports: a replacement's CANTCO, before link-up relabels it, says it's stranded.
-            state.reported = soldiers.stream().map(DeterministicSoldier::status).toList();
+            state.reported(soldiers.stream().map(DeterministicSoldier::reported).toList());
             List<SoldierStatus> statuses = state.linkUp.reconstitute(state.reported);
             Set<String> linking = statuses.stream().filter(s -> s.report() instanceof Report.LinkingUp)
                     .map(SoldierStatus::name).collect(Collectors.toUnmodifiableSet());
@@ -1369,7 +1369,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                 SquadState state = squadStates.computeIfAbsent(u.name(), name -> new SquadState());
                 if (Plan.detachment(u.name())) {
                     Set<String> members = u.statuses().stream().map(SoldierStatus::name).collect(Collectors.toSet());
-                    state.reported = squadStates.get(p.squad()).reported.stream().filter(s -> members.contains(s.name())).toList();
+                    state.detachedFrom(squadStates.get(p.squad()), members);
                 }
                 faults.run(u.name() + "'s orders", () -> chainOfCommand.currentOrder(p.squad()).ifPresent(order ->
                         orderSquad(u.name(), state, u.soldiers(), u.statuses(), u.order(order), Plan.detachment(u.name()) ? Optional.empty() : p.principalAt())));
@@ -3124,7 +3124,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                     : clearing.containsKey(n) ? (flattenWorks.holds(n) ? "dig the keep" : "dig the camp's ground")
                     : walling.containsKey(n) ? "wall the camp"
                     : repointing.containsKey(n) ? "wall the camp in stone"
-                    // Lighting only with torches carried or being made: one with none is on its next work, and its CANTCO filed there.
+                    // Lighting only with torches carried or being made: one with none goes to its next work.
                     : lighting.containsKey(n) && (torchesCarried.getOrDefault(n, 0) > 0
                             || Optional.ofNullable(torchmakers.get(n)).map(t -> t.active() || t.standAt().isPresent()).orElse(false))
                     ? "light the ground"
@@ -3142,7 +3142,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             // dug - read as stalled while the squad's share came down.
             if (task.equals("dig the keep") || task.equals("fill the keep")) {
                 int shareLeft = task.equals("dig the keep") ? state.keepDigLeft : state.keepFillLeft;
-                on.put(n, new TaskRegister.Assignment(task, s.report(), shareLeft < 0 ? OptionalInt.empty() : OptionalInt.of(shareLeft)));
+                on.put(n, new TaskRegister.Assignment(task, s.report(), state.madeUnder(n), shareLeft < 0 ? OptionalInt.empty() : OptionalInt.of(shareLeft)));
                 continue;
             }
             List<?> left = switch (task) {
@@ -3153,7 +3153,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                 case "light the ground" -> lighting.get(n);
                 default -> null;
             };
-            on.put(n, new TaskRegister.Assignment(task, s.report(), left == null ? OptionalInt.empty() : OptionalInt.of(left.size())));
+            on.put(n, new TaskRegister.Assignment(task, s.report(), state.madeUnder(n), left == null ? OptionalInt.empty() : OptionalInt.of(left.size())));
         }
         // What's left of each task the squad measures, for a soldier moved off one as its work ran out.
         Map<String, Integer> measured = new HashMap<>();
@@ -6713,7 +6713,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
                 gatherFoundNothing.put(name, clockwork.millis());
             }
             hands.ifPresentOrElse(h -> handsHeld.put(name, h), () -> handsHeld.remove(name));
-            state.observe(chainOfCommand.journal(), clockwork.millis(), status, hands, soldier.takeContacts());
+            Optional<TaskRegister.Tasking> under = state.observe(chainOfCommand.journal(), clockwork.millis(), status, hands, soldier.takeContacts());
             Stream.of(rations, run, armourer, torchmaker, depositor, storeFitter).forEach(r -> r.takeActs().forEach(a -> state.act(chainOfCommand.journal(), clockwork.millis(), a)));
             // Stand-to: hands free, the soldier wears the best armour it carries and holds its best
             // weapon - not the seeds or the dirt its last job left in its hand.
@@ -6792,12 +6792,12 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             } else {
                 logsWanted.remove(name);
             }
-            soldier.task(fort != null
+            soldier.task(under.map(TaskRegister.Tasking::id), fort != null
                     ? (built.get() instanceof Builder.Progress.Failed(String why) ? new Report.Cantco("can't finish the patrol base: " + why)
                             : built.get() instanceof Builder.Progress.Done ? null : new Report.Fortifying())
                     : stairs != null && stairsProgress.get(name) instanceof Miner.Progress.Working(int step, int steps)
                     ? new Report.Mining(step + 1, steps)
-                    : stairs != null && stairsProgress.get(name) instanceof Miner.Progress.Stopped(var k, var n, String why) && state(name).map(st -> st.reportsFor("cut the mine")).orElse(true)
+                    : stairs != null && stairsProgress.get(name) instanceof Miner.Progress.Stopped(var k, var n, String why) && SoldierState.reportsFor(under, "cut the mine")
                     ? new Report.Cantco(io.github.jayessdeesea.minecraft.bot.supply.MineStop.said(why))
                     : placing.containsKey(name) && placeProgress.get(name) instanceof Builder.Progress.Failed(String why)
                     ? new Report.Cantco("can't build what was laid out: " + why)

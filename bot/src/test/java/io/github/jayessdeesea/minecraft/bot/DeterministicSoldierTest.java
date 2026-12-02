@@ -891,4 +891,80 @@ class DeterministicSoldierTest {
         }
         assertEquals(said, fran.offTheLipSaid(), "held: nothing tried again");
     }
+
+    /**
+     * A report keeps the tasking it was first made under while it stands: set again the same under a new tasking it keeps
+     * its stamp; a changed report takes the new one.
+     */
+    @Test
+    void aReportsStampSticksWhileTheReportStands() {
+        DeterministicSoldier eve = soldier();
+        eve.task(S1, NOTHING);
+        eve.task(S2, NOTHING);
+        assertEquals(S1, eve.reported().tasking(), "the same report under a new tasking");
+        eve.task(S2, new Report.Cantco("no stone in reach"));
+        assertEquals(S2, eve.reported().tasking(), "a changed report");
+    }
+
+    // The stamp rides on the report sent (backlog/cantco-register.md, Fix 1, "The stamp"): the routine's, or the Mover's.
+
+    private static final Optional<String> S1 = Optional.of("S-1");
+    private static final Optional<String> S2 = Optional.of("S-2");
+    private static final Report NOTHING = new Report.Cantco("nothing left to gather");
+    private static final Report NR = new Report.Cantco("no route from (0, 64, 0) to within 1 of (9, 64, 9)");
+
+    private static DeterministicSoldier soldier() {
+        return new DeterministicSoldier("Eve", new Position(0.5, GROUND, 0.5));
+    }
+
+    /** D1: nothing busy under S-1 and S-2, then the Mover's no-route CANTCO: it's sent under S-2. */
+    @Test
+    void theMoversCantcoWithNothingBusyTakesTheTaskingItsSentUnder() {
+        DeterministicSoldier eve = soldier();
+        eve.task(S1, null);
+        eve.task(S2, null);
+        eve.report = NR;
+        assertEquals(S2, eve.reported().tasking());
+    }
+
+    /** D2: a routine's report under S-1 and S-2, then the Mover's no-route CANTCO, which outranks it: sent under S-2. */
+    @Test
+    void theMoversCantcoOverARoutinesReportTakesTheTaskingItsSentUnder() {
+        DeterministicSoldier eve = soldier();
+        eve.task(S1, new Report.Fortifying());
+        eve.task(S2, new Report.Fortifying());
+        eve.report = NR;
+        assertEquals(S2, eve.reported().tasking());
+    }
+
+    /** D3: a CANTCO first sent under no tasking keeps none while it stands (decision 17). */
+    @Test
+    void aReportSentUnderNoneKeepsNoneWhileItStands() {
+        DeterministicSoldier gus = soldier();
+        gus.task(Optional.empty(), NOTHING);
+        gus.task(S1, NOTHING);
+        assertEquals(Optional.empty(), gus.reported().tasking());
+    }
+
+    /** D4: the Mover's no-route CANTCO sent under S-1 keeps S-1 while it stands. */
+    @Test
+    void theMoversCantcoKeepsTheTaskingItWasFirstSentUnder() {
+        DeterministicSoldier eve = soldier();
+        eve.report = NR;
+        eve.task(S1, null);
+        eve.task(S2, null);
+        assertEquals(S1, eve.reported().tasking());
+    }
+
+    /** D5: a contact in between neither takes nor breaks the stamp: the CANTCO sent again keeps S-1. */
+    @Test
+    void aContactInBetweenNeitherTakesNorBreaksTheStamp() {
+        DeterministicSoldier eve = soldier();
+        eve.task(S1, NOTHING);
+        eve.report = new Report.InContact(1);
+        eve.task(S2, NOTHING);
+        eve.report = new Report.Moving();
+        eve.task(S2, NOTHING);
+        assertEquals(S1, eve.reported().tasking());
+    }
 }

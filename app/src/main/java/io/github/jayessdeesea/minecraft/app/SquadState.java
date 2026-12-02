@@ -15,6 +15,7 @@ import io.github.jayessdeesea.minecraft.command.Plan;
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.Progress;
 import io.github.jayessdeesea.minecraft.command.Recovery;
+import io.github.jayessdeesea.minecraft.command.Reported;
 import io.github.jayessdeesea.minecraft.command.SoldierStatus;
 import io.github.jayessdeesea.minecraft.command.SquadOrder;
 import io.github.jayessdeesea.minecraft.command.Subsistence;
@@ -23,9 +24,11 @@ import io.github.jayessdeesea.minecraft.command.WorkOrders;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static io.github.jayessdeesea.minecraft.app.SoldierRunner.RELIEVED_MILLIS;
 import static io.github.jayessdeesea.minecraft.app.SoldierRunner.STRANDED_REPORTS;
@@ -61,6 +64,26 @@ final class SquadState {
     Staircase second;
     /** The soldiers' own reports this cycle, before link-up relabels a replacement. */
     List<SoldierStatus> reported = List.of();
+    /** By soldier: the id of the tasking its report this cycle was made under, none before it held one. */
+    private Map<String, Optional<String>> madeUnder = Map.of();
+
+    /** This cycle's {@code reports}: each soldier's own report, and the tasking it was made under. */
+    void reported(List<Reported> reports) {
+        reported = reports.stream().map(Reported::status).toList();
+        madeUnder = reports.stream().collect(Collectors.toUnmodifiableMap(r -> r.status().name(), Reported::tasking));
+    }
+
+    /** A detachment's: {@code squad}'s reports this cycle, of its {@code members} only. */
+    void detachedFrom(SquadState squad, Set<String> members) {
+        reported = squad.reported.stream().filter(s -> members.contains(s.name())).toList();
+        madeUnder = squad.madeUnder.entrySet().stream().filter(e -> members.contains(e.getKey()))
+                .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
+    }
+
+    /** The id of the tasking {@code soldier}'s report this cycle was made under, none before it held one. */
+    Optional<String> madeUnder(String soldier) {
+        return madeUnder.getOrDefault(soldier, Optional.empty());
+    }
     /** The objective's x and z the wall was laid out for: its key in {@code walls}. */
     String wallKey;
     /** The objective's x and z the stairs were sited for. */

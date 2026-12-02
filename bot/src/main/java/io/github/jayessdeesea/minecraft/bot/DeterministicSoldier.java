@@ -13,6 +13,7 @@ import io.github.jayessdeesea.minecraft.command.Kit;
 import io.github.jayessdeesea.minecraft.command.Order;
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.Report;
+import io.github.jayessdeesea.minecraft.command.Reported;
 import io.github.jayessdeesea.minecraft.command.Soldier;
 import io.github.jayessdeesea.minecraft.command.SoldierStatus;
 
@@ -186,7 +187,9 @@ public final class DeterministicSoldier extends Mover implements Soldier {
     static final double PARTIAL_BLOCK_TOP = Pathfinder.PARTIAL_BLOCK_TOP;
 
     private final AtomicReference<Position> pendingCorrection = new AtomicReference<>();
-    private volatile Report task;
+    /** What it's busy with besides its order, or null; the tasking it was set under; the report kept: swapped whole, read once. */
+    private record Busy(Report report, Optional<String> under, Reported.Kept kept) { }
+    private volatile Busy busy = new Busy(null, Optional.empty(), Reported.Kept.NONE_SENT);
     // Look direction, written by the tick loop, read by the caller reporting it.
     private volatile float yaw;
     private volatile float pitch;
@@ -243,10 +246,12 @@ public final class DeterministicSoldier extends Mover implements Soldier {
      * What the soldier is busy with besides its order - {@code Rearming} while it makes itself a
      * weapon, {@code Gathering} while it collects material ({@code bot.supply}) - reported instead of
      * its movement unless it's in contact; null when it's only following its order. Set by whoever
-     * runs the routine.
+     * runs the routine, with {@code under}, the id of the tasking it holds as it sets it - none before it holds one; the
+     * report sent keeps the stamp it was first sent under while it stands ({@link Reported.Kept#next}). Tick thread only.
      */
-    public void task(Report task) {
-        this.task = task;
+    public void task(Optional<String> under, Report task) {
+        Busy was = this.busy;
+        this.busy = new Busy(task, under, was.kept().next(shown(task, this.report), under));
     }
 
     /** What the soldier now carries (LACE ammunition and equipment). Connection thread only. */
@@ -274,15 +279,31 @@ public final class DeterministicSoldier extends Mover implements Soldier {
 
     @Override
     public SoldierStatus status() {
+        return status(shown(this.busy.report(), report));
+    }
+
+    /** Its status with the tasking the report it sends was first sent under: read at once, never paired with another's. */
+    public Reported reported() {
+        Busy now = this.busy;
+        Report live = shown(now.report(), this.report);
+        return new Reported(status(live), now.kept().next(live, now.under()).under());
+    }
+
+    /**
+     * The report it sends, of what it's {@code busy} with and its {@code movement}'s: the one home of which. No route to
+     * where it's going outranks whatever its routine says: with a routine at work, the order is that routine's own
+     * stand, so a soldier that can't reach it can't work either, and no route is what the squad's recovery drill reads.
+     * Live, a replacement on a peak reported the torches it couldn't make, and one boxed in a pocket reported digging,
+     * and nobody came for either.
+     */
+    static Report shown(Report busy, Report movement) {
+        boolean noRoute = movement instanceof Report.Cantco(String why) && why.startsWith("no route from");
+        return busy != null && !(movement instanceof Report.InContact) && !noRoute ? busy : movement;
+    }
+
+    private SoldierStatus status(Report shown) {
         Kit carried = kit;
-        Report busy = task;
-        // No route to where it's going outranks whatever its routine says: with a routine at work, the
-        // order is that routine's own stand, so a soldier that can't reach it can't work either, and no
-        // route is what the squad's recovery drill reads. Live, a replacement on a peak reported the
-        // torches it couldn't make, and one boxed in a pocket reported digging, and nobody came for either.
-        boolean noRoute = report instanceof Report.Cantco(String why) && why.startsWith("no route from");
-        Report now = busy != null && !(report instanceof Report.InContact) && !noRoute ? busy : report;
-        return new SoldierStatus(name, gait.position, order, now, Optional.ofNullable(condition)
+        return new SoldierStatus(name, gait.position, order, shown, Optional.ofNullable(condition)
                 .map(c -> new Condition(c.health(), c.food(), c.deaths(), Optional.ofNullable(carried))));
     }
 

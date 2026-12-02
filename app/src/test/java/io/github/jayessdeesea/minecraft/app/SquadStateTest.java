@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 
@@ -71,11 +72,11 @@ class SquadStateTest {
     private int minted;
 
     private static TaskRegister.Assignment dig(int left) {
-        return new TaskRegister.Assignment(DIG, new Report.Working("dig", left), OptionalInt.of(left));
+        return new TaskRegister.Assignment(DIG, new Report.Working("dig", left), Optional.empty(), OptionalInt.of(left));
     }
 
     private static TaskRegister.Assignment wall() {
-        return new TaskRegister.Assignment("wall the camp", new Report.Fortifying(), OptionalInt.of(20));
+        return new TaskRegister.Assignment("wall the camp", new Report.Fortifying(), Optional.empty(), OptionalInt.of(20));
     }
 
     /** One squad cycle: the register told who is on what and the dig's measure, then its reliefs, as "time:times" each. */

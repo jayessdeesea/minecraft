@@ -77,11 +77,12 @@ final class SoldierState {
     }
 
     /**
-     * Whether a routine's report on {@code task} is its to say: its tasking is that task, or it has none yet. A stop met
-     * on the mine isn't said under another tasking - a step the police call handed it, a dig - where it isn't that work's.
+     * Whether a routine's report on {@code task} is its to say {@code under} the tasking its tick read: that tasking is
+     * that task, or it has none yet. A stop met on the mine isn't said under another tasking - a step the police call
+     * handed it, a dig - where it isn't that work's.
      */
-    boolean reportsFor(String task) {
-        return tasked.map(t -> t.task().equals(task)).orElse(true);
+    static boolean reportsFor(Optional<TaskRegister.Tasking> under, String task) {
+        return under.map(t -> t.task().equals(task)).orElse(true);
     }
 
     /** Its stamp at {@code ts}: a soldier's, of its squad, under the tasking it holds now. */
@@ -100,8 +101,9 @@ final class SoldierState {
      * tasking it began under; a fight or a recovery taking it off its task interrupts its tasking on that task held now
      * ({@link ActivityTrack.Change#interrupts}). Its tasking is read once, first: the squad loop writes it before it
      * records what its register changed, so a tasking taken off is interrupted only by a tick that read it before then.
+     * Returns that tasking: the one the tick's report is made under.
      */
-    void observe(ForceJournal journal, long now, SoldierStatus status, Optional<Hands.Routine> hands, List<Incident.Note> contacts) {
+    Optional<TaskRegister.Tasking> observe(ForceJournal journal, long now, SoldierStatus status, Optional<Hands.Routine> hands, List<Incident.Note> contacts) {
         Optional<TaskRegister.Tasking> on = tasked;
         at = status.position();
         began = began == Long.MIN_VALUE ? now : began;
@@ -117,7 +119,7 @@ final class SoldierState {
         if (first) {
             emittedTo = now;
             spanOrder = on;
-            return;
+            return on;
         }
         Optional<TaskRegister.Tasking> began = spanOrder;
         List<ActivityTrack.Span> spans = ActivityTrack.spans(emittedTo, now, change, died < 0 ? OptionalLong.empty() : OptionalLong.of(died));
@@ -130,6 +132,7 @@ final class SoldierState {
         }
         change.filter(ActivityTrack.Change::interrupts).ifPresent(c -> on.filter(t -> t.task().equals(c.from().label())).ifPresent(t ->
                 journal.record(OrderEvents.tasking(journal, OrderEvent.Event.INTERRUPTED, squad, t, c.to().label(), Map.of(), now))));
+        return on;
     }
 
     /**
