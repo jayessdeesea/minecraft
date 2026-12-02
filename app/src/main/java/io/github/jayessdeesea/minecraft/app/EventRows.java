@@ -201,6 +201,10 @@ final class EventRows {
         } catch (JsonProcessingException e) {
             throw new IllegalArgumentException("an act's detail isn't JSON: " + n.detail(), e);
         }
+        row.put("expected_ticks", n.expectedTicks());
+        row.put("ticks", n.ticks());
+        row.put("answer", n.answer());
+        row.put("overrun", n.overrun().isPresent() ? 1 : 0); // Java's call: the store holds no copy of the factor
         return row;
     }
 

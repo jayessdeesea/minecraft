@@ -5882,15 +5882,15 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
         storeFitters.put(name, storeFitter);
         depositors.put(name, depositor);
         depositorRef.set(depositor);
-        Handover handover = new Handover(name, session, inventory);
+        Handover handover = new Handover(name, session, inventory, state.timings(Hands.Routine.HANDOVER));
         handovers.put(name, handover);
-        Builder builder = new Builder(name, session, inventory);
+        Builder builder = new Builder(name, session, inventory, state.timings(Hands.Routine.BUILDER));
         builders.put(name, builder);
-        Builder placer = new Builder(name, session, inventory);
+        Builder placer = new Builder(name, session, inventory, state.timings(Hands.Routine.PLACING));
         placers.put(name, placer);
         Rations rations = new Rations(name, session, inventory);
         Pack pack = new Pack(name, session, inventory);
-        Breacher doorway = new Breacher(name, session, inventory);
+        Breacher doorway = new Breacher(name, session, inventory, state.timings(Hands.Routine.DOORWAY));
         // Cutting steps is part of moving, like a pillar step's block: no routine has the hands for it.
         Breacher stepCutter = new Breacher(name, session, inventory);
         Breacher lidCutter = new Breacher(name, session, inventory); lidCutter.keepStations(false); // a block over the chest it's at: no chest opens under one - a furnace too, left standing as a workshop's it was never broken and the trip never begun (field704-707)
@@ -5924,7 +5924,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
         lamplighters.put(name, lamplighter);
         Hunter hunter = new Hunter(name, huntClaims);
         hunters.put(name, hunter);
-        Mason mason = new Mason(name, inventory, footing, wallClaims);
+        Mason mason = new Mason(name, inventory, footing, wallClaims, state.timings(Hands.Routine.MASON));
         masons.put(name, mason);
         Clearer clearer = new Clearer(name, session, inventory, clearClaims);
         clearers.put(name, clearer);
@@ -5934,7 +5934,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
         Filler soiler = new Filler(name, session, inventory, Filler.SOIL);
         fillers.put(name, plainFiller);
         // Logs too, last: live, a farmer with two logs and no dirt floated beside its farm for minutes.
-        Builder sealer = new Builder(name, session, inventory, List.of(ItemClass.COBBLESTONE, ItemClass.DIRT, ItemClass.LOG));
+        Builder sealer = new Builder(name, session, inventory, List.of(ItemClass.COBBLESTONE, ItemClass.DIRT, ItemClass.LOG), state.timings(Hands.Routine.SEALER));
         AtomicBoolean sealing = new AtomicBoolean();
         AtomicLong tickCount = new AtomicLong();
         Scavenger scavenger = new Scavenger(name);
@@ -6714,7 +6714,7 @@ public class SoldierRunner implements CommandLineRunner, DisposableBean {
             }
             hands.ifPresentOrElse(h -> handsHeld.put(name, h), () -> handsHeld.remove(name));
             Optional<TaskRegister.Tasking> under = state.observe(chainOfCommand.journal(), clockwork.millis(), status, hands, soldier.takeContacts());
-            Stream.of(rations, run, armourer, torchmaker, depositor, storeFitter).forEach(r -> r.takeActs().forEach(a -> state.act(chainOfCommand.journal(), clockwork.millis(), a)));
+            state.acted(chainOfCommand.journal(), clockwork.millis(), Stream.of(rations, run, armourer, torchmaker, depositor, storeFitter));
             // Stand-to: hands free, the soldier wears the best armour it carries and holds its best
             // weapon - not the seeds or the dirt its last job left in its hand.
             if (hands.isEmpty() && standTo.merge(name, -1, Integer::sum) <= 0) {

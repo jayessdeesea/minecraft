@@ -2,6 +2,7 @@ package io.github.jayessdeesea.minecraft.bot.supply;
 
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.script.Script;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.script.Script.Expect;
 import io.github.jayessdeesea.minecraft.bot.script.Script.Step;
 import io.github.jayessdeesea.minecraft.bot.world.Hardness;
@@ -48,6 +49,8 @@ public final class Breacher {
     private final String name;
     private final PlaySession session;
     private final Inventory inventory;
+    /** Its routine's timed acts, where its scripts record them. */
+    private final Optional<Timings.Kept> timings;
 
     private Script script;
     private List<BlockPos> scripted;
@@ -58,10 +61,21 @@ public final class Breacher {
     private int digStarted;
     private int digTicks;
 
+    /** A breacher whose acts are timed by nothing: none of its expectations states an expected time. */
     public Breacher(String name, PlaySession session, Inventory inventory) {
+        this(name, session, inventory, Optional.empty());
+    }
+
+    /** A breacher whose scripts record their timed acts into {@code timings}, its routine's. */
+    public Breacher(String name, PlaySession session, Inventory inventory, Timings.Kept timings) {
+        this(name, session, inventory, Optional.of(timings));
+    }
+
+    private Breacher(String name, PlaySession session, Inventory inventory, Optional<Timings.Kept> timings) {
         this.name = name;
         this.session = session;
         this.inventory = inventory;
+        this.timings = timings;
     }
 
     /** Each tick, breaking the first of {@code cells} still solid; true once none is. */
@@ -145,7 +159,7 @@ public final class Breacher {
             steps.add(new Step("break " + cell, () -> !solid(cell), () -> session.finishDigging(cell.x(), cell.y(), cell.z()),
                     new Expect(cell + " broken", () -> !solid(cell)), ANSWER_TICKS));
         }
-        return new Script(name, steps);
+        return new Script(name, steps, List.of(), timings);
     }
 
     /** Ticks past a block's break time before the dig is ended: the server's clock and ours drift. */

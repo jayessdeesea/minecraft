@@ -242,6 +242,15 @@ class ArchitectureTest {
         return CORES.stream();
     }
 
+    /**
+     * The overrun factor's two copies are one rule (docs/conventions.md, "An expected time flags; it never finishes"):
+     * {@code landing} stands alone, so it keeps its own, held equal to the force's here.
+     */
+    @Test
+    void theLandingQueuesOverrunFactorIsTheForcesOne() {
+        assertEquals(io.github.jayessdeesea.minecraft.command.Overrun.FACTOR, io.github.jayessdeesea.minecraft.landing.VerifyEstimate.OVERRUN);
+    }
+
     /** The rules below are vacuous unless each core's classes are on this test's classpath (app's pom). */
     @ParameterizedTest
     @MethodSource("cores")

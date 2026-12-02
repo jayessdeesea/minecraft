@@ -311,8 +311,30 @@ class EventRowsTest {
         assertEquals("{\"ts\":\"2026-11-28T12:00:05.250Z\",\"run\":\"field801\",\"world_tick\":123456,\"day_tick\":6000,"
                         + "\"echelon\":\"soldier\",\"unit\":\"Alice\",\"squad\":\"Alpha\",\"order_id\":\"S-7\",\"kind\":\"dig\","
                         + "\"item\":\"stone\",\"tool\":\"stone_pickaxe\",\"target\":\"\",\"count\":1,\"x\":-27.0,\"y\":24.0,\"z\":-23.0,"
-                        + "\"routine\":\"MINER\",\"detail\":\"{\\\"why\\\":\\\"the mine\\\"}\"}",
+                        + "\"routine\":\"MINER\",\"detail\":\"{\\\"why\\\":\\\"the mine\\\"}\",\"expected_ticks\":0,\"ticks\":0,\"answer\":\"\",\"overrun\":0}",
                 row.values().toString());
+    }
+
+    /** A step's act: its answer and its expected and actual ticks in columns of their own, for the count of overruns by act. */
+    @Test
+    void aStepsAnswerAndItsTimesAreColumnsOfTheirOwn() {
+        Act placed = new Act(DUG.stamp(), new Act.Note(Act.Kind.STEP, "place", "", "", 1, Optional.of(new Position(-27, 24, -23)), "BUILDER",
+                Map.of("step", "place the wall"), 4, 6, "confirmed"));
+        assertEquals("{\"ts\":\"2026-11-28T12:00:05.250Z\",\"run\":\"field801\",\"world_tick\":123456,\"day_tick\":6000,"
+                        + "\"echelon\":\"soldier\",\"unit\":\"Alice\",\"squad\":\"Alpha\",\"order_id\":\"S-7\",\"kind\":\"step\","
+                        + "\"item\":\"place\",\"tool\":\"\",\"target\":\"\",\"count\":1,\"x\":-27.0,\"y\":24.0,\"z\":-23.0,"
+                        + "\"routine\":\"BUILDER\",\"detail\":\"{\\\"step\\\":\\\"place the wall\\\"}\",\"expected_ticks\":4,\"ticks\":6,\"answer\":\"confirmed\",\"overrun\":1}",
+                EventRows.row(placed, "field801").values().toString());
+    }
+
+    /** The overrun column is Java's call, the store holding no copy of the factor: a late confirmed answer is one, and nothing else. */
+    @Test
+    void onlyALateConfirmedAnswerIsAnOverrunRow() {
+        java.util.function.BiFunction<Integer, String, Integer> overrun = (ticks, answer) -> EventRows.row(new Act(DUG.stamp(),
+                new Act.Note(Act.Kind.STEP, "place", "", "", 1, Optional.of(new Position(0, 64, 0)), "BUILDER", Map.of("step", "s"), 4, ticks, answer)),
+                "field801").values().path("overrun").asInt(-1);
+        assertEquals(List.of(1, 0, 0, 0), List.of(overrun.apply(6, "confirmed"), overrun.apply(5, "confirmed"),
+                overrun.apply(40, "unanswered"), overrun.apply(40, "refused")));
     }
 
     /** An act the shell never placed - its soldier with no reading yet - can't be a row: the table has no place for nowhere. */

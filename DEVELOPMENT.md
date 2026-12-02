@@ -433,6 +433,7 @@ head comment of each file is its own doc. `run` is a run's name (`runs.log`), `u
 
 | Query | Parameters | Answers |
 |---|---|---|
+| `acts` | - | Which timed acts were confirmed past 1.25 x their expected time over the last day, as a share of the confirmed, by act and routine, and how many were refused or never answered? |
 | `activity-changes` | `run` | Which soldiers changed activity most, and how many of the changes were returns? |
 | `activity-totals` | `run` | How many changes of activity across the force, and how many returns? |
 | `activity-transitions` | `run` | What did the force most often leave for what? |

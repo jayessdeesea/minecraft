@@ -106,6 +106,19 @@ in as an argument, never held as ambient/global state. This is deliberate, not i
     the step and what was expected, then backs off. An answer already in is recorded before guards
     are checked. Exceptions to a guard belong in the guard itself: the unarmed soldier at an open
     table finishes its sword (`bot.craft.Crafter`).
+  - **The world confirms; a precondition waits; an expected time flags.** Each `Expect` reads the
+    world, the inventory or a window, never a tick count alone. A wait the protocol imposes - a
+    dig's break time, which no answer ends - is a step's precondition (`Step.whenReady`), not its
+    confirmation: the step acts once it holds, guards checked meanwhile. The two waits are apart:
+    the wait for ready is bounded by the step's timeout, and a step never acts once that has
+    passed; the answer is bounded by the expectation's deadline (its own, or the step's timeout),
+    counted from the act. An `Expect` with an expected time names its act and records its answer -
+    confirmed, refused or unanswered, and the ticks from the act - into its routine's
+    `bot.script.Timings.Kept`, which the soldier's tick takes (`app.SoldierState.acted`); one
+    confirmed past 1.25 x is an `[Overrun]`
+    ([conventions.md](conventions.md#an-expected-time-flags-it-never-finishes)). A script with
+    no timings is refused at its making when a step's expectation states an expected time, or,
+    for a step that says its expectation only as it acts, fails then.
   - **Plan, then act.** Work out the whole job first, then batch it so each station is visited once
     (`bot.craft.CraftPlan`): 20 torches are one furnace load and one round of crafting, and a sword
     and a pickaxe come from one opening of the table. Use what is already standing within reach;
@@ -237,7 +250,11 @@ force reads the store to decide. A fact that is an event is not a log line.
   (`app.PlacementAudit`), which names a dug block as the world model had it when the dig was sent - a dig on an empty
   cell or a fluid breaks nothing and is no act; the rest are noted by the routine that did it (`bot.Acts`, taken by the
   soldier's tick). Each is stamped by the soldier's state (`app.SoldierState`), at its own cell or where the soldier
-  stood. An act is what was sent, not what the server confirmed: one it refused is a row too.
+  stood. An act is what was sent, not what the server confirmed: one it refused is a row too. A `step` row is a
+  script's act with an expected time (`bot.script.Timed`): the act in `item`, the step in `detail`, and its answer,
+  expected and actual ticks in `answer`, `expected_ticks` and `ticks`, and `overrun` 1 for an answer confirmed past
+  1.25 x (`Act.Note.overrun`: the store holds no copy of the factor); `telemetry.sh acts` counts them by act over the
+  last day, overruns as a share of the confirmed.
 - **A decision is `decision`** (`command.telemetry.Decision`): a row each time the platoon leader decides - its
   trigger the causes that woke it, discarded when the mission changed while it decided (an operator's order, or an
   escort ended), under the operator's order it was asked under - and when a squad leader gives an order or its CANTCO

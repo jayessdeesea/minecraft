@@ -369,6 +369,17 @@ level was dealt to went back and forth between two steps for two minutes. A chec
 `[Outcome]` line (the flatten's is its `[Keep] pace` line), read in every live check with the
 alerts.
 
+## An expected time flags; it never finishes
+
+Anything with an expected time - a verify in the landing queue, a soldier's act awaiting the server's answer - that
+takes longer than 1.25 times its expected time is an `[Overrun]` line with the expected and the actual time, a
+soldier's also marked on its `act` row (operator, 2026-12-01: an expected time says something is wrong and is dug into
+later; it never says an act is done). A soldier's overrun is an answer confirmed late: one refused or never answered
+is its step's fail line instead, and the share of overruns is of the confirmed. It ends nothing: only a deadline
+fails a wait, and what ends an act is the world's answer.
+The rule is `command.Overrun`'s, strictly over (`ticks > 1.25 x expected`); `landing` stands alone, so it keeps its own
+copy of the factor (`VerifyEstimate.OVERRUN`), and `ArchitectureTest` holds the two equal.
+
 ## A contact met live is a row first
 
 What a soldier does on contact is one pure function (`bot.Contact.respond`), and `bot`'s `ContactEvalTest` is the table

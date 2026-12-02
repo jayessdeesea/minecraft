@@ -5,6 +5,7 @@ import static io.github.jayessdeesea.minecraft.bot.BodyMeasures.EYE_HEIGHT;
 import static io.github.jayessdeesea.minecraft.bot.BodyMeasures.HALF_WIDTH;
 import io.github.jayessdeesea.minecraft.bot.nav.BlockPos;
 import io.github.jayessdeesea.minecraft.bot.script.Script;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.script.Script.Expect;
 import io.github.jayessdeesea.minecraft.bot.script.Script.Step;
 import io.github.jayessdeesea.minecraft.bot.world.Inventory;
@@ -104,18 +105,35 @@ public final class Builder {
 
     /** What it builds with, in the order it's spent. */
     private final List<ItemClass> materials;
+    /** Its routine's timed acts, where its scripts record them. */
+    private final Optional<Timings.Kept> timings;
 
     /** A builder of walls and steps: with {@link #MATERIALS}. */
     public Builder(String name, PlaySession session, Inventory inventory) {
         this(name, session, inventory, MATERIALS);
     }
 
+    /** A builder of walls and steps whose scripts record their timed acts into {@code timings}, its routine's. */
+    public Builder(String name, PlaySession session, Inventory inventory, Timings.Kept timings) {
+        this(name, session, inventory, MATERIALS, timings);
+    }
+
     /** A builder with {@code materials} only: a workshop's fixture, say, built from its one item. */
     public Builder(String name, PlaySession session, Inventory inventory, List<ItemClass> materials) {
+        this(name, session, inventory, materials, Optional.empty());
+    }
+
+    /** A builder with {@code materials} whose scripts record their timed acts into {@code timings}, its routine's. */
+    public Builder(String name, PlaySession session, Inventory inventory, List<ItemClass> materials, Timings.Kept timings) {
+        this(name, session, inventory, materials, Optional.of(timings));
+    }
+
+    private Builder(String name, PlaySession session, Inventory inventory, List<ItemClass> materials, Optional<Timings.Kept> timings) {
         this.name = name;
         this.session = session;
         this.inventory = inventory;
         this.materials = List.copyOf(materials);
+        this.timings = timings;
     }
 
     /** Whether the last tick found every cell of the plan solid. */
@@ -286,7 +304,7 @@ public final class Builder {
                     }
                     session.useBlockFace(against.x(), against.y(), against.z(), toward);
                     attempts++;
-                }, new Expect("the block at " + cell + " in", () -> holds(world, cell), PLACE_TICKS), PLACE_TICKS)));
+                }, new Expect("the block at " + cell + " in", () -> holds(world, cell), PLACE_TICKS), PLACE_TICKS)), List.of(), timings);
     }
 
     private boolean materialInHand() {

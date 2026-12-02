@@ -1,6 +1,7 @@
 package io.github.jayessdeesea.minecraft.bot.supply;
 
 import io.github.jayessdeesea.minecraft.bot.script.Script;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.script.Script.Expect;
 import io.github.jayessdeesea.minecraft.bot.script.Script.Guard;
 import io.github.jayessdeesea.minecraft.bot.script.Script.Step;
@@ -96,11 +97,24 @@ public final class Handover {
     static final int UNREACHED_TICKS = 6000;
     /** Logs the giver kept, once the throws are answered for. */
     private int kept;
+    /** Its routine's timed acts, where its scripts record them. */
+    private final Optional<Timings.Kept> timings;
 
+    /** A giver whose acts are timed by nothing: none of its expectations states an expected time. */
     public Handover(String name, PlaySession session, Inventory inventory) {
+        this(name, session, inventory, Optional.empty());
+    }
+
+    /** A giver whose scripts record their timed acts into {@code timings}, its routine's. */
+    public Handover(String name, PlaySession session, Inventory inventory, Timings.Kept timings) {
+        this(name, session, inventory, Optional.of(timings));
+    }
+
+    private Handover(String name, PlaySession session, Inventory inventory, Optional<Timings.Kept> timings) {
         this.name = name;
         this.session = session;
         this.inventory = inventory;
+        this.timings = timings;
     }
 
     /** Whether {@code receiver} was out of its reach on a delivery in the last {@link #UNREACHED_TICKS}: not walked at again yet. */
@@ -220,7 +234,7 @@ public final class Handover {
                                     || sinceThrow >= PICKUP_DELAY_TICKS && offered.filter(d -> d.receiver().equals(receiver)).isEmpty();
                         }), PICKUP_DELAY_TICKS + WALK_TIMEOUT_TICKS)),
                 List.of(new Guard("the delivery is off", () -> remaining < logs
-                        || offered.filter(d -> d.receiver().equals(receiver)).isPresent())));
+                        || offered.filter(d -> d.receiver().equals(receiver)).isPresent())), timings);
     }
 
     private String what() {

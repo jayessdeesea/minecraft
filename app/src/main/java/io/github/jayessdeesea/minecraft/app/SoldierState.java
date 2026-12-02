@@ -1,8 +1,11 @@
 package io.github.jayessdeesea.minecraft.app;
 
+import io.github.jayessdeesea.minecraft.bot.Acts;
 import io.github.jayessdeesea.minecraft.bot.ActivityTrack;
 import io.github.jayessdeesea.minecraft.bot.Hands;
 import io.github.jayessdeesea.minecraft.bot.SoldierActivity;
+import io.github.jayessdeesea.minecraft.bot.script.Timed;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.SoldierStatus;
 import io.github.jayessdeesea.minecraft.command.TaskRegister;
@@ -15,6 +18,8 @@ import io.github.jayessdeesea.minecraft.command.telemetry.Prediction;
 import io.github.jayessdeesea.minecraft.command.telemetry.Stamp;
 import io.github.jayessdeesea.minecraft.command.telemetry.Status;
 import io.github.jayessdeesea.minecraft.protocol.HealthUpdate;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import java.util.HashMap;
 import java.util.List;
@@ -23,7 +28,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalLong;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
 
 /**
  * One soldier's state between ticks, built with its connection: a soldier that reconnects starts it empty. Each
@@ -43,8 +50,12 @@ final class SoldierState {
     /** What the soldier is doing, and how often that has changed - its tick writes. */
     final ActivityTrack activity = new ActivityTrack();
 
+    private static final Logger LOG = LogManager.getLogger(SoldierState.class);
+
     private final String name;
     private final String squad;
+    /** Each routine's timed acts: the connection's making adds one a routine, its tick takes what they hold. */
+    private final Map<Hands.Routine, Timings.Kept> timings = new ConcurrentHashMap<>();
     /** Where it stood at its tick's last reading, or null before the first - its tick writes, the connection's thread reads. */
     private volatile Position at;
     /** When it died, for its tick to close the span open then, or -1 - the connection's thread sets it, its tick takes it. */
@@ -215,6 +226,31 @@ final class SoldierState {
     void act(ForceJournal journal, long now, Act.Note note) {
         Position stood = at;
         journal.record(new Act(stamp(journal, now), stood == null ? note : note.at(stood)));
+    }
+
+    /**
+     * The timed acts of {@code routine}, one a routine, handed to it at its making for its scripts to record into, and
+     * taken by {@link #acted}. Made as the connection's routines are, taken on its tick.
+     */
+    Timings.Kept timings(Hands.Routine routine) {
+        return timings.computeIfAbsent(routine, Timings.Kept::new);
+    }
+
+    /**
+     * {@code timed}, an act with an expected time and its answer at {@code now}: a {@code step} act row, every one - its
+     * confirmed ones the count an overrun is a share of - and an [Overrun] line when it was confirmed past 1.25 x its
+     * expected time ({@link Act.Note#overrun}); a refused or unanswered one is its step's fail line already. Its tick's.
+     */
+    void timed(ForceJournal journal, long now, Timed timed) {
+        Act.Note note = timed.note();
+        note.overrun().ifPresent(o -> LOG.warn(o.line(name)));
+        act(journal, now, note);
+    }
+
+    /** The tick's take at {@code now}: each of {@code routines}' acts, then every routine's timed acts. Its tick's. */
+    void acted(ForceJournal journal, long now, Stream<? extends Acts> routines) {
+        routines.forEach(r -> r.takeActs().forEach(a -> act(journal, now, a)));
+        timings.values().forEach(t -> t.takeTimings().forEach(o -> timed(journal, now, o)));
     }
 
     /** {@code note}, what an act of its was planned to take against what it took, measured at {@code now}, stamped as its own. Its tick's. */

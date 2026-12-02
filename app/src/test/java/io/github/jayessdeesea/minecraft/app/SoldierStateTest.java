@@ -1,6 +1,7 @@
 package io.github.jayessdeesea.minecraft.app;
 
 import io.github.jayessdeesea.minecraft.bot.Hands;
+import io.github.jayessdeesea.minecraft.bot.script.Timed;
 import io.github.jayessdeesea.minecraft.command.Order;
 import io.github.jayessdeesea.minecraft.command.Position;
 import io.github.jayessdeesea.minecraft.command.Report;
@@ -24,9 +25,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A soldier's activity, a span at a time, to the force's journal. */
@@ -490,6 +493,52 @@ class SoldierStateTest {
         assertEquals(List.of(1_000L, 1_050L), acts.stream().map(a -> a.stamp().ts()).toList());
         assertTrue(acts.stream().allMatch(a -> a.stamp().unit().equals("Alice") && a.stamp().squad().equals("Alpha") && a.stamp().orderId().equals("S-7")
                 && a.stamp().echelon() == Echelon.SOLDIER), acts.toString());
+    }
+
+    /** Every timed act is a step row, its answer and both times in their columns; one past 1.25 x its expected time is also an [Overrun] line. */
+    @Test
+    void everyTimedActIsAStepRowAndAnOverrunIsALine() {
+        state.observe(journal, 0, MINING, MINER, NONE);
+        Timed inTime = new Timed("BUILDER", "place the wall", "place", 4, 5, Timed.Outcome.CONFIRMED);
+        Timed late = new Timed("BUILDER", "place the wall", "place", 4, 6, Timed.Outcome.CONFIRMED);
+        try (LogLines lines = new LogLines(SoldierState.class)) {
+            state.timed(journal, 1_000, inTime);
+            assertEquals(List.of(), lines.containing("[Overrun]"), "5 is not over 1.25 x 4");
+            state.timed(journal, 1_050, late);
+            assertEquals(List.of("[Overrun] Alice's place took 6 ticks, over 1.25 x the 4 expected"), lines.containing("[Overrun]"));
+        }
+        List<Act.Note> rows = events.of(Act.class).stream().map(Act::note).toList();
+        assertEquals(List.of(inTime.note().at(AT), late.note().at(AT)), rows);
+        Act.Note row = rows.getLast();
+        assertEquals(Act.Kind.STEP, row.kind());
+        assertEquals(List.of(4, 6, "confirmed"), List.of(row.expectedTicks(), row.ticks(), row.answer()));
+    }
+
+    /** An overrun is a confirmed answer that came late: a refused or unanswered act is its step's fail line, never an overrun. */
+    @Test
+    void anActNeverAnsweredIsNoOverrun() {
+        state.observe(journal, 0, MINING, MINER, NONE);
+        try (LogLines lines = new LogLines(SoldierState.class)) {
+            state.timed(journal, 1_000, new Timed("BUILDER", "place the wall", "place", 4, 40, Timed.Outcome.UNANSWERED));
+            state.timed(journal, 1_050, new Timed("BUILDER", "place the wall", "place", 4, 40, Timed.Outcome.REFUSED));
+            assertEquals(List.of(), lines.containing("[Overrun]"));
+        }
+        assertEquals(2, events.of(Act.class).size(), "each a step row all the same");
+    }
+
+    /** The tick takes each routine's acts and every routine's timed acts, each once. */
+    @Test
+    void theTickTakesTheRoutinesActsAndTheirTimings() {
+        state.observe(journal, 0, MINING, MINER, NONE);
+        io.github.jayessdeesea.minecraft.bot.Acts.Kept eating = new io.github.jayessdeesea.minecraft.bot.Acts.Kept(Hands.Routine.RATIONS);
+        eating.did(Act.Kind.EAT, "bread", 1, Map.of());
+        io.github.jayessdeesea.minecraft.bot.script.Timings.Kept building = state.timings(Hands.Routine.BUILDER);
+        assertSame(building, state.timings(Hands.Routine.BUILDER), "one a routine");
+        building.timed("place the wall", "place", 4, 3, Timed.Outcome.REFUSED);
+        state.acted(journal, 1_000, Stream.of(eating));
+        state.acted(journal, 1_050, Stream.of(eating));
+        assertEquals(List.of(Act.Kind.EAT, Act.Kind.STEP), events.of(Act.class).stream().map(a -> a.note().kind()).toList());
+        assertEquals("refused", events.of(Act.class).getLast().note().answer());
     }
 
     /** The stairs' stop is said only while the mine is its task (backlog/cantco-register.md, 2c): before any tasking too. */

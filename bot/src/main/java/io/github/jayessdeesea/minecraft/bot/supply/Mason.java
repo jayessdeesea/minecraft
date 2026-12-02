@@ -5,6 +5,7 @@ import io.github.jayessdeesea.minecraft.bot.nav.FallAllowance;
 import io.github.jayessdeesea.minecraft.bot.nav.Goal;
 import io.github.jayessdeesea.minecraft.bot.nav.Pathfinder;
 import io.github.jayessdeesea.minecraft.bot.script.Script;
+import io.github.jayessdeesea.minecraft.bot.script.Timings;
 import io.github.jayessdeesea.minecraft.bot.script.Script.Expect;
 import io.github.jayessdeesea.minecraft.bot.script.Script.Step;
 import io.github.jayessdeesea.minecraft.bot.world.Hardness;
@@ -72,12 +73,25 @@ public final class Mason {
     private String stalled;
     /** The last such reason logged: said once each time it changes. */
     private String said;
+    /** Its routine's timed acts, where its scripts record them. */
+    private final Optional<Timings.Kept> timings;
 
+    /** A mason whose acts are timed by nothing: none of its expectations states an expected time. */
     public Mason(String name, Inventory inventory, Footing footing, Set<BlockPos> claims) {
+        this(name, inventory, footing, claims, Optional.empty());
+    }
+
+    /** A mason whose scripts record their timed acts into {@code timings}, its routine's. */
+    public Mason(String name, Inventory inventory, Footing footing, Set<BlockPos> claims, Timings.Kept timings) {
+        this(name, inventory, footing, claims, Optional.of(timings));
+    }
+
+    private Mason(String name, Inventory inventory, Footing footing, Set<BlockPos> claims, Optional<Timings.Kept> timings) {
         this.name = name;
         this.inventory = inventory;
         this.footing = footing;
         this.claims = claims;
+        this.timings = timings;
     }
 
     public synchronized boolean active() {
@@ -262,7 +276,7 @@ public final class Mason {
                         throw new IllegalStateException("no COBBLESTONE carried - " + inventory.summary());
                     }
                 }, new Expect("cobblestone at " + cell, () -> world.isSolid(cell.x(), cell.y(), cell.z())
-                        && !world.isSoil(cell.x(), cell.y(), cell.z())), ANSWER_TICKS)));
+                        && !world.isSoil(cell.x(), cell.y(), cell.z())), ANSWER_TICKS)), List.of(), timings);
         LOG.info("{} replaces the dirt at {} with cobblestone", name, cell);
     }
 
@@ -365,7 +379,7 @@ public final class Mason {
                             () -> new IllegalStateException("nothing beside " + cell + " to put a block against")))) {
                         throw new IllegalStateException("no COBBLESTONE carried - " + inventory.summary());
                     }
-                }, new Expect("cobblestone at " + cell, () -> world.isCobblestone(cell.x(), cell.y(), cell.z())), ANSWER_TICKS)));
+                }, new Expect("cobblestone at " + cell, () -> world.isCobblestone(cell.x(), cell.y(), cell.z())), ANSWER_TICKS)), List.of(), timings);
         LOG.info("{} paves {} in cobblestone{}", name, cell, solid ? ", its block dug out first" : "");
     }
 
@@ -475,7 +489,7 @@ public final class Mason {
                             () -> new IllegalStateException("nothing beside " + cell + " to put a block against")))) {
                         throw new IllegalStateException("no " + material + " carried - " + inventory.summary());
                     }
-                }, new Expect("a block at " + cell, () -> world.isSolid(cell.x(), cell.y(), cell.z())), ANSWER_TICKS)));
+                }, new Expect("a block at " + cell, () -> world.isSolid(cell.x(), cell.y(), cell.z())), ANSWER_TICKS)), List.of(), timings);
     }
 
     /** Within this of its place's centre: a 0.6-wide body clear of the wall cell beside it. */

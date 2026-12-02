@@ -22,8 +22,11 @@ import java.util.Optional;
  */
 public record VerifyEstimate(int percent, Duration left, Optional<Duration> over, Duration expected, int passes, int classes) {
 
-    /** Over this times expected, a verify's end adds an [Overrun] line (operator's decision 10). */
-    static final double OVERRUN = 1.25;
+    /**
+     * Over this times expected, a verify's end adds an [Overrun] line (operator's decision 10): the force's
+     * {@code command.Overrun.FACTOR}, copied since this module stands alone, and held equal to it by {@code ArchitectureTest}.
+     */
+    public static final double OVERRUN = 1.25;
     /** What stands for "no history" in every line that would carry an estimate. */
     public static final String NONE = "(no estimate: no verify has passed yet)";
 

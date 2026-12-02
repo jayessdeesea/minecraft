@@ -124,8 +124,16 @@ Every kind: Waiting at its deadline is UNANSWERED and fails the step loud, as `S
 ### Commits
 The room is made (`SimDigs`, `app.RouteSteps`, `bot.supply.InPassing`); `RouteSteps` is per soldier, while
 `scaffolding`, `stepPlacedAt` and `STEP_FRESH_MILLIS` stay the runner's, shared across soldiers, for G1 to place.
-The shared pieces: 1 `command.Overrun` and the conventions section; 2 timings in `Script`, the shell,
-V012, `acts.sql` (no expectation stated yet); 3 the ack decoded, `acknowledged()`, `int` sequences, `SimServer` acks
+Shared pieces 1 (`command.Overrun`) and 2 (timings) are built: an overrun is a confirmed answer past 1.25x its
+expected time, decided once in `Act.Note.overrun()`; a step waits for its `ready` within its timeout, then for its
+answer within the Expect's deadline counted from the act. A routine's `Timings.Kept` comes from
+`SoldierState.timings(routine)`, which the tick drains; a `Script` made without one is refused at its making if a step
+states an expected time (or fails as it acts, for a step that says its expectation only then). Threaded so far: the
+runner's `Handover`, `builder`/`placer`/`sealer` (`Builder`), `doorway` (`Breacher`) and `Mason`. Still to thread,
+each in its gap's commit: `Digger` (built by `Gatherer`, `Farmer`, `Forester`, `Clearer`, `Armourer`), the `Builder`s
+and `Breacher`s those routines build (`Farmer`, `Filler`, `Fitter`, `Fixtures`, `Forester`, `Miner`), the runner's
+`stepCutter` (no routine holds the hands for it) and `lidCutter`, and `Pack`, `Hunter`, `Armourer` (no script yet).
+The shared pieces left: 3 the ack decoded, `acknowledged()`, `int` sequences, `SimServer` acks
 in vanilla order; 4 `SimAnswers`; 5 `BlockAnswer`/`SlotAnswer`/`PickupAnswer`/`Answer`. Then a commit a gap, its sims
 first - late (passes slower, overruns said) and never (fails at the deadline, a known failure until the fix flips it):
 G7 dig and placement by ack (`Digger`, `Breacher`, `Mason`, `Builder`; break-time Expects become `ready`; a refused
