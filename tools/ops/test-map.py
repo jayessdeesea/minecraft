@@ -18,11 +18,11 @@ DOC = os.path.join(ROOT, "docs", "test-map.md")
 P = "io.github.jayessdeesea.minecraft."
 
 # Which modules each module's main code may name: its compile-scope Maven dependencies and itself (`app` has `landing`,
-# `launcher` and `objectives` at test scope only). Its tests may also name what its tests depend on.
+# `launcher`, `objectives` and `sim` at test scope only; `bot` has `sim`). Its tests may also name what its tests depend on.
 MODULES = {"protocol": {"protocol"}, "command": {"command"}, "bot": {"bot", "protocol", "command"},
-           "command-ai": {"command-ai", "command"}, "landing": {"landing"}, "launcher": {"launcher"},
+           "command-ai": {"command-ai", "command"}, "sim": {"sim"}, "landing": {"landing"}, "launcher": {"launcher"},
            "objectives": {"objectives"}, "app": {"app", "protocol", "command", "command-ai", "bot"}}
-TEST_MODULES = dict(MODULES, app=MODULES["app"] | {"landing", "launcher", "objectives"})
+TEST_MODULES = dict(MODULES, bot=MODULES["bot"] | {"sim"}, app=MODULES["app"] | {"landing", "launcher", "objectives", "sim"})
 
 TIERS = [("Foundations", ["values", "contract", "wire", "world-model", "telemetry"]),
          ("Getting about", ["navigation", "movement"]),
@@ -61,7 +61,7 @@ AREAS = {
                "LevelPace PatrolBase Role RegistersSaid Site ResourceSite Foothold Stockpile ArmourCheck",
 }
 # Then by package, the first prefix that matches.
-PACKAGES = [("protocol", "wire"), ("landing", "landing"), ("launcher", "launcher"), ("objectives", "objectives"),
+PACKAGES = [("protocol", "wire"), ("sim", "simulator"), ("landing", "landing"), ("launcher", "launcher"), ("objectives", "objectives"),
             ("command.ai", "model"),
             ("command.telemetry", "telemetry"), ("bot.world", "world-model"),
             ("bot.nav", "navigation"), ("bot.engineer", "navigation"), ("bot.craft", "craft"),

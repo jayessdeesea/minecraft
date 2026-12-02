@@ -88,7 +88,7 @@ class ArchitectureTest {
     }
 
     /** Every module of the reactor, for the counts over their sources. */
-    static final List<String> MODULES = List.of("protocol", "command", "command-ai", "bot", "landing", "launcher", "objectives", "app");
+    static final List<String> MODULES = List.of("protocol", "command", "command-ai", "sim", "bot", "landing", "launcher", "objectives", "app");
 
     /** The most lines a source file holds (docs/conventions.md, operator 2026-11-18). */
     static final int MOST_LINES = 1000;
@@ -190,6 +190,18 @@ class ArchitectureTest {
                 .that().resideInAPackage(ROOT + ".command")
                 .should().dependOnClassesThat().resideInAnyPackage("org.springframework..", "io.netty..");
         rule.check(classes);
+    }
+
+    /**
+     * The world model reads nothing of the force: a server's fact taken from the bot's own estimate would pass the bot
+     * whatever it got wrong (backlog/one-simulator.md).
+     */
+    @Test
+    void theModelReadsNothingOfTheForce() {
+        ArchRuleDefinition.noClasses()
+                .that().resideInAPackage(ROOT + ".sim..")
+                .should().dependOnClassesThat().resideInAnyPackage(ROOT + ".bot..", ROOT + ".app..", ROOT + ".command..")
+                .check(classes);
     }
 
     /**

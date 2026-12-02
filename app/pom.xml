@@ -86,6 +86,13 @@
       <type>test-jar</type>
       <scope>test</scope>
     </dependency>
+    <!-- The one world model the simulations stand on (backlog/one-simulator.md). -->
+    <dependency>
+      <groupId>io.github.jayessdeesea.minecraft</groupId>
+      <artifactId>sim</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
     <!-- On the test classpath only, so ArchitectureTest imports their classes and holds their boundaries; no class of
          the app may depend on any of them (ArchitectureTest). -->
     <dependency>

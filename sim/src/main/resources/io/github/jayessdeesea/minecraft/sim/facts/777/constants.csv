@@ -1,0 +1,11 @@
+name,value,source
+container_id_wrap,100,DECOMPILED
+state_id_mask,32767,DECOMPILED
+dig_tolerance,0.7,DECOMPILED
+creeper_abort,7,ESTIMATE
+blast_radius,6,ESTIMATE
+knockback,0.9,ESTIMATE
+arrow_speed,1.6,DECOMPILED
+zombie_height,1.95,DECOMPILED
+player_height,1.8,DECOMPILED
+creeper_fuse,30,ESTIMATE

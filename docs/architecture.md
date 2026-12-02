@@ -274,6 +274,10 @@ modules:
 - **`bot`** — the deterministic per-tick soldier runtime. Depends on `protocol` (to actually
   connect and act) and `command` (interfaces only) — never on `command-ai`. A soldier must not
   know or care whether its orders came from an LLM or a hand-typed test order.
+- **`sim`** — the world model the tests of `bot` and `app` stand on, taken by both at test scope; today the server's
+  facts (`Facts`: items, digs, hostiles, the furnace, constants), tables under `facts/<protocol>/`, each row naming its
+  source. It depends on no module of the force (`bot`, `app`, `command`) - enforced, so a fact can't be the bot's own
+  estimate handed back. What it is to become is backlog/one-simulator.md.
 - **`landing`** — the local merge queue that lands changes on main. It depends on no other module
   and none depends on it (only `app`'s tests, to import it for ArchUnit), since it runs from an
   installed jar to gatekeep this code. No Spring, no Netty; code outside the package
@@ -304,7 +308,7 @@ express). Don't pre-split modules speculatively.
 
 **Enforcement: ArchUnit, not JPMS.** `app`'s `ArchitectureTest` encodes the boundary rules above
 (Netty confined to `protocol`; `command` never depends on `command.ai`; `bot` never depends on
-`command.ai`; `command` never depends on Spring or Netty; `landing`, `launcher` and `objectives` each stand alone and
+`command.ai`; `command` never depends on Spring or Netty; `sim` depends on none of `bot`, `app` or `command`; `landing`, `launcher` and `objectives` each stand alone and
 their cores do no I/O) and runs as part of the normal test
 suite. Real `module-info.java`/JPMS module-path enforcement was considered and rejected: Spring
 Boot applications almost universally run on the classpath rather than the module path, because

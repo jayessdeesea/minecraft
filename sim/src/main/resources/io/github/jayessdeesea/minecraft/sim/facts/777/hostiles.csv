@@ -1,0 +1,5 @@
+kind,speed,health,follow,reach,damage,cooldown,standoff,source
+zombie,0.2,20,35,1.5,3,20,0,ESTIMATE
+skeleton,0.217,20,16,15,3,40,13,ESTIMATE
+creeper,0.217,20,16,3,22,0,0,ESTIMATE
+pillager,0.2,24,32,8,3,50,6,ESTIMATE

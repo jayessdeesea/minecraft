@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>io.github.jayessdeesea.minecraft</groupId>
+    <artifactId>minecraft-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>sim</artifactId>
+  <packaging>jar</packaging>
+
+  <name>sim</name>
+  <description>
+    The one world model the tests of bot and app stand on (backlog/one-simulator.md): the server's facts as tables,
+    each row naming its source. bot and app take it at test scope; nothing the garrison runs depends on it. It
+    depends on no module of the force - bot, app, command - so it can't read the bot's own estimates and pass
+    them back as the server's: enforced by the ArchUnit rules in the app module.
+  </description>
+
+  <dependencies>
+    <!-- The facts tables; version from Boot's BOM, as objectives' YAML. -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.dataformat</groupId>
+      <artifactId>jackson-dataformat-csv</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

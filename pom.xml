@@ -20,6 +20,7 @@
   <modules>
     <module>protocol</module>
     <module>command</module>
+    <module>sim</module>
     <module>command-ai</module>
     <module>bot</module>
     <module>landing</module>
